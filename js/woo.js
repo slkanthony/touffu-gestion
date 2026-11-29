@@ -205,6 +205,14 @@ const Woo = {
     this.render();
     U.toast('Site marqué à jour — liste effacée.');
   },
+  addSaleToSync(saleId) {
+    const sale = Store.state.sales.find(x => x.id === saleId);
+    if (!sale || !sale.items) return;
+    this.trackSale(sale.items);
+    this.tab = 'export';
+    App.go('woo');
+    U.toast('Produits ajoutés à la liste — tu peux exporter le CSV depuis Synchro.');
+  },
 
   /* ───── Exclusion PERSISTANTE du site (produits événement-only, tests…) ─────
      Un SKU exclu n'est JAMAIS envoyé au site (ni en « tout », ni via une sélection),
