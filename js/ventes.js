@@ -614,6 +614,7 @@ const Ventes = {
     Store.state.sales.unshift(sale);
     const entry = Store.log('vente', `Sortie ${U.eur(sale.total)} — ${sale.items.map(i => U.qty(i.qty) + '× ' + i.name).join(', ')}`, { type: 'sale', data: { saleId: sale.id } });
     Store.save('sales', 'stockM', 'catalogA', 'consumables');
+    if (channel !== 'online' && typeof Woo !== 'undefined') Woo.trackSale(sale.items);
     this.cart = [];
     this.customerName = '';
     this.discOn = false; this.discCode = ''; this._discFor = ''; this._discAuto = false; this.balOn = true; this._devisNo = ''; this._pro = false; this.thanksOn = true;

@@ -178,6 +178,34 @@ const Woo = {
   },
   clearSel() { this._sel = {}; this.render(); },
 
+  trackSale(items) {
+    const skus = items.filter(i => i.kind !== 'C' && String(i.sku || '').trim()).map(i => String(i.sku).trim().toUpperCase());
+    if (!skus.length) return;
+    const S = Store.state.settings;
+    if (!S.wooStockPending) S.wooStockPending = [];
+    skus.forEach(s => { if (!S.wooStockPending.includes(s)) S.wooStockPending.push(s); });
+    Store.save('settings');
+  },
+  exportPending() {
+    const pending = Store.state.settings.wooStockPending || [];
+    if (!pending.length) return;
+    const pendingSet = new Set(pending.map(s => s.toUpperCase()));
+    const prevSel = this._sel;
+    this._sel = {};
+    this.lines().filter(l => l.sku && pendingSet.has(l.sku.toUpperCase())).forEach(l => { this._sel[l.sku] = true; });
+    if (!Object.values(this._sel).some(Boolean)) { this._sel = prevSel; U.toast('Aucun des produits en attente n\'a de SKU reconnu dans l\'appli.', true); return; }
+    this.exportCsv();
+    this._sel = prevSel;
+    U.toast('Export généré. Une fois importé dans WooCommerce, clique « ✓ Synchronisé » pour effacer la liste.');
+  },
+  async clearPending() {
+    if (!await U.confirm('Marquer ces produits comme importés dans WooCommerce (effacer la liste) ?', { title: 'Mise à jour site', okLabel: 'Oui, marquer synchronisés' })) return;
+    Store.state.settings.wooStockPending = [];
+    Store.save('settings');
+    this.render();
+    U.toast('Site marqué à jour — liste effacée.');
+  },
+
   /* ───── Exclusion PERSISTANTE du site (produits événement-only, tests…) ─────
      Un SKU exclu n'est JAMAIS envoyé au site (ni en « tout », ni via une sélection),
      ce qui évite de créer des doublons / produits non désirés. Stocké dans les réglages. */
@@ -1352,6 +1380,7 @@ const Woo = {
     const excludedCount = inCat.filter(l => this._isExcluded(l.sku)).length;
     const exportable = inCat.length - excludedCount;
     const exportLabel = selCount > 0 ? `⬇️ Exporter le CSV (${selCount} sélectionné(s))` : `⬇️ Exporter le CSV pour WooCommerce (${exportable} produit${exportable > 1 ? 's' : ''})`;
+    const pendingWoo = Store.state.settings.wooStockPending || [];
 
     App.mount(`
       <div class="view-title"><h1>Synchro — Site & SumUp</h1><span class="sub">liaison par SKU · prix & stock</span></div>
@@ -1366,7 +1395,17 @@ const Woo = {
         <div style="display:flex;justify-content:${this._target() === 'sumup' ? 'flex-end' : 'flex-start'};">${U.seg([['export', '📤 Exporter'], ['compare', '🔄 Comparer']].map(([k, l]) => ({ l, on: this._mode() === k, js: `Woo.setMode('${k}')` })), { label: 'Action' })}</div>
       </div>
 
-      ${this.tab === 'export' ? `      <div class="card">
+      ${this.tab === 'export' ? `      ${pendingWoo.length ? `<div class="card" style="border-left:3px solid var(--caramel-2);margin-bottom:12px;">
+        <div class="frow" style="align-items:center;gap:12px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:180px;">
+            <b>${pendingWoo.length} produit${pendingWoo.length > 1 ? 's' : ''} à mettre à jour sur le site</b>
+            <div class="muted" style="font-size:.85rem;margin-top:3px;">${U.esc(pendingWoo.slice(0, 5).join(', ') + (pendingWoo.length > 5 ? '…' : ''))}</div>
+          </div>
+          <button class="btn-cta btn-sm fit" onclick="Woo.exportPending()">⬇ Exporter ces ${pendingWoo.length}</button>
+          <button class="btn-ghost btn-sm fit" onclick="Woo.clearPending()">✓ Synchronisé</button>
+        </div>
+      </div>` : ''}
+      <div class="card">
         <h2>⚙️ Ce que j'exporte</h2>
         <p class="muted" style="margin-top:0;margin-bottom:12px;">Le stock envoyé au site = <b>la totalité</b> (général + événement) — c'est l'ensemble de ta marchandise que ton site met en ligne.</p>
         <div class="frow" style="gap:18px;flex-wrap:wrap;margin-bottom:4px;">
