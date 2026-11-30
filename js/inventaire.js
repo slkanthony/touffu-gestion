@@ -89,7 +89,7 @@ const Inventaire = {
       <span style="width:20px;text-align:right;font-size:.78em;color:var(--gris);flex-shrink:0;user-select:none;">${idx+1}</span>
       <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${idx===0?'.3':'1'};" onclick="Inventaire.moveSlot('${lid}',${idx},-1)" ${idx===0?'disabled':''} title="Monter">↑</button>
       <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${idx===total-1?'.3':'1'};" onclick="Inventaire.moveSlot('${lid}',${idx},1)" ${idx===total-1?'disabled':''} title="Descendre">↓</button>
-      ${prod && hasOtherCol ? `<button style="cursor:pointer;background:none;border:none;padding:0 3px;font-size:.85em;line-height:1;color:var(--caramel);" onclick="Inventaire.transferSlot('${lid}',${idx})" title="Échanger avec une autre colonne">⇄</button>` : ''}
+      ${prod && hasOtherCol ? `<button style="cursor:pointer;background:none;border:none;padding:0 3px;line-height:1;color:var(--caramel);" onclick="Inventaire.transferSlot('${lid}',${idx})" title="Échanger avec une autre colonne">${U.icon('shuffle',{size:.82})}</button>` : ''}
       ${prod
         ? `<div style="display:flex;align-items:center;gap:4px;flex:1;min-width:0;">
              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.88em;">${U.esc(prod.name)}</span>
@@ -99,7 +99,7 @@ const Inventaire = {
              <input id="lac_${dk}" type="text" autocomplete="off" placeholder="Produit…" value="${U.esc(acQ)}" style="height:28px;font-size:.88em;"
                oninput="Inventaire._slotInput('${U.esc(loc.id)}',${idx},this.value)"
                onblur="setTimeout(()=>Inventaire._slotBlur('${U.esc(loc.id)}',${idx}),160)">
-             <div id="lac_drop_${dk}" class="ac-list" style="z-index:9999;display:none;width:100%;min-width:0;"></div>
+             <div id="lac_drop_${dk}" class="ac-list" style="z-index:9999;display:none;width:100%;min-width:0;max-width:none;"></div>
            </div>`
       }
     </div>`;
