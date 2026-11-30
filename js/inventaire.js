@@ -10,9 +10,11 @@ const Inventaire = {
 
   /* ── état UI autocomplete emplacements (dans Params) ── */
   _locAcQ: {},    // slotKey → texte tapé
+  _locAcHi: {},   // slotKey → index surligné dans le dropdown
 
   /* ── état UI inventaire ── */
   _secOpen: {},   // id-section → bool
+  _meatOpen: {},  // locId → bool (dropdown types de viande ouvert)
 
   /* ───── Utilitaires clé ───── */
   _domKey(key) { return 'inv_' + key.replace(/[^a-zA-Z0-9]/g, '_'); },
@@ -34,6 +36,19 @@ const Inventaire = {
         needsSave = true;
       }
     });
+    // Migration : slots string|null → string[] (colonnes seulement)
+    locs.forEach(loc => {
+      if (loc.type === 'column') {
+        if (loc.slots && loc.slots.some(s => !Array.isArray(s))) {
+          loc.slots = loc.slots.map(s => Array.isArray(s) ? s : (s ? [s] : []));
+          needsSave = true;
+        }
+        if (!loc.meatTypes) {
+          loc.meatTypes = loc.name ? [loc.name] : [];
+          needsSave = true;
+        }
+      }
+    });
     if (needsSave) Store.save('settings');
 
     const rows = locs.map((loc, i) => this._locRowHTML(loc, i, locs.length)).join('');
@@ -53,7 +68,7 @@ const Inventaire = {
     const slots = loc.slots || [];
 
     const isOpen  = this._secOpen[loc.id] !== false;
-    const filled  = slots.filter(Boolean).length;
+    const filled  = slots.filter(s => Array.isArray(s) ? s.length > 0 : !!s).length;
     const slotSection = isCol
       ? (slots.length
           ? `<div style="margin-top:8px;border-top:1px solid var(--ligne);padding-top:4px;">
@@ -62,7 +77,7 @@ const Inventaire = {
                  <span id="slotSecCaret_${lid}">${isOpen?'▾':'▸'}</span>
                  <span>${filled}/${slots.length} étage${slots.length>1?'s':''}</span>
                </button>
-               <div id="slotSec_${lid}" style="display:${isOpen?'block':'none'};">${slots.map((pid, idx) => this._slotRowHTML(loc, lid, pid, idx, slots.length)).join('')}</div>
+               <div id="slotSec_${lid}" style="display:${isOpen?'block':'none'};">${slots.map((prods, idx) => this._slotRowHTML(loc, lid, prods, idx, slots.length)).join('')}</div>
              </div>`
           : '')
       : `<div style="margin-top:6px;">${this._boxSlotHTML(loc, lid, slots[0] || null)}</div>`;
@@ -71,7 +86,21 @@ const Inventaire = {
       <div class="frow" style="gap:8px;align-items:center;flex-wrap:wrap;">
         <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${i===0?'.3':'1'};" onclick="Inventaire.moveLoc('${lid}',-1)" ${i===0?'disabled':''} title="Monter">↑</button>
         <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${i===total-1?'.3':'1'};" onclick="Inventaire.moveLoc('${lid}',1)" ${i===total-1?'disabled':''} title="Descendre">↓</button>
-        <input value="${U.esc(loc.name)}" placeholder="Nom (ex : Colonne 1 – Bœuf)" style="flex:1;min-width:140px;" onchange="Inventaire.renameLoc('${lid}',this.value)">
+        ${isCol ? (() => {
+          const mts    = loc.meatTypes || [];
+          const allMts = [...new Set(Store.state.stockM.map(p => p.meatType).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr'));
+          const chips  = mts.length
+            ? mts.map(m => `<span style="display:inline-flex;align-items:center;gap:2px;background:var(--caramel-clair,rgba(166,113,83,.18));border:1px solid var(--caramel);border-radius:12px;padding:1px 5px 1px 8px;font-size:.82em;white-space:nowrap;cursor:default;">${U.esc(m)}<button type="button" onclick="Inventaire.toggleMeatType('${lid}','${U.esc(m)}')" style="cursor:pointer;background:none;border:none;padding:0 1px;line-height:1;color:var(--caramel);">×</button></span>`).join('')
+            : `<span class="muted" style="font-size:.82em;">Aucune viande</span>`;
+          const isOpen = this._meatOpen[loc.id];
+          const opts   = allMts.map(m => `<div class="ac-item" style="${mts.includes(m)?'font-weight:700;color:var(--caramel);':''}" onmousedown="event.preventDefault();Inventaire.toggleMeatType('${lid}','${U.esc(m)}')">${mts.includes(m)?'✓ ':''} ${U.esc(m)}</div>`).join('');
+          return `<div class="autocomplete" style="flex:1;min-width:140px;cursor:pointer;" onclick="Inventaire._toggleMeatDrop('${lid}')">
+            <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:4px 8px;border:1px solid var(--input-border);border-radius:var(--radius,8px);min-height:34px;background:var(--fond-carte);">
+              ${chips}
+            </div>
+            <div id="meatDrop_${lid}" class="ac-list" style="z-index:9999;display:${isOpen?'block':'none'};width:100%;min-width:0;max-width:none;">${opts}</div>
+          </div>`;
+        })() : `<input value="${U.esc(loc.name)}" placeholder="Nom de la boîte" style="flex:1;min-width:140px;" onchange="Inventaire.renameLoc('${lid}',this.value)">`}
         <select style="flex:0 0 auto;width:110px;" onchange="Inventaire.setLocType('${lid}',this.value)">
           <option value="column" ${loc.type==='column'?'selected':''}>Colonne</option>
           <option value="box" ${loc.type==='box'?'selected':''}>Boîte</option>
@@ -86,31 +115,38 @@ const Inventaire = {
     </div>`;
   },
 
-  _slotRowHTML(loc, lid, prodId, idx, total) {
-    const prod = prodId ? Store.state.stockM.find(p => p.id === prodId) : null;
+  _slotRowHTML(loc, lid, prods, idx, total) {
+    const prodList = Array.isArray(prods) ? prods : (prods ? [prods] : []);
     const key  = this._slotKey(loc.id, idx);
     const dk   = key.replace(/[^a-zA-Z0-9]/g, '_');
     const acQ  = this._locAcQ[key] || '';
     const locs = Store.state.settings.inventoryLocations || [];
     const hasOtherCol = locs.some(l => l.id !== loc.id && l.type === 'column');
 
-    return `<div style="display:flex;align-items:center;gap:4px;padding:4px 0;border-bottom:1px solid var(--ligne);">
-      <span style="width:20px;text-align:right;font-size:.78em;color:var(--gris);flex-shrink:0;user-select:none;">${idx+1}</span>
-      <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${idx===0?'.3':'1'};" onclick="Inventaire.moveSlot('${lid}',${idx},-1)" ${idx===0?'disabled':''} title="Monter">↑</button>
-      <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${idx===total-1?'.3':'1'};" onclick="Inventaire.moveSlot('${lid}',${idx},1)" ${idx===total-1?'disabled':''} title="Descendre">↓</button>
-      ${prod && hasOtherCol ? `<button style="cursor:pointer;background:none;border:none;padding:0 3px;line-height:1;color:var(--caramel);" onclick="Inventaire.transferSlot('${lid}',${idx})" title="Échanger avec une autre colonne">${U.icon('shuffle',{size:.82})}</button>` : ''}
-      ${prod
-        ? `<div style="display:flex;align-items:center;gap:4px;flex:1;min-width:0;">
-             <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.88em;">${U.esc(prod.name)}</span>
-             <button style="cursor:pointer;background:none;border:none;padding:0 4px;font-size:.88em;line-height:1;color:var(--gris);flex-shrink:0;" onclick="Inventaire.clearSlot('${lid}',${idx})" title="Retirer">×</button>
-           </div>`
-        : `<div class="autocomplete" style="flex:1;min-width:0;">
-             <input id="lac_${dk}" type="text" autocomplete="off" placeholder="Produit…" value="${U.esc(acQ)}" style="height:28px;font-size:.88em;"
-               oninput="Inventaire._slotInput('${U.esc(loc.id)}',${idx},this.value)"
-               onblur="setTimeout(()=>Inventaire._slotBlur('${U.esc(loc.id)}',${idx}),160)">
-             <div id="lac_drop_${dk}" class="ac-list" style="z-index:9999;display:none;width:100%;min-width:0;max-width:none;"></div>
-           </div>`
-      }
+    const chips = prodList.map(pid => {
+      const p = Store.state.stockM.find(x => x.id === pid);
+      if (!p) return '';
+      return `<span style="display:inline-flex;align-items:center;gap:2px;background:var(--fond);border:1px solid var(--ligne);border-radius:12px;padding:1px 5px 1px 7px;font-size:.80em;white-space:nowrap;max-width:160px;">
+        <span style="overflow:hidden;text-overflow:ellipsis;">${U.esc(p.name)}</span>
+        <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.9em;line-height:1;color:var(--gris);flex-shrink:0;" onclick="Inventaire.clearSlotProd('${U.esc(loc.id)}',${idx},'${U.esc(pid)}')" title="Retirer">×</button>
+      </span>`;
+    }).join('');
+
+    return `<div style="display:flex;align-items:flex-start;gap:4px;padding:4px 0;border-bottom:1px solid var(--ligne);">
+      <span style="width:20px;text-align:right;font-size:.78em;color:var(--gris);flex-shrink:0;user-select:none;padding-top:6px;">${idx+1}</span>
+      <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${idx===0?'.3':'1'};padding-top:5px;" onclick="Inventaire.moveSlot('${lid}',${idx},-1)" ${idx===0?'disabled':''} title="Monter">↑</button>
+      <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${idx===total-1?'.3':'1'};padding-top:5px;" onclick="Inventaire.moveSlot('${lid}',${idx},1)" ${idx===total-1?'disabled':''} title="Descendre">↓</button>
+      ${prodList.length > 0 && hasOtherCol ? `<button style="cursor:pointer;background:none;border:none;padding:0 3px;line-height:1;color:var(--caramel);padding-top:5px;" onclick="Inventaire.transferSlot('${lid}',${idx})" title="Échanger avec une autre colonne">${U.icon('shuffle',{size:.82})}</button>` : ''}
+      <div style="flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px;">
+        ${chips}
+        <div class="autocomplete" style="flex:1;min-width:110px;">
+          <input id="lac_${dk}" type="text" autocomplete="off" placeholder="${prodList.length ? 'Ajouter…' : 'Produit…'}" value="${U.esc(acQ)}" style="height:28px;font-size:.88em;"
+            oninput="Inventaire._slotInput('${U.esc(loc.id)}',${idx},this.value)"
+            onblur="setTimeout(()=>Inventaire._slotBlur('${U.esc(loc.id)}',${idx}),160)"
+            onkeydown="if(event.key==='ArrowDown'){event.preventDefault();Inventaire._slotKey_nav('${U.esc(loc.id)}',${idx},1);}else if(event.key==='ArrowUp'){event.preventDefault();Inventaire._slotKey_nav('${U.esc(loc.id)}',${idx},-1);}else if(event.key==='Enter'){event.preventDefault();Inventaire._slotKey_pick('${U.esc(loc.id)}',${idx});}">
+          <div id="lac_drop_${dk}" class="ac-list" style="z-index:9999;display:none;width:100%;min-width:0;max-width:none;"></div>
+        </div>
+      </div>
     </div>`;
   },
 
@@ -128,7 +164,8 @@ const Inventaire = {
     return `<div class="autocomplete">
       <input id="lac_${dk}" type="text" autocomplete="off" placeholder="Ajouter un produit…" value="${U.esc(acQ)}"
         oninput="Inventaire._slotInput('${U.esc(loc.id)}',0,this.value)"
-        onblur="setTimeout(()=>Inventaire._slotBlur('${U.esc(loc.id)}',0),160)">
+        onblur="setTimeout(()=>Inventaire._slotBlur('${U.esc(loc.id)}',0),160)"
+        onkeydown="if(event.key==='ArrowDown'){event.preventDefault();Inventaire._slotKey_nav('${U.esc(loc.id)}',0,1);}else if(event.key==='ArrowUp'){event.preventDefault();Inventaire._slotKey_nav('${U.esc(loc.id)}',0,-1);}else if(event.key==='Enter'){event.preventDefault();Inventaire._slotKey_pick('${U.esc(loc.id)}',0);}">
       <div id="lac_drop_${dk}" class="ac-list" style="z-index:9999;display:none;"></div>
     </div>`;
   },
@@ -137,27 +174,61 @@ const Inventaire = {
     const key = this._slotKey(locId, idx);
     const dk  = key.replace(/[^a-zA-Z0-9]/g, '_');
     this._locAcQ[key] = q;
+    this._locAcHi[key] = -1;
     const loc = (Store.state.settings.inventoryLocations || []).find(l => l.id === locId);
-    const existing = loc ? (loc.slots || []).filter(Boolean) : [];
-    let items = '';
+    const existing  = loc ? (loc.slots || []).flatMap(s => Array.isArray(s) ? s : (s ? [s] : [])) : [];
+    const meatTypes = loc ? (loc.meatTypes || []) : [];
+    let res = [];
     if (q.trim()) {
-      const res = Store.state.stockM.filter(p => !existing.includes(p.id) && U.has(p.name, q)).slice(0, 8);
-      if (res.length) {
-        items = res.map(p =>
-          `<div class="ac-item" onmousedown="event.preventDefault();Inventaire._slotPick('${U.esc(locId)}',${idx},'${U.esc(p.id)}')">${U.esc(p.name)}</div>`
-        ).join('');
-      }
+      res = Store.state.stockM.filter(p => {
+        if (existing.includes(p.id)) return false;
+        if (!U.has(p.name, q)) return false;
+        if (meatTypes.length && !meatTypes.includes(p.meatType)) return false;
+        return true;
+      }).slice(0, 10);
     }
+    const items = res.map((p, i) =>
+      `<div class="ac-item" data-idx="${i}" onmousedown="event.preventDefault();Inventaire._slotPick('${U.esc(locId)}',${idx},'${U.esc(p.id)}')">${U.esc(p.name)}</div>`
+    ).join('');
     const drop = document.getElementById('lac_drop_' + dk);
     if (drop) { drop.innerHTML = items; drop.style.display = items ? 'block' : 'none'; }
+    this._locAcRes = res;
+  },
+
+  _slotKey_nav(locId, idx, dir) {
+    const key  = this._slotKey(locId, idx);
+    const dk   = key.replace(/[^a-zA-Z0-9]/g, '_');
+    const drop = document.getElementById('lac_drop_' + dk);
+    if (!drop || drop.style.display === 'none') return;
+    const items = drop.querySelectorAll('.ac-item');
+    if (!items.length) return;
+    let hi = this._locAcHi[key] ?? -1;
+    if (items[hi]) items[hi].style.background = '';
+    hi = (hi + dir + items.length) % items.length;
+    this._locAcHi[key] = hi;
+    items[hi].style.background = 'rgba(166,113,83,.22)';
+    items[hi].scrollIntoView({ block: 'nearest' });
+  },
+
+  _slotKey_pick(locId, idx) {
+    const key  = this._slotKey(locId, idx);
+    const dk   = key.replace(/[^a-zA-Z0-9]/g, '_');
+    const drop = document.getElementById('lac_drop_' + dk);
+    if (!drop || drop.style.display === 'none') return false;
+    const hi   = this._locAcHi[key] ?? -1;
+    const items = drop.querySelectorAll('.ac-item');
+    const target = hi >= 0 ? items[hi] : items[0];
+    if (target) { target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); return true; }
+    return false;
   },
 
   _slotPick(locId, idx, prodId) {
     const loc = (Store.state.settings.inventoryLocations || []).find(l => l.id === locId);
     if (!loc) return;
     if (!loc.slots) loc.slots = [];
-    while (loc.slots.length <= idx) loc.slots.push(null);
-    loc.slots[idx] = prodId;
+    while (loc.slots.length <= idx) loc.slots.push([]);
+    if (!Array.isArray(loc.slots[idx])) loc.slots[idx] = loc.slots[idx] ? [loc.slots[idx]] : [];
+    if (!loc.slots[idx].includes(prodId)) loc.slots[idx].push(prodId);
     const key = this._slotKey(locId, idx);
     this._locAcQ[key] = '';
     Store.save('settings');
@@ -185,7 +256,16 @@ const Inventaire = {
   clearSlot(locId, idx) {
     const loc = (Store.state.settings.inventoryLocations || []).find(l => l.id === locId);
     if (!loc || !loc.slots) return;
-    loc.slots[idx] = null;
+    loc.slots[idx] = loc.type === 'column' ? [] : null;
+    Store.save('settings');
+    Params.render();
+  },
+
+  clearSlotProd(locId, idx, prodId) {
+    const loc = (Store.state.settings.inventoryLocations || []).find(l => l.id === locId);
+    if (!loc || !loc.slots) return;
+    const s = loc.slots[idx];
+    if (Array.isArray(s)) loc.slots[idx] = s.filter(id => id !== prodId);
     Store.save('settings');
     Params.render();
   },
@@ -194,21 +274,22 @@ const Inventaire = {
     const locs   = Store.state.settings.inventoryLocations || [];
     const srcLoc = locs.find(l => l.id === srcLocId);
     if (!srcLoc) return;
-    const srcProdId = (srcLoc.slots || [])[srcIdx];
-    const srcProd   = srcProdId ? Store.state.stockM.find(p => p.id === srcProdId) : null;
+    const srcSlot = Array.isArray((srcLoc.slots || [])[srcIdx]) ? (srcLoc.slots[srcIdx] || []) : [];
+    const srcNames = srcSlot.map(id => Store.state.stockM.find(p => p.id === id)?.name).filter(Boolean);
     const otherCols = locs.filter(l => l.id !== srcLocId && l.type === 'column');
     if (!otherCols.length) { U.alert('Aucune autre colonne disponible pour l\'échange.'); return; }
 
     const colRows = otherCols.map(col => {
       const slots = col.slots || [];
       if (!slots.length) return '';
-      const items = slots.map((pid, idx) => {
-        const prod = pid ? Store.state.stockM.find(p => p.id === pid) : null;
+      const items = slots.map((s, idx) => {
+        const pids  = Array.isArray(s) ? s : (s ? [s] : []);
+        const names = pids.map(id => Store.state.stockM.find(p => p.id === id)?.name).filter(Boolean);
         return `<div style="display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer;border:1px solid var(--ligne);margin-bottom:3px;background:var(--fond);"
           onmouseenter="this.style.borderColor='var(--caramel)'" onmouseleave="this.style.borderColor='var(--ligne)'"
           onclick="U.closeModal();Inventaire._doTransfer('${U.esc(srcLocId)}',${srcIdx},'${U.esc(col.id)}',${idx})">
           <span style="color:var(--gris);font-size:.8em;width:16px;text-align:right;flex-shrink:0;">${idx+1}</span>
-          <span style="flex:1;font-size:.9em;">${prod ? U.esc(prod.name) : '<em class="muted">Vide</em>'}</span>
+          <span style="flex:1;font-size:.9em;">${names.length ? names.map(n => U.esc(n)).join(', ') : '<em class="muted">Vide</em>'}</span>
         </div>`;
       }).join('');
       return `<div style="margin-bottom:14px;">
@@ -218,7 +299,7 @@ const Inventaire = {
     }).join('');
 
     U.modal({
-      title: `Échanger l'étage ${srcIdx+1}${srcProd ? ' — ' + srcProd.name : ''}`,
+      title: `Échanger l'étage ${srcIdx+1}${srcNames.length ? ' — ' + srcNames.join(', ') : ''}`,
       body: `<p class="muted" style="margin-bottom:12px;">Choisir l'étage avec lequel échanger (échange mutuel si l'étage cible est occupé, déplacement sinon) :</p>${colRows}`,
       hideOk: true
     });
@@ -229,8 +310,8 @@ const Inventaire = {
     const srcLoc = locs.find(l => l.id === srcLocId);
     const dstLoc = locs.find(l => l.id === dstLocId);
     if (!srcLoc || !dstLoc) return;
-    const tmp = (srcLoc.slots || [])[srcIdx] || null;
-    srcLoc.slots[srcIdx] = (dstLoc.slots || [])[dstIdx] || null;
+    const tmp = Array.isArray((srcLoc.slots || [])[srcIdx]) ? [...srcLoc.slots[srcIdx]] : [];
+    srcLoc.slots[srcIdx] = Array.isArray((dstLoc.slots || [])[dstIdx]) ? [...dstLoc.slots[dstIdx]] : [];
     if (!dstLoc.slots) dstLoc.slots = [];
     dstLoc.slots[dstIdx] = tmp;
     Store.save('settings');
@@ -241,9 +322,29 @@ const Inventaire = {
     const S = Store.state.settings;
     if (!S.inventoryLocations) S.inventoryLocations = [];
     const floors = type === 'column' ? 2 : 1;
-    S.inventoryLocations.push({ id: 'loc_' + Date.now(), name: '', type, floors, slots: Array(floors).fill(null) });
+    const slots  = type === 'column'
+      ? Array.from({ length: floors }, () => [])
+      : Array(floors).fill(null);
+    S.inventoryLocations.push({ id: 'loc_' + Date.now(), name: '', type, floors, meatTypes: [], slots });
     Store.save('settings');
     Params.render();
+  },
+
+  toggleMeatType(lid, meat) {
+    const loc = (Store.state.settings.inventoryLocations || []).find(l => l.id === lid);
+    if (!loc) return;
+    if (!loc.meatTypes) loc.meatTypes = [];
+    const i = loc.meatTypes.indexOf(meat);
+    if (i >= 0) loc.meatTypes.splice(i, 1); else loc.meatTypes.push(meat);
+    loc.name = loc.meatTypes.join(' / ');
+    Store.save('settings');
+    Params.render();
+  },
+
+  _toggleMeatDrop(lid) {
+    this._meatOpen[lid] = !this._meatOpen[lid];
+    const el = document.getElementById('meatDrop_' + lid);
+    if (el) el.style.display = this._meatOpen[lid] ? 'block' : 'none';
   },
 
   renameLoc(id, name) {
@@ -257,11 +358,14 @@ const Inventaire = {
     loc.type = type;
     if (type === 'box') {
       loc.floors = 1;
-      loc.slots  = [(loc.slots || [])[0] || null];
+      const first = (loc.slots || []).flat().find(Boolean) || null;
+      loc.slots  = [first];
     } else {
       const floors = loc.floors || 2;
       if (!loc.slots) loc.slots = [];
-      while (loc.slots.length < floors) loc.slots.push(null);
+      loc.slots = loc.slots.map(s => Array.isArray(s) ? s : (s ? [s] : []));
+      while (loc.slots.length < floors) loc.slots.push([]);
+      if (!loc.meatTypes) loc.meatTypes = [];
     }
     Store.save('settings');
     Params.render();
@@ -272,7 +376,7 @@ const Inventaire = {
     if (!loc) return;
     const newFloors = Math.max(1, Math.min(20, parseInt(n) || 1));
     if (!loc.slots) loc.slots = [];
-    while (loc.slots.length < newFloors) loc.slots.push(null);
+    while (loc.slots.length < newFloors) loc.slots.push(loc.type === 'column' ? [] : null);
     if (loc.slots.length > newFloors) loc.slots = loc.slots.slice(0, newFloors);
     loc.floors = newFloors;
     Store.save('settings');
@@ -562,13 +666,16 @@ const Inventaire = {
   _renderEvent() {
     const locs = Store.state.settings.inventoryLocations || [];
     const pool = 'qtyEvent';
-    const allLocProds = new Set(locs.flatMap(l => (l.slots || l.products || []).filter(Boolean)));
+    const allLocProds = new Set(locs.flatMap(l =>
+      (l.slots || l.products || []).flatMap(s => Array.isArray(s) ? s : (s ? [s] : []))
+    ));
     const hasEvent    = p => (p.variants || []).some(v => (v.lots || []).some(l => (l[pool] || 0) > 0));
     const unclassed   = Store.state.stockM.filter(p => hasEvent(p) && !allLocProds.has(p.id));
 
     const sections = locs.map(loc => {
-      const prods = (loc.slots || loc.products || []).filter(Boolean)
-        .map(pid => Store.state.stockM.find(p => p.id === pid)).filter(Boolean);
+      const prods = [...new Set(
+        (loc.slots || loc.products || []).flatMap(s => Array.isArray(s) ? s : (s ? [s] : []))
+      )].map(pid => Store.state.stockM.find(p => p.id === pid)).filter(Boolean);
       const inner = prods.map(p => this._prodHTML(p, pool)).join('');
       const count = prods.filter(p => (p.variants||[]).some(v => this._lotsOfType(v).length > 0)).length;
       const typeLabel = loc.type === 'column' ? `Colonne${loc.floors > 1 ? ' ('+loc.floors+' étages)' : ''}` : 'Boîte';
