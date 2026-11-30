@@ -89,16 +89,28 @@ const Inventaire = {
         ${isCol ? (() => {
           const mts    = loc.meatTypes || [];
           const allMts = [...new Set(Store.state.stockM.map(p => p.meatType).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr'));
-          const chips  = mts.length
-            ? mts.map(m => `<span style="display:inline-flex;align-items:center;gap:2px;background:var(--caramel-clair,rgba(166,113,83,.18));border:1px solid var(--caramel);border-radius:12px;padding:1px 5px 1px 8px;font-size:.82em;white-space:nowrap;cursor:default;">${U.esc(m)}<button type="button" onclick="Inventaire.toggleMeatType('${lid}','${U.esc(m)}')" style="cursor:pointer;background:none;border:none;padding:0 1px;line-height:1;color:var(--caramel);">×</button></span>`).join('')
-            : `<span class="muted" style="font-size:.82em;">Aucune viande</span>`;
-          const isOpen = this._meatOpen[loc.id];
-          const opts   = allMts.map(m => `<div class="ac-item" style="${mts.includes(m)?'font-weight:700;color:var(--caramel);':''}" onmousedown="event.preventDefault();Inventaire.toggleMeatType('${lid}','${U.esc(m)}')">${mts.includes(m)?'✓ ':''} ${U.esc(m)}</div>`).join('');
-          return `<div class="autocomplete" style="flex:1;min-width:140px;cursor:pointer;" onclick="Inventaire._toggleMeatDrop('${lid}')">
-            <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:4px 8px;border:1px solid var(--input-border);border-radius:var(--radius,8px);min-height:34px;background:var(--fond-carte);">
+          const chips  = mts.map(m =>
+            `<span style="display:inline-flex;align-items:center;gap:2px;background:rgba(166,113,83,.18);border:1px solid var(--caramel);border-radius:12px;padding:2px 6px 2px 9px;font-size:.82em;white-space:nowrap;">
+              ${U.esc(m)}
+              <button type="button" onclick="event.stopPropagation();Inventaire.toggleMeatType('${lid}','${U.esc(m)}')" style="cursor:pointer;background:none;border:none;padding:0 1px;line-height:1;color:var(--caramel);font-size:.9em;">×</button>
+            </span>`
+          ).join('');
+          const isMeatOpen = this._meatOpen[loc.id];
+          const opts = allMts.map(m =>
+            `<div class="ac-item" onmousedown="event.preventDefault();Inventaire.toggleMeatType('${lid}','${U.esc(m)}')"
+              style="${mts.includes(m) ? 'font-weight:700;color:var(--caramel);' : ''}">
+              ${mts.includes(m) ? U.icon('check',{size:.8}) + ' ' : ''} ${U.esc(m)}
+            </div>`
+          ).join('');
+          return `<div class="autocomplete" style="flex:1;min-width:140px;">
+            <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:3px 6px;border:1px solid var(--input-border);border-radius:var(--radius,8px);min-height:34px;background:var(--fond-carte);">
               ${chips}
+              <button type="button" onclick="Inventaire._toggleMeatDrop('${lid}')"
+                style="cursor:pointer;background:none;border:1px dashed var(--caramel);border-radius:10px;padding:1px 8px;font-size:.82em;color:var(--caramel);white-space:nowrap;line-height:1.6;">
+                + viande
+              </button>
             </div>
-            <div id="meatDrop_${lid}" class="ac-list" style="z-index:9999;display:${isOpen?'block':'none'};width:100%;min-width:0;max-width:none;">${opts}</div>
+            <div id="meatDrop_${lid}" class="ac-list" style="z-index:9999;display:${isMeatOpen?'block':'none'};width:100%;min-width:0;max-width:none;">${opts}</div>
           </div>`;
         })() : `<input value="${U.esc(loc.name)}" placeholder="Nom de la boîte" style="flex:1;min-width:140px;" onchange="Inventaire.renameLoc('${lid}',this.value)">`}
         <select style="flex:0 0 auto;width:110px;" onchange="Inventaire.setLocType('${lid}',this.value)">
