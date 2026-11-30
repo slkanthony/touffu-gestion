@@ -53,7 +53,7 @@ const Inventaire = {
             <input id="loc_ac_${lid}" type="text" autocomplete="off" placeholder="Ajouter un produit…" value="${U.esc(acQ)}" style="min-width:160px;"
               oninput="Inventaire._acInput('${lid}',this.value);U.refocus('loc_ac_${lid}')"
               onblur="setTimeout(()=>Inventaire._acClose('${lid}'),160)">
-            ${acOpen && acRes.length ? `<div style="position:absolute;top:100%;left:0;min-width:200px;background:var(--fond-carte);border:1px solid var(--ligne);border-radius:6px;z-index:200;max-height:200px;overflow-y:auto;padding:4px 0;box-shadow:0 4px 12px rgba(0,0,0,.18);">
+            ${acOpen && acRes.length ? `<div style="position:absolute;top:100%;left:0;min-width:200px;background:var(--fond-carte);border:1px solid var(--ligne);border-radius:6px;z-index:9999;max-height:200px;overflow-y:auto;padding:4px 0;box-shadow:0 4px 12px rgba(0,0,0,.18);">
               ${acRes.map(p => `<div style="padding:6px 12px;cursor:pointer;" onmousedown="event.preventDefault();Inventaire._acPick('${lid}','${U.esc(p.id)}')">${U.esc(p.name)}</div>`).join('')}
             </div>` : ''}
           </div>
