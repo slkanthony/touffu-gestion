@@ -87,19 +87,19 @@ const Inventaire = {
 
     return `<div style="display:flex;align-items:center;gap:4px;padding:4px 0;border-bottom:1px solid var(--ligne);">
       <span style="width:20px;text-align:right;font-size:.78em;color:var(--gris);flex-shrink:0;user-select:none;">${idx+1}</span>
-      <button class="btn btn-ghost btn-sm" style="padding:0 3px;min-width:0;height:28px;" onclick="Inventaire.moveSlot('${lid}',${idx},-1)" ${idx===0?'disabled':''} title="Monter">${U.icon('chevron-up',{size:.8})}</button>
-      <button class="btn btn-ghost btn-sm" style="padding:0 3px;min-width:0;height:28px;" onclick="Inventaire.moveSlot('${lid}',${idx},1)" ${idx===total-1?'disabled':''} title="Descendre">${U.icon('chevron-down',{size:.8})}</button>
+      <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${idx===0?'.3':'1'};" onclick="Inventaire.moveSlot('${lid}',${idx},-1)" ${idx===0?'disabled':''} title="Monter">↑</button>
+      <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${idx===total-1?'.3':'1'};" onclick="Inventaire.moveSlot('${lid}',${idx},1)" ${idx===total-1?'disabled':''} title="Descendre">↓</button>
       ${prod
         ? `<div style="display:flex;align-items:center;gap:4px;flex:1;min-width:0;">
              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.88em;">${U.esc(prod.name)}</span>
              <button class="btn btn-ghost btn-sm fit" style="padding:0 6px;height:28px;flex-shrink:0;" onclick="Inventaire.clearSlot('${lid}',${idx})" title="Retirer">×</button>
              ${hasOtherCol ? `<button class="btn btn-ghost btn-sm fit" style="padding:0 6px;height:28px;flex-shrink:0;font-size:.82em;" onclick="Inventaire.transferSlot('${lid}',${idx})" title="Échanger avec une autre colonne">⇄</button>` : ''}
            </div>`
-        : `<div style="position:relative;flex:1;min-width:0;">
-             <input id="lac_${dk}" type="text" autocomplete="off" placeholder="Produit…" value="${U.esc(acQ)}" style="width:100%;height:28px;font-size:.88em;padding:0 6px;box-sizing:border-box;"
+        : `<div class="autocomplete" style="flex:1;min-width:0;">
+             <input id="lac_${dk}" type="text" autocomplete="off" placeholder="Produit…" value="${U.esc(acQ)}" style="height:28px;font-size:.88em;"
                oninput="Inventaire._slotInput('${U.esc(loc.id)}',${idx},this.value)"
                onblur="setTimeout(()=>Inventaire._slotBlur('${U.esc(loc.id)}',${idx}),160)">
-             <div id="lac_drop_${dk}" style="position:absolute;top:100%;left:0;min-width:200px;background:var(--fond-carte);border:1px solid var(--ligne);border-radius:6px;z-index:9999;max-height:180px;overflow-y:auto;padding:4px 0;box-shadow:0 4px 12px rgba(0,0,0,.18);display:none;"></div>
+             <div id="lac_drop_${dk}" class="ac-list" style="z-index:9999;display:none;"></div>
            </div>`
       }
     </div>`;
@@ -116,11 +116,11 @@ const Inventaire = {
         <button class="btn btn-ghost btn-sm fit" style="padding:0 6px;" onclick="Inventaire.clearSlot('${lid}',0)" title="Retirer">×</button>
       </div>`;
     }
-    return `<div style="position:relative;">
-      <input id="lac_${dk}" type="text" autocomplete="off" placeholder="Ajouter un produit…" value="${U.esc(acQ)}" style="width:100%;"
+    return `<div class="autocomplete">
+      <input id="lac_${dk}" type="text" autocomplete="off" placeholder="Ajouter un produit…" value="${U.esc(acQ)}"
         oninput="Inventaire._slotInput('${U.esc(loc.id)}',0,this.value)"
         onblur="setTimeout(()=>Inventaire._slotBlur('${U.esc(loc.id)}',0),160)">
-      <div id="lac_drop_${dk}" style="position:absolute;top:100%;left:0;min-width:200px;background:var(--fond-carte);border:1px solid var(--ligne);border-radius:6px;z-index:9999;max-height:180px;overflow-y:auto;padding:4px 0;box-shadow:0 4px 12px rgba(0,0,0,.18);display:none;"></div>
+      <div id="lac_drop_${dk}" class="ac-list" style="z-index:9999;display:none;"></div>
     </div>`;
   },
 
@@ -135,8 +135,7 @@ const Inventaire = {
       const res = Store.state.stockM.filter(p => !existing.includes(p.id) && U.has(p.name, q)).slice(0, 8);
       if (res.length) {
         items = res.map(p =>
-          `<div style="padding:6px 12px;cursor:pointer;font-size:.9em;" onmouseenter="this.style.background='var(--th-bg)'" onmouseleave="this.style.background=''"
-            onmousedown="event.preventDefault();Inventaire._slotPick('${U.esc(locId)}',${idx},'${U.esc(p.id)}')">${U.esc(p.name)}</div>`
+          `<div class="ac-item" onmousedown="event.preventDefault();Inventaire._slotPick('${U.esc(locId)}',${idx},'${U.esc(p.id)}')">${U.esc(p.name)}</div>`
         ).join('');
       }
     }
