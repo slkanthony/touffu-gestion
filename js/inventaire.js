@@ -60,8 +60,8 @@ const Inventaire = {
 
     return `<div class="card" style="margin-bottom:8px;padding:10px 14px;">
       <div class="frow" style="gap:8px;align-items:center;flex-wrap:wrap;">
-        <button class="btn btn-ghost btn-sm" onclick="Inventaire.moveLoc('${lid}',-1)" ${i===0?'disabled':''} title="Monter">${U.icon('chevron-up',{size:.85})}</button>
-        <button class="btn btn-ghost btn-sm" onclick="Inventaire.moveLoc('${lid}',1)" ${i===total-1?'disabled':''} title="Descendre">${U.icon('chevron-down',{size:.85})}</button>
+        <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${i===0?'.3':'1'};" onclick="Inventaire.moveLoc('${lid}',-1)" ${i===0?'disabled':''} title="Monter">↑</button>
+        <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${i===total-1?'.3':'1'};" onclick="Inventaire.moveLoc('${lid}',1)" ${i===total-1?'disabled':''} title="Descendre">↓</button>
         <input value="${U.esc(loc.name)}" placeholder="Nom (ex : Colonne 1 – Bœuf)" style="flex:1;min-width:140px;" onchange="Inventaire.renameLoc('${lid}',this.value)">
         <select style="flex:0 0 auto;width:110px;" onchange="Inventaire.setLocType('${lid}',this.value)">
           <option value="column" ${loc.type==='column'?'selected':''}>Colonne</option>
@@ -89,17 +89,17 @@ const Inventaire = {
       <span style="width:20px;text-align:right;font-size:.78em;color:var(--gris);flex-shrink:0;user-select:none;">${idx+1}</span>
       <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${idx===0?'.3':'1'};" onclick="Inventaire.moveSlot('${lid}',${idx},-1)" ${idx===0?'disabled':''} title="Monter">↑</button>
       <button style="cursor:pointer;background:none;border:none;padding:0 2px;font-size:.85em;line-height:1;color:var(--caramel);opacity:${idx===total-1?'.3':'1'};" onclick="Inventaire.moveSlot('${lid}',${idx},1)" ${idx===total-1?'disabled':''} title="Descendre">↓</button>
+      ${prod && hasOtherCol ? `<button style="cursor:pointer;background:none;border:none;padding:0 3px;font-size:.85em;line-height:1;color:var(--caramel);" onclick="Inventaire.transferSlot('${lid}',${idx})" title="Échanger avec une autre colonne">⇄</button>` : ''}
       ${prod
         ? `<div style="display:flex;align-items:center;gap:4px;flex:1;min-width:0;">
              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.88em;">${U.esc(prod.name)}</span>
-             <button class="btn btn-ghost btn-sm fit" style="padding:0 6px;height:28px;flex-shrink:0;" onclick="Inventaire.clearSlot('${lid}',${idx})" title="Retirer">×</button>
-             ${hasOtherCol ? `<button class="btn btn-ghost btn-sm fit" style="padding:0 6px;height:28px;flex-shrink:0;font-size:.82em;" onclick="Inventaire.transferSlot('${lid}',${idx})" title="Échanger avec une autre colonne">⇄</button>` : ''}
+             <button style="cursor:pointer;background:none;border:none;padding:0 4px;font-size:.88em;line-height:1;color:var(--gris);flex-shrink:0;" onclick="Inventaire.clearSlot('${lid}',${idx})" title="Retirer">×</button>
            </div>`
         : `<div class="autocomplete" style="flex:1;min-width:0;">
              <input id="lac_${dk}" type="text" autocomplete="off" placeholder="Produit…" value="${U.esc(acQ)}" style="height:28px;font-size:.88em;"
                oninput="Inventaire._slotInput('${U.esc(loc.id)}',${idx},this.value)"
                onblur="setTimeout(()=>Inventaire._slotBlur('${U.esc(loc.id)}',${idx}),160)">
-             <div id="lac_drop_${dk}" class="ac-list" style="z-index:9999;display:none;"></div>
+             <div id="lac_drop_${dk}" class="ac-list" style="z-index:9999;display:none;width:100%;min-width:0;"></div>
            </div>`
       }
     </div>`;
