@@ -52,9 +52,18 @@ const Inventaire = {
     const isCol = loc.type === 'column';
     const slots = loc.slots || [];
 
+    const isOpen  = this._secOpen[loc.id] !== false;
+    const filled  = slots.filter(Boolean).length;
     const slotSection = isCol
       ? (slots.length
-          ? `<div style="margin-top:8px;border-top:1px solid var(--ligne);padding-top:6px;">${slots.map((pid, idx) => this._slotRowHTML(loc, lid, pid, idx, slots.length)).join('')}</div>`
+          ? `<div style="margin-top:8px;border-top:1px solid var(--ligne);padding-top:4px;">
+               <button id="slotSecBtn_${lid}" onclick="Inventaire.toggleSec('${lid}')"
+                 style="cursor:pointer;background:none;border:none;padding:2px 0;font-size:.82em;color:var(--caramel);display:flex;align-items:center;gap:5px;width:100%;text-align:left;">
+                 <span id="slotSecCaret_${lid}">${isOpen?'▾':'▸'}</span>
+                 <span>${filled}/${slots.length} étage${slots.length>1?'s':''}</span>
+               </button>
+               <div id="slotSec_${lid}" style="display:${isOpen?'block':'none'};">${slots.map((pid, idx) => this._slotRowHTML(loc, lid, pid, idx, slots.length)).join('')}</div>
+             </div>`
           : '')
       : `<div style="margin-top:6px;">${this._boxSlotHTML(loc, lid, slots[0] || null)}</div>`;
 
@@ -268,6 +277,15 @@ const Inventaire = {
     loc.floors = newFloors;
     Store.save('settings');
     Params.render();
+  },
+
+  toggleSec(lid) {
+    const isOpen = this._secOpen[lid] !== false;
+    this._secOpen[lid] = !isOpen;
+    const sec  = document.getElementById('slotSec_' + lid);
+    const btn  = document.getElementById('slotSecCaret_' + lid);
+    if (sec)  sec.style.display  = isOpen ? 'none' : 'block';
+    if (btn)  btn.textContent    = isOpen ? '▸' : '▾';
   },
 
   moveLoc(id, dir) {
