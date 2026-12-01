@@ -127,6 +127,7 @@ const App = {
     if (!this.isViewer && !this.isTeam) setTimeout(() => this._maybeAskCleanup(), 4000); setTimeout(() => { Backup.auto().catch(e => console.error(e)); }, 2500); setTimeout(() => { if (typeof Compta !== 'undefined') Compta.maybeRemind(); }, 7000);
     this._syncVisitEye();
     this.buildNav();
+    this.showAnnonces();
     // Molette → défilement horizontal sur TOUT bloc qui a une barre coulissante
     // (menu, tables `.table-wrap`, tout conteneur en overflow-x auto/scroll). Comme la
     // barre de menu, mais généralisé à toute l'appli. On ne détourne la molette verticale
@@ -369,6 +370,7 @@ const App = {
     main.innerHTML = '';
     const r = this.renderers[this.current];
     if (r) r();
+    this.showAnnonces();
     if (y > 0) window.scrollTo(0, y);
     if (keep) {
       let n = keep.id ? document.getElementById(keep.id) : null;
@@ -381,6 +383,51 @@ const App = {
     }
   },
   mount(html) { const m = document.getElementById('main'); m.innerHTML = html; return m; },
+
+  showAnnonces() {
+    if (!Store.state || !Store.state.settings) return;
+    const today = U.today();
+    const all = (Store.state.settings.annonces || []).filter(a => {
+      if (!a.message && !a.titre) return false;
+      if (a.dateDebut && today < a.dateDebut) return false;
+      if (a.dateFin && today > a.dateFin) return false;
+      return true;
+    });
+    const bandeau = document.getElementById('annonceBandeau');
+    if (!bandeau) return;
+    const visible = all.filter(a => !sessionStorage.getItem('touffu_annonce_lu_' + a.id));
+    if (!visible.length) {
+      bandeau.style.display = 'none';
+      bandeau.innerHTML = '';
+    } else {
+      bandeau.style.display = '';
+      bandeau.innerHTML = visible.map(a => {
+        const cl = a.couleur || 'info';
+        return `<div class="annonce-item annonce-${cl}"><span class="annonce-texte">${a.titre ? `<b>${U.esc(a.titre)}</b>` : ''}${a.titre && a.message ? ' — ' : ''}${a.message ? U.esc(a.message) : ''}</span><button class="annonce-fermer btn btn-ghost btn-sm" onclick="App._fermerAnnonce('${a.id}')" title="Fermer">${U.icon('x', {size:0.9})}</button></div>`;
+      }).join('');
+    }
+    const popups = all.filter(a => a.afficherPopup && !sessionStorage.getItem('touffu_annonce_popup_' + a.id));
+    if (popups.length) {
+      popups.forEach(a => sessionStorage.setItem('touffu_annonce_popup_' + a.id, '1'));
+      const coulBg = { info: '#d6eaf8', warn: '#fef5e4', bad: '#fce4e4', ok: '#d9f0e3' };
+      const coulTx = { info: '#1a4f73', warn: '#784912', bad: '#7b1414', ok: '#1a5c38' };
+      const body = popups.map(a => {
+        const cl = a.couleur || 'info';
+        const dates = [];
+        if (a.dateDebut) dates.push('Du ' + U.frDate(a.dateDebut));
+        if (a.dateFin) dates.push((a.dateDebut ? 'au ' : 'Jusqu\'au ') + U.frDate(a.dateFin));
+        return `<div class="annonce-modal-item" style="background:${coulBg[cl]||coulBg.info};color:${coulTx[cl]||coulTx.info};">${a.titre ? `<div class="annonce-modal-titre">${U.esc(a.titre)}</div>` : ''}${a.message ? `<div>${U.esc(a.message)}</div>` : ''}${dates.length ? `<div class="annonce-modal-dates">${dates.join(' ')}</div>` : ''}</div>`;
+      }).join('');
+      setTimeout(() => {
+        if (document.getElementById('modalBg')) return;
+        U.modal({ title: 'Information', body, okLabel: 'J\'ai compris', hideCancel: true });
+      }, 2000);
+    }
+  },
+  _fermerAnnonce(id) {
+    sessionStorage.setItem('touffu_annonce_lu_' + id, '1');
+    this.showAnnonces();
+  },
 
   supplierOptions(sel) {
     return Store.suppliersOf('mastication', sel)   // fiches prix : fournisseurs de mastication (+ celui déjà choisi)

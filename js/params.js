@@ -3,6 +3,7 @@
    instantanés restaurables, journal des mouvements.
    ============================================================ */
 const Params = {
+  _annoncesOpen: false,
   _sachetsOpen: false,
   _abbrevOpen: false,
   _matAbbrevOpen: false,
@@ -27,6 +28,37 @@ const Params = {
       <div class="view-title" style="justify-content:center;text-align:center;">
         <div><h1>Paramètres</h1><span class="sub">réglages, données & sauvegardes</span></div>
       </div>
+
+      ${!App.isViewer && !App.isTeam ? `
+      <details class="fold card params-fold" ${this._annoncesOpen ? 'open' : ''} ontoggle="Params._annoncesOpen=this.open">
+        <summary><h2 style="display:inline;">📢 Annonces informatives</h2></summary>
+        <div class="fold-body">
+          <p class="muted" style="margin:0 0 12px;">Bandeau sous la barre de navigation et/ou pop-up affiché à tous les utilisateurs pendant la période choisie. Laisser les dates vides = toujours actif.</p>
+          ${(S.annonces || []).map(a => `
+          <div style="margin-bottom:12px;padding:10px 12px;background:var(--nuit-2,#f5f0ea);border-radius:8px;border-left:4px solid ${a.couleur==='bad'?'var(--alerte)':a.couleur==='warn'?'var(--warn)':a.couleur==='ok'?'var(--ok)':'var(--nuit)'}">
+            <div class="frow" style="gap:8px;flex-wrap:wrap;align-items:flex-start;">
+              <div class="fg" style="flex:1 1 140px;min-width:0;"><label>Titre</label><input type="text" value="${U.esc(a.titre||'')}" placeholder="ex: Fermeture click & collect" oninput="Params.setAnnonce('${a.id}','titre',this.value)"></div>
+              <div class="fg" style="flex:3 1 200px;min-width:0;"><label>Message</label><input type="text" value="${U.esc(a.message||'')}" placeholder="ex: Le click & collect est fermé du 10 au 20 décembre" oninput="Params.setAnnonce('${a.id}','message',this.value)"></div>
+            </div>
+            <div class="frow" style="gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:8px;">
+              <div class="fg" style="flex:0 0 auto;width:130px;"><label>Du</label><input type="date" value="${a.dateDebut||''}" onchange="Params.setAnnonce('${a.id}','dateDebut',this.value)"></div>
+              <div class="fg" style="flex:0 0 auto;width:130px;"><label>Au</label><input type="date" value="${a.dateFin||''}" onchange="Params.setAnnonce('${a.id}','dateFin',this.value)"></div>
+              <div class="fg" style="flex:0 0 auto;width:140px;"><label>Couleur</label>
+                <select onchange="Params.setAnnonce('${a.id}','couleur',this.value)">
+                  <option value="info" ${(a.couleur||'info')==='info'?'selected':''}>Info (bleu)</option>
+                  <option value="warn" ${a.couleur==='warn'?'selected':''}>Attention (orange)</option>
+                  <option value="bad" ${a.couleur==='bad'?'selected':''}>Alerte (rouge)</option>
+                  <option value="ok" ${a.couleur==='ok'?'selected':''}>OK (vert)</option>
+                </select>
+              </div>
+              <label class="frow" style="gap:6px;align-items:center;cursor:pointer;flex:0 0 auto;padding-bottom:6px;"><input type="checkbox" ${a.afficherPopup?'checked':''} onchange="Params.setAnnonce('${a.id}','afficherPopup',this.checked)"><span>Pop-up</span></label>
+              <button class="btn btn-danger btn-sm fit" onclick="Params.delAnnonce('${a.id}')">Supprimer</button>
+            </div>
+          </div>`).join('')}
+          <button class="btn btn-ghost btn-sm" onclick="Params.addAnnonce()" style="margin-top:4px;">+ Ajouter une annonce</button>
+        </div>
+      </details>
+      ` : ''}
 
       <details class="fold card params-fold" ${this._financeOpen ? 'open' : ''} ontoggle="Params._financeOpen=this.open">
         <summary><h2 style="display:inline;">💶 Réglages financiers</h2></summary>
@@ -3146,5 +3178,30 @@ S.uvCartridgeVolume = U.numVal('p_uv_vol'); S.uvMaintPct = U.numVal('p_uv_maint_
       App.rerender();
       U.toast('Mouvement annulé.');
     } catch (e) { U.toast('Annulation impossible : ' + e.message, true); }
+  },
+
+  /* ---- Annonces informatives ---- */
+  addAnnonce() {
+    const ann = Store.state.settings.annonces || [];
+    ann.push({ id: 'ann_' + Date.now(), titre: '', message: '', dateDebut: '', dateFin: '', couleur: 'info', afficherPopup: false });
+    Store.state.settings.annonces = ann;
+    Store.save('settings');
+    Params.render();
+  },
+  setAnnonce(id, key, val) {
+    const ann = Store.state.settings.annonces || [];
+    const a = ann.find(x => x.id === id);
+    if (!a) return;
+    a[key] = val;
+    Store.state.settings.annonces = ann;
+    Store.save('settings');
+    App.showAnnonces();
+  },
+  delAnnonce(id) {
+    U.confirm('Supprimer cette annonce ?', { danger: true }, () => {
+      Store.state.settings.annonces = (Store.state.settings.annonces || []).filter(a => a.id !== id);
+      Store.save('settings');
+      Params.render();
+    });
   }
 };
