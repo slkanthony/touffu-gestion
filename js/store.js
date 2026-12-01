@@ -46,7 +46,6 @@ const Store = {
         widths: ['10mm', '16mm', '20mm', '25mm'],
         consCategories: ['Cartons', 'Sachets', 'Blisters', 'Étiquettes', 'Étiquettes d\'envoi', 'Encre UV', 'Nettoyant UV', 'Filtre UV', 'Entretien UV', 'Autre'],
         suppliers: [{ id: 's1', name: 'Cernunos' }, { id: 's2', name: 'Kuaurtikel' }],
-        annonces: [],   // annonces informatives : bandeau + pop-up {id,titre,message,dateDebut,dateFin,couleur,afficherPopup}
         events: [], eventInfo: {}, fuelConsumption: 7, fuelPrice: 1.85,
         sachets: [],   // {id, name, cost, type}
         meatAbbrev: {}, // {meatType: 'ABBR'} — surcharge l'auto-abréviation

@@ -1972,23 +1972,3 @@ details.fold.pan-adv .fold-body { padding-bottom: 10px; }
 .pan-learn-h { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--gris); margin: 10px 0 4px; }
 .pan-learn-row { display: grid; grid-template-columns: 1fr 60px auto; gap: 8px; align-items: center; padding: 3px 0; border-top: 1px dashed var(--card-border); font-size: .88rem; }
 .pan-learn-m { text-align: right; font-weight: 700; }
-
-/* Annonces informatives : bandeau sous la nav */
-#annonceBandeau { display: flex; flex-direction: column; }
-.annonce-item { display: flex; align-items: center; gap: 10px; padding: 7px clamp(12px, 3vw, 36px); font-size: 0.91rem; }
-.annonce-item + .annonce-item { border-top: 1px solid rgba(0,0,0,.07); }
-.annonce-texte { flex: 1; }
-.annonce-fermer { flex-shrink: 0; }
-.annonce-info { background: #d6eaf8; color: #1a4f73; }
-.annonce-warn { background: #fef5e4; color: #784912; }
-.annonce-bad  { background: #fce4e4; color: #7b1414; }
-.annonce-ok   { background: #d9f0e3; color: #1a5c38; }
-:root[data-theme="dark"] .annonce-info { background: #1b3a52; color: #aad4f0; }
-:root[data-theme="dark"] .annonce-warn { background: #3d2a0e; color: #f0c070; }
-:root[data-theme="dark"] .annonce-bad  { background: #4a1515; color: #f09090; }
-:root[data-theme="dark"] .annonce-ok   { background: #1a3d28; color: #90d0a8; }
-/* Popup annonce (corps de la modale) */
-.annonce-modal-item { padding: 10px 14px; border-radius: 8px; margin-bottom: 10px; }
-.annonce-modal-item:last-child { margin-bottom: 0; }
-.annonce-modal-titre { font-weight: 600; margin-bottom: 4px; }
-.annonce-modal-dates { font-size: .85rem; margin-top: 4px; opacity: .8; }
