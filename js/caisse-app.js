@@ -29,6 +29,7 @@ const _U = {
 
 const _$ = (s, r) => (r || document).querySelector(s);
 if (!U.$) U.$ = s => document.querySelector(s);
+if (!U.clone) U.clone = x => JSON.parse(JSON.stringify(x));
 const _agSubnav = active => '<nav class="ag-subnav"><a href="#/agenda" class="ag-sn-link' + (active === 'agenda' ? ' active' : '') + '" style="text-decoration:none">Agenda</a><a href="#/caisse" class="ag-sn-link' + (active === 'caisse' ? ' active' : '') + '" style="text-decoration:none">Caisse</a><a href="#/calculette" class="ag-sn-link' + (active === 'calculette' ? ' active' : '') + '" style="text-decoration:none">Calculette</a><a href="#/historique" class="ag-sn-link' + (active === 'historique' ? ' active' : '') + '" style="text-decoration:none">Historique</a></nav>';
 
 const TYPES = { petit: 'Petit marché', grand: 'Grand marché', autre: 'Autre' };
@@ -38,31 +39,52 @@ const Grid = {
   html(counts, editHide) {
     const bills = CalcCaisse.DENOMS.filter(d => d.kind === 'billet');
     const coins = CalcCaisse.DENOMS.filter(d => d.kind === 'piece');
-    const cell = d => {
+    const row = d => {
       const q = CalcCaisse.qte(counts && counts[d.v]);
-      const hide = editHide && editHide[d.v];
-      return '<div class="grid-cell' + (hide ? ' hidden-denom' : '') + '" data-v="' + d.v + '">' +
-        '<div class="denom-label">' + d.label + '</div>' +
+      if (editHide && editHide[d.v]) return '';
+      return '<div class="denom-row" data-v="' + d.v + '">' +
+        '<span class="denom-label">' + d.label + '</span>' +
+        '<div class="denom-ctrl">' +
+        '<button type="button" class="btn-ghost denom-btn denom-minus" data-v="' + d.v + '" aria-label="Moins">−</button>' +
         '<input type="text" inputmode="numeric" value="' + (q || '') + '" placeholder="0" aria-label="' + d.label + '" data-v="' + d.v + '" class="denom-input">' +
-        '<div class="denom-total">' + (q ? CalcCaisse.euros(d.v * q) : '') + '</div></div>';
+        '<button type="button" class="btn-cta denom-btn denom-plus" data-v="' + d.v + '" aria-label="Plus">+</button>' +
+        '</div>' +
+        '<span class="denom-total">' + (q ? CalcCaisse.euros(d.v * q) : '') + '</span></div>';
     };
-    return '<div class="grid-section"><div class="grid-title">Billets</div><div class="grid">' + bills.map(cell).join('') + '</div></div>' +
-      '<div class="grid-section"><div class="grid-title">Pièces</div><div class="grid">' + coins.map(cell).join('') + '</div></div>';
+    return '<div class="denom-section"><div class="denom-section-title">Billets</div>' + bills.map(row).join('') + '</div>' +
+      '<div class="denom-section"><div class="denom-section-title">Pièces</div>' + coins.map(row).join('') + '</div>';
   },
   bind(host, counts, onChange) {
+    const refresh = (v, q) => {
+      const row = host.querySelector('.denom-row[data-v="' + v + '"]');
+      const tot = row && row.querySelector('.denom-total');
+      if (tot) tot.textContent = q ? CalcCaisse.euros(v * q) : '';
+    };
     host.querySelectorAll('.denom-input').forEach(inp => {
-      const update = () => {
+      const upd = () => {
         const v = Number(inp.dataset.v);
         const q = Math.max(0, Math.floor(Number(inp.value.replace(/\D/g, ''))) || 0);
         counts[v] = q || undefined;
         if (!q) delete counts[v];
-        const cell = inp.closest('.grid-cell');
-        const tot = cell && cell.querySelector('.denom-total');
-        if (tot) tot.textContent = q ? CalcCaisse.euros(v * q) : '';
+        refresh(v, q);
         if (onChange) onChange(counts);
       };
-      inp.addEventListener('input', update);
-      inp.addEventListener('change', update);
+      inp.addEventListener('input', upd);
+      inp.addEventListener('change', upd);
+    });
+    host.querySelectorAll('.denom-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const v = Number(btn.dataset.v);
+        const inp = host.querySelector('.denom-input[data-v="' + v + '"]');
+        if (!inp) return;
+        const delta = btn.classList.contains('denom-plus') ? 1 : -1;
+        const q = Math.max(0, (parseInt(inp.value || '0') || 0) + delta);
+        inp.value = q || '';
+        counts[v] = q || undefined;
+        if (!q) delete counts[v];
+        refresh(v, q);
+        if (onChange) onChange(counts);
+      });
     });
   }
 };
