@@ -17,14 +17,22 @@ const App = {
     { id: 'repertoire', ico: '📋', label: 'Répertoire', group: 'Analyse & site' },
     { id: 'compta', ico: '📒', label: 'Compta', group: 'Analyse & site', admin: true },
     { id: 'woo', ico: '🌐', label: 'Synchro', group: 'Analyse & site' },
-    { id: 'params', ico: '⚙️', label: 'Paramètres', group: '' }
+    { id: 'params', ico: '⚙️', label: 'Paramètres', group: '' },
+    { id: 'agenda', ico: '📅', label: 'Agenda', group: 'Agenda' },
+    { id: 'caisse', ico: '💶', label: 'Caisse', group: 'Agenda' },
+    { id: 'calculette', ico: '🧮', label: 'Calculette', group: 'Agenda' },
+    { id: 'historique', ico: '📈', label: 'Historique', group: 'Agenda' },
+    { id: 'partages', ico: '🔗', label: 'Partager', group: 'Agenda' }
   ],
   renderers: {
     dashboard: () => App.renderDashboard(), repertoire: () => Repertoire.render(), ventes: () => Ventes.render(), stock: () => Stock.render(),
     paniers: () => Paniers.render(), achats: () => Achats.render(), reception: () => Achats.renderReception(), compta: () => Compta.render(),
     catalogue: () => Catalogue.render(), accessoires: () => Accessoires.render(),
     calc: () => Calc.render(),
-    b2b: () => B2B.render(), stats: () => Stats.render(), woo: () => Woo.render(), params: () => Params.render()
+    b2b: () => B2B.render(), stats: () => Stats.render(), woo: () => Woo.render(), params: () => Params.render(),
+    agenda: () => Caisse.renderAgenda(), caisse: () => Caisse.renderCaisse(),
+    calculette: () => Caisse.renderCalculette(), historique: () => Caisse.renderHistorique(),
+    partages: () => Caisse.renderPartages()
   },
   current: 'dashboard',
   visitMode: false,
@@ -127,6 +135,7 @@ const App = {
     if (!this.isViewer && !this.isTeam) setTimeout(() => this._maybeAskCleanup(), 4000); setTimeout(() => { Backup.auto().catch(e => console.error(e)); }, 2500); setTimeout(() => { if (typeof Compta !== 'undefined') Compta.maybeRemind(); }, 7000);
     this._syncVisitEye();
     this.buildNav();
+    if (typeof StoreAg !== 'undefined') StoreAg.start();
     // Molette → défilement horizontal sur TOUT bloc qui a une barre coulissante
     // (menu, tables `.table-wrap`, tout conteneur en overflow-x auto/scroll). Comme la
     // barre de menu, mais généralisé à toute l'appli. On ne détourne la molette verticale
@@ -305,7 +314,8 @@ const App = {
     const path = location.hash.replace(/^#\/?/, '');
     const parts = path.split('/');
     const rawId = parts[0], sub = parts[1];
-    const id = this.views.some(v => v.id === rawId) ? rawId : 'dashboard';
+    const AGENDA_PATHS = ['evenement', 'fiche', 'ajout', 'modele', 'nouveau', 'retour'];
+    const id = this.views.some(v => v.id === rawId) ? rawId : (AGENDA_PATHS.includes(rawId) ? 'agenda' : 'dashboard');
     if (id === 'stock') {
       if (this.stockTabs.includes(sub)) Stock.tab = sub;
       Stock.focusId = parts[2] || null; Stock.focusVid = parts[3] || null;
