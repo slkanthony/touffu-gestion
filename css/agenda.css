@@ -24,8 +24,13 @@
 h1.view-title { font-family: 'Berkshire Swash', cursive; font-weight: 400; font-size: 1.9rem; margin: 4px 0 14px; color: var(--nuit); }
 :root[data-theme="dark"] h1.view-title { color: var(--beige); }
 /* .btns : groupe de boutons (défini dans style.css de touffu-caisse, absent de style.css de touffu-gestion) */
-.btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; margin-bottom: 16px; }
 .btns > * { flex: 0 0 auto; }
+/* Sous-navigation Agenda/Caisse/Calculette/Historique */
+.ag-subnav { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; }
+.ag-sn-link { padding: 5px 14px; border-radius: 20px; font-family: 'Questrial', sans-serif; font-size: .82rem; color: var(--gris); border: 1px solid var(--card-border); background: var(--card-bg); }
+.ag-sn-link:hover { border-color: var(--caramel); color: var(--caramel); }
+.ag-sn-link.active { background: var(--caramel); color: #fff; border-color: var(--caramel); font-weight: 600; }
 .legend { display: flex; gap: 14px; font-size: .8rem; color: var(--gris); flex-wrap: wrap; margin-top: 6px; }
 .legend span { display: flex; align-items: center; gap: 4px; }
 .legend .dot { width: 10px; height: 10px; border-radius: 50%; vertical-align: 0; flex: none; }

@@ -331,7 +331,7 @@ Object.assign(Caisse, {
     }
     const liste = st.jour ? (par[st.jour] || []) : items;
     const dateAjout = st.jour || (t.slice(0, 7) === st.mois ? t : st.mois + '-01');
-    let h = '<h1 class="view-title">Agenda</h1><div class="btns" style="margin:0 0 12px"><a class="btn btn-cta" href="#/ajout/' + dateAjout + '">＋ Ajouter</a><a class="btn btn-ghost" href="#/modele">✅ Checklist modèle</a><a class="btn btn-ghost" href="#/partages">🔗 Partager</a></div>' +
+    let h = _agSubnav('agenda') + '<h1 class="view-title">Agenda</h1><div class="btns" style="margin:0 0 12px"><a class="btn btn-cta" href="#/ajout/' + dateAjout + '">＋ Ajouter</a><a class="btn btn-ghost" href="#/modele">✅ Checklist modèle</a><a class="btn btn-ghost" href="#/partages">🔗 Partager</a></div>' +
       '<div class="card"><div class="cal-nav"><button type="button" class="btn-ghost btn-sm" id="prev" aria-label="Mois précédent">‹</button><b class="cal-titre">' + titre.charAt(0).toUpperCase() + titre.slice(1) + '</b><button type="button" class="btn-ghost btn-sm" id="next" aria-label="Mois suivant">›</button></div>' +
       '<div class="cal">' + g + '</div><div class="legend" style="margin-top:10px">' + Object.keys(KINDS).map(k => '<span><i class="dot ' + KINDS[k].cls + '"></i>' + KINDS[k].label + '</span>').join('') + '</div></div>';
     h += '<div class="card"><h2>' + (st.jour ? Ag.jour(st.jour) : 'Ce mois-ci') + ' <span class="badge">' + liste.length + '</span>' + (st.jour ? '<button type="button" class="btn-ghost btn-sm" id="tout" style="margin-left:auto">Tout le mois</button>' : '') + '</h2>' +

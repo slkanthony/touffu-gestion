@@ -28,6 +28,8 @@ const _U = {
 };
 
 const _$ = (s, r) => (r || document).querySelector(s);
+if (!U.$) U.$ = s => document.querySelector(s);
+const _agSubnav = active => '<nav class="ag-subnav"><a href="#/agenda" class="ag-sn-link' + (active === 'agenda' ? ' active' : '') + '" style="text-decoration:none">Agenda</a><a href="#/caisse" class="ag-sn-link' + (active === 'caisse' ? ' active' : '') + '" style="text-decoration:none">Caisse</a><a href="#/calculette" class="ag-sn-link' + (active === 'calculette' ? ' active' : '') + '" style="text-decoration:none">Calculette</a><a href="#/historique" class="ag-sn-link' + (active === 'historique' ? ' active' : '') + '" style="text-decoration:none">Historique</a></nav>';
 
 const TYPES = { petit: 'Petit marché', grand: 'Grand marché', autre: 'Autre' };
 
@@ -116,7 +118,7 @@ const Caisse = {
     const prevus = StoreAg.actifs().filter(e => (!e.kind || e.kind === 'evenement') && e.statut === 'prevu')
       .sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1).slice(0, 3);
     const passés = list.filter(e => e.statut === 'termine').slice(0, 10);
-    let h = '<h1 class="view-title">Caisse</h1>';
+    let h = _agSubnav('caisse') + '<h1 class="view-title">Caisse</h1>';
     if (enCours.length) {
       h += '<div class="card"><h2>▶ En cours</h2>' + enCours.map(e => this._ligneCaisse(e)).join('') + '</div>';
     }
@@ -177,7 +179,7 @@ const Caisse = {
     const counts = Draft.get('calculette') || {};
     const draw = () => {
       const tot = CalcCaisse.total(counts);
-      v.innerHTML = '<h1 class="view-title">Calculette</h1>' +
+      v.innerHTML = _agSubnav('calculette') + '<h1 class="view-title">Calculette</h1>' +
         '<p class="num kpi-total">' + CalcCaisse.euros(tot) + '</p>' +
         '<div id="grid">' + Grid.html(counts) + '</div>' +
         '<div class="btns"><button class="btn-ghost" id="reset">Réinitialiser</button></div>';
@@ -208,7 +210,7 @@ const Caisse = {
       .sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1);
     const f = Caisse._filtres || (Caisse._filtres = { type: '', partenaire: '' });
     const partenaires = [...new Set(list.map(e => e.partenaire || '').filter(Boolean))].sort();
-    let h = '<h1 class="view-title">Historique</h1>' +
+    let h = _agSubnav('historique') + '<h1 class="view-title">Historique</h1>' +
       '<div class="card"><div class="frow">' +
       '<div class="fg"><label>Type</label><select id="f-type"><option value="">Tous</option>' + Object.keys(TYPES).map(k => '<option value="' + k + '"' + (f.type === k ? ' selected' : '') + '>' + TYPES[k] + '</option>').join('') + '</select></div>' +
       '<div class="fg"><label>Partenaire</label><select id="f-part"><option value="">Tous</option>' + partenaires.map(p => '<option value="' + U.esc(p) + '"' + (f.partenaire === p ? ' selected' : '') + '>' + U.esc(p) + '</option>').join('') + '</select></div>' +
