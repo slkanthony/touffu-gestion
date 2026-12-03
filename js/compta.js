@@ -36,7 +36,7 @@ const Compta = {
     for (let i = 0; i < 16; i++) {
       const from = new Date(y0, m0, 1), to = new Date(y0, m0 + n, 1);
       if (i > 0 && to.getTime() <= first) break;   // période d'avant ta première activité
-      const key = (f === 'month' ? 'm' : 'q') + from.toISOString().slice(0, 7), deadline = new Date(y0, m0 + n + 1, 0);
+      const key = (f === 'month' ? 'm' : 'q') + y0 + '-' + String(m0 + 1).padStart(2, '0'), deadline = new Date(y0, m0 + n + 1, 0);
       const lastM = y0 + '-' + String(m0 + n).padStart(2, '0'), firstM = y0 + '-' + String(m0 + 1).padStart(2, '0');
       const label = f === 'month' ? this.monthLabel(firstM) : 'T' + (m0 / 3 + 1) + ' ' + y0 + ' (' + this.monthLabel(firstM) + ' à ' + this.monthLabel(lastM) + ')';
       out.push({ from, to, deadline, key, label, current: i === 0, doneOn: done[key] || '', late: !done[key] && deadline.getTime() < Date.now() && i > 0, ...this._sum(from.getTime(), to.getTime()) });
