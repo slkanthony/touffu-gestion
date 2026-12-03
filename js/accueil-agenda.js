@@ -7,9 +7,10 @@ Object.assign(Caisse, {
   statTout: false,
 
   accueil() {
+    Caisse._v = document.getElementById('main');
     const v = Caisse._v; const t = U.today();
     const an = Caisse.an || (Caisse.an = +t.slice(0, 4));
-    let h = '<h1 class="view-title">Tableau de bord agenda</h1>';
+    let h = _agSubnav('accueil') + '<h1 class="view-title">Tableau de bord agenda</h1>';
     if (StoreAg.status === 'local') h += '<div class="banner">Mode local : les données restent sur cet appareil (pas de synchronisation).</div>';
     h += '<div class="btns" style="margin:0 0 14px"><a class="btn btn-cta" href="#/ajout/' + t + '">＋ Ajouter à l\'agenda</a><a class="btn btn-ghost" href="#/caisse">' + U.icon('euro') + ' Caisse</a></div>';
     h += Ag.alertesHtml() + Caisse.calAnnee(an) + Ag.prochainsHtml() + Caisse.stats(an);

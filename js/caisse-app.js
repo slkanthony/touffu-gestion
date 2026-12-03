@@ -30,7 +30,7 @@ const _U = {
 const _$ = (s, r) => (r || document).querySelector(s);
 if (!U.$) U.$ = s => document.querySelector(s);
 if (!U.clone) U.clone = x => JSON.parse(JSON.stringify(x));
-const _agSubnav = active => '<nav class="ag-subnav"><a href="#/accueil" class="ag-sn-link' + (active === 'accueil' ? ' active' : '') + '" style="text-decoration:none">Accueil</a><a href="#/agenda" class="ag-sn-link' + (active === 'agenda' ? ' active' : '') + '" style="text-decoration:none">Agenda</a><a href="#/caisse" class="ag-sn-link' + (active === 'caisse' ? ' active' : '') + '" style="text-decoration:none">Caisse</a><a href="#/calculette" class="ag-sn-link' + (active === 'calculette' ? ' active' : '') + '" style="text-decoration:none">Calculette</a><a href="#/historique" class="ag-sn-link' + (active === 'historique' ? ' active' : '') + '" style="text-decoration:none">Historique</a></nav>';
+const _agSubnav = active => '<div class="seg scroll" style="margin-bottom:20px;max-width:100%"><a href="#/accueil"' + (active==='accueil' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('house') + ' Accueil</a><a href="#/agenda"' + (active==='agenda' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('calendar') + ' Agenda</a><a href="#/caisse"' + (active==='caisse' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('euro') + ' Caisse</a><a href="#/calculette"' + (active==='calculette' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('calculator') + ' Calculette</a><a href="#/historique"' + (active==='historique' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('trending-up') + ' Historique</a></div>';
 
 const TYPES = { petit: 'Petit marché', grand: 'Grand marché', autre: 'Autre' };
 
