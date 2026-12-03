@@ -18,7 +18,14 @@
 .dot.k-blo { background: var(--gris); }
 .dot.fait { opacity: .35; }
 .cal-day.sel .dot { box-shadow: 0 0 0 1.5px #fff; }
-.cal-titre { font-weight: 600; font-size: 1.15rem; }
+.cal-titre { font-family: 'Berkshire Swash', cursive; font-weight: 400; font-size: 1.3rem; color: var(--nuit); }
+:root[data-theme="dark"] .cal-titre { color: var(--beige); }
+/* h1.view-title : les vues agenda rendent le titre directement sur le h1 (style touffu-caisse) */
+h1.view-title { font-family: 'Berkshire Swash', cursive; font-weight: 400; font-size: 1.9rem; margin: 4px 0 14px; color: var(--nuit); }
+:root[data-theme="dark"] h1.view-title { color: var(--beige); }
+/* .btns : groupe de boutons (défini dans style.css de touffu-caisse, absent de style.css de touffu-gestion) */
+.btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.btns > * { flex: 0 0 auto; }
 .legend { display: flex; gap: 14px; font-size: .8rem; color: var(--gris); flex-wrap: wrap; margin-top: 6px; }
 .legend span { display: flex; align-items: center; gap: 4px; }
 .legend .dot { width: 10px; height: 10px; border-radius: 50%; vertical-align: 0; flex: none; }
