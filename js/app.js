@@ -18,11 +18,11 @@ const App = {
     { id: 'compta', ico: '📒', label: 'Compta', group: 'Analyse & site', admin: true },
     { id: 'woo', ico: '🌐', label: 'Synchro', group: 'Analyse & site' },
     { id: 'params', ico: '⚙️', label: 'Paramètres', group: '' },
-    { id: 'agenda', ico: '📅', label: 'Agenda', group: 'Agenda' },
-    { id: 'caisse', ico: '💶', label: 'Caisse', group: 'Agenda' },
-    { id: 'calculette', ico: '🧮', label: 'Calculette', group: 'Agenda' },
-    { id: 'historique', ico: '📈', label: 'Historique', group: 'Agenda' },
-    { id: 'partages', ico: '🔗', label: 'Partager', group: 'Agenda' }
+    { id: 'agenda', ico: '📅', label: 'Agenda', group: 'Agenda', hidden: true },
+    { id: 'caisse', ico: '💶', label: 'Caisse', group: 'Agenda', hidden: true },
+    { id: 'calculette', ico: '🧮', label: 'Calculette', group: 'Agenda', hidden: true },
+    { id: 'historique', ico: '📈', label: 'Historique', group: 'Agenda', hidden: true },
+    { id: 'partages', ico: '🔗', label: 'Partager', group: 'Agenda', hidden: true }
   ],
   renderers: {
     dashboard: () => App.renderDashboard(), repertoire: () => Repertoire.render(), ventes: () => Ventes.render(), stock: () => Stock.render(),
@@ -245,6 +245,7 @@ const App = {
     const navWrap = document.createElement('div');
     navWrap.className = 'nav-items';
     this.views.forEach(v => {
+      if (v.hidden) return;   // vues internes sans entrée dans la barre de nav
       if (v.admin && (this.isViewer || this.isTeam)) return;   // achats / compta : réservé à l'admin
       if (v.teamOnly && !this.isTeam) return;   // page propre au profil équipe
       const b = document.createElement('a');
@@ -678,7 +679,7 @@ const App = {
 
     this.mount(`
       <div class="view-title"><h1>${this.role === 'team' ? "Bonjour l'équipe" : this.role === 'viewer' ? 'Bienvenue' : 'Bonjour Antho'}</h1><span class="sub">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
-        <span class="dash-apps"><a class="btn btn-ghost fit" style="text-decoration:none" href="https://touffu-caisse.duckdns.org/#/" target="_blank" rel="noopener">📅 Agenda</a><a class="btn btn-ghost fit" style="text-decoration:none" href="${U.esc(((S.links || []).find(l => l.id === 'caisse') || {}).url || 'https://touffu-caisse.duckdns.org/#/calculette')}" target="_blank" rel="noopener">🧮 Calculette</a></span></div>
+        <span class="dash-apps"><a class="btn btn-ghost fit" style="text-decoration:none" href="#/agenda">📅 Agenda</a><a class="btn btn-ghost fit" style="text-decoration:none" href="#/caisse">💶 Caisse</a></span></div>
       ${Backup.dashAlert()}
       <div class="grid c4">
         <div class="kpi sensitive" onclick="Stock.tab='mastication';App.go('stock')"><div class="v">${U.eur(valAchat)}</div><div class="l">Valeur stock (achat)</div></div>
