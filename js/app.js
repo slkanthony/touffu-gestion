@@ -18,11 +18,12 @@ const App = {
     { id: 'compta', ico: '📒', label: 'Compta', group: 'Analyse & site', admin: true },
     { id: 'woo', ico: '🌐', label: 'Synchro', group: 'Analyse & site' },
     { id: 'params', ico: '⚙️', label: 'Paramètres', group: '' },
-    { id: 'agenda', ico: '📅', label: 'Agenda', group: 'Agenda', hidden: true },
-    { id: 'caisse', ico: '💶', label: 'Caisse', group: 'Agenda', hidden: true },
-    { id: 'calculette', ico: '🧮', label: 'Calculette', group: 'Agenda', hidden: true },
-    { id: 'historique', ico: '📈', label: 'Historique', group: 'Agenda', hidden: true },
-    { id: 'partages', ico: '🔗', label: 'Partager', group: 'Agenda', hidden: true }
+    { id: 'accueil', ico: 'house', label: 'Accueil agenda', group: 'Agenda', hidden: true },
+    { id: 'agenda', ico: 'calendar', label: 'Agenda', group: 'Agenda', hidden: true },
+    { id: 'caisse', ico: 'euro', label: 'Caisse', group: 'Agenda', hidden: true },
+    { id: 'calculette', ico: 'calculator', label: 'Calculette', group: 'Agenda', hidden: true },
+    { id: 'historique', ico: 'chart-line', label: 'Historique', group: 'Agenda', hidden: true },
+    { id: 'partages', ico: 'link', label: 'Partager', group: 'Agenda', hidden: true }
   ],
   renderers: {
     dashboard: () => App.renderDashboard(), repertoire: () => Repertoire.render(), ventes: () => Ventes.render(), stock: () => Stock.render(),
@@ -30,6 +31,7 @@ const App = {
     catalogue: () => Catalogue.render(), accessoires: () => Accessoires.render(),
     calc: () => Calc.render(),
     b2b: () => B2B.render(), stats: () => Stats.render(), woo: () => Woo.render(), params: () => Params.render(),
+    accueil: () => Caisse.accueil(),
     agenda: () => Caisse.renderAgenda(), caisse: () => Caisse.renderCaisse(),
     calculette: () => Caisse.renderCalculette(), historique: () => Caisse.renderHistorique(),
     partages: () => Caisse.renderPartages()
@@ -679,7 +681,7 @@ const App = {
 
     this.mount(`
       <div class="view-title"><h1>${this.role === 'team' ? "Bonjour l'équipe" : this.role === 'viewer' ? 'Bienvenue' : 'Bonjour Antho'}</h1><span class="sub">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
-        <span class="dash-apps"><a class="btn btn-ghost fit" style="text-decoration:none" href="#/agenda">📅 Agenda</a><a class="btn btn-ghost fit" style="text-decoration:none" href="#/caisse">💶 Caisse</a></span></div>
+        <span class="dash-apps"><a class="btn btn-ghost fit" style="text-decoration:none" href="#/agenda">${U.icon('calendar')} Agenda</a><a class="btn btn-ghost fit" style="text-decoration:none" href="#/caisse">${U.icon('euro')} Caisse</a></span></div>
       ${Backup.dashAlert()}
       <div class="grid c4">
         <div class="kpi sensitive" onclick="Stock.tab='mastication';App.go('stock')"><div class="v">${U.eur(valAchat)}</div><div class="l">Valeur stock (achat)</div></div>

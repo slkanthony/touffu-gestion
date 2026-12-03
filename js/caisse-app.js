@@ -30,7 +30,7 @@ const _U = {
 const _$ = (s, r) => (r || document).querySelector(s);
 if (!U.$) U.$ = s => document.querySelector(s);
 if (!U.clone) U.clone = x => JSON.parse(JSON.stringify(x));
-const _agSubnav = active => '<nav class="ag-subnav"><a href="#/agenda" class="ag-sn-link' + (active === 'agenda' ? ' active' : '') + '" style="text-decoration:none">Agenda</a><a href="#/caisse" class="ag-sn-link' + (active === 'caisse' ? ' active' : '') + '" style="text-decoration:none">Caisse</a><a href="#/calculette" class="ag-sn-link' + (active === 'calculette' ? ' active' : '') + '" style="text-decoration:none">Calculette</a><a href="#/historique" class="ag-sn-link' + (active === 'historique' ? ' active' : '') + '" style="text-decoration:none">Historique</a></nav>';
+const _agSubnav = active => '<nav class="ag-subnav"><a href="#/accueil" class="ag-sn-link' + (active === 'accueil' ? ' active' : '') + '" style="text-decoration:none">Accueil</a><a href="#/agenda" class="ag-sn-link' + (active === 'agenda' ? ' active' : '') + '" style="text-decoration:none">Agenda</a><a href="#/caisse" class="ag-sn-link' + (active === 'caisse' ? ' active' : '') + '" style="text-decoration:none">Caisse</a><a href="#/calculette" class="ag-sn-link' + (active === 'calculette' ? ' active' : '') + '" style="text-decoration:none">Calculette</a><a href="#/historique" class="ag-sn-link' + (active === 'historique' ? ' active' : '') + '" style="text-decoration:none">Historique</a></nav>';
 
 const TYPES = { petit: 'Petit marché', grand: 'Grand marché', autre: 'Autre' };
 
@@ -199,19 +199,40 @@ const Caisse = {
   calculette() {
     const v = Caisse._v; if (!v) return;
     const counts = Draft.get('calculette') || {};
+    const hidden = Draft.get('calculette-hide') || {};
     const draw = () => {
-      const tot = CalcCaisse.total(counts);
       v.innerHTML = _agSubnav('calculette') + '<h1 class="view-title">Calculette</h1>' +
-        '<p class="num kpi-total">' + CalcCaisse.euros(tot) + '</p>' +
-        '<div id="grid">' + Grid.html(counts) + '</div>' +
-        '<div class="btns"><button class="btn-ghost" id="reset">Réinitialiser</button></div>';
+        '<div class="card"><div id="grid">' + Grid.html(counts, hidden) + '</div>' +
+        '<div class="denom-row" style="border-top:2px solid var(--card-border);margin-top:4px">' +
+        '<span class="denom-label" style="font-weight:700">TOTAL</span><span class="denom-ctrl" style="flex:1"></span>' +
+        '<span class="denom-total" id="calc-tot" style="font-size:1.1rem;font-weight:700;color:var(--texte)">' + CalcCaisse.euros(CalcCaisse.total(counts)) + '</span>' +
+        '</div></div>' +
+        '<div class="btns"><button class="btn-ghost btn-sm" id="choisir">' + U.icon('eye') + ' Choisir les coupures</button>' +
+        '<button class="btn-ghost" id="reset">Remettre à zéro</button></div>';
       Grid.bind(v.querySelector('#grid'), counts, () => {
         Draft.set('calculette', counts);
-        const t = v.querySelector('.kpi-total'); if (t) t.textContent = CalcCaisse.euros(CalcCaisse.total(counts));
+        const t = v.querySelector('#calc-tot'); if (t) t.textContent = CalcCaisse.euros(CalcCaisse.total(counts));
       });
       v.querySelector('#reset').onclick = () => {
         CalcCaisse.DENOMS.forEach(d => { delete counts[d.v]; });
         Draft.clear('calculette'); draw();
+      };
+      v.querySelector('#choisir').onclick = () => {
+        const body = '<p class="muted" style="margin-bottom:12px">Cochez les coupures à afficher dans la calculette.</p>' +
+          CalcCaisse.DENOMS.map(d => '<div style="display:flex;align-items:center;gap:8px;padding:5px 0">' +
+            '<label style="display:flex;align-items:center;gap:8px;cursor:pointer;width:100%">' +
+            '<input type="checkbox" data-v="' + d.v + '" ' + (hidden[d.v] ? '' : 'checked') + ' style="width:18px;height:18px">' +
+            d.label + '</label></div>').join('');
+        U.modal({ title: 'Choisir les coupures', body, hideOk: true, extraButtons: [
+          { label: 'Enregistrer', cls: 'btn-cta', onclick: () => {
+            document.querySelectorAll('#modalBg [data-v]').forEach(cb => {
+              if (!cb.checked) hidden[Number(cb.dataset.v)] = true;
+              else delete hidden[Number(cb.dataset.v)];
+            });
+            Draft.set('calculette-hide', hidden);
+            U.closeModal(); draw();
+          }}
+        ]});
       };
     };
     draw();

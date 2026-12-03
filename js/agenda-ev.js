@@ -3,10 +3,10 @@
    Dépend de : caisse-app.js (_U, Caisse, TYPES, CalcCaisse), store-agenda.js (StoreAg) */
 
 const KINDS = {
-  evenement: { label: 'Événement', ico: '🏪', cls: 'k-ev' },
-  livraison: { label: 'Livraison', ico: '📦', cls: 'k-liv' },
-  echeance: { label: 'Date butoir', ico: '⏰', cls: 'k-ech' },
-  bloque: { label: 'Bloqué (partenaire)', ico: '🔒', cls: 'k-blo' }
+  evenement: { label: 'Événement', ico: 'tent', cls: 'k-ev' },
+  livraison: { label: 'Livraison', ico: 'package', cls: 'k-liv' },
+  echeance: { label: 'Date butoir', ico: 'clock', cls: 'k-ech' },
+  bloque: { label: 'Bloqué (partenaire)', ico: 'lock', cls: 'k-blo' }
 };
 const MODELE_DEFAUT = [
   { id: 'm1', txt: 'Charger les SumUp', delai: 1 },
@@ -107,11 +107,11 @@ const Ag = {
   alertesCorps() {
     const al = Ag.alertes(); if (!al.length) return '';
     const n = al.reduce((s, g) => s + Math.max(1, g.lignes.length), 0);
-    let h = '<div class="card alerte-card"><h2>🔔 À faire <span class="badge bad">' + n + '</span></h2>';
+    let h = '<div class="card alerte-card"><h2>' + U.icon('bell') + ' À faire <span class="badge bad">' + n + '</span></h2>';
     al.forEach(g => {
       const e = g.ev;
-      h += '<div class="al-ev"><a class="al-title" href="#/evenement/' + e.id + '">' + KINDS[Ag.kind(e)].ico + ' ' + U.esc(e.nom) + '</a> <span class="muted">' + Ag.jour(e.date) + ' · ' + Ag.quand(e.date) + '</span>';
-      if (g.retard) h += '<div class="al-late">⚠ En retard : à terminer ou à marquer comme fait</div>';
+      h += '<div class="al-ev"><a class="al-title" href="#/evenement/' + e.id + '">' + U.icon(KINDS[Ag.kind(e)].ico) + ' ' + U.esc(e.nom) + '</a> <span class="muted">' + Ag.jour(e.date) + ' · ' + Ag.quand(e.date) + '</span>';
+      if (g.retard) h += '<div class="al-late">' + U.icon('triangle-alert', 'warn') + ' En retard : à terminer ou à marquer comme fait</div>';
       g.lignes.forEach(l => { h += '<div class="chk-row"><button type="button" class="chk-box" data-al="' + e.id + '|' + l.id + '" aria-label="Cocher : ' + U.esc(l.txt) + '"></button><span class="chk-label">' + U.esc(l.txt) + '</span><span class="chk-delai late" title="À faire ' + Ag.delaiLabel(l.delai || 0) + '">' + Ag.delaiLabel(l.delai || 0) + '</span></div>'; });
       h += '</div>';
     });
@@ -130,7 +130,7 @@ const Ag = {
     const l = StoreAg.actifs().filter(e => e.date >= t && e.statut !== 'termine').sort((a, b) => (a.date + (a.heure || '')) < (b.date + (b.heure || '')) ? -1 : 1).slice(0, 5);
     if (!l.length) return '';
     const ouvert = Caisse._prochOuvert === true;
-    return '<details class="card fold" id="prochDet"' + (ouvert ? ' open' : '') + '><summary><h2 style="display:inline;margin:0">Prochains rendez-vous <span class="muted" style="font-weight:400;font-size:.85rem">(' + l.length + ')</span></h2></summary>' + l.map(e => Ag.ligne(e)).join('') + '<div class="actions"><a class="btn btn-ghost" href="#/agenda">📅 Ouvrir l\'agenda →</a></div></details>';
+    return '<details class="card fold" id="prochDet"' + (ouvert ? ' open' : '') + '><summary><h2 style="display:inline;margin:0">Prochains rendez-vous <span class="muted" style="font-weight:400;font-size:.85rem">(' + l.length + ')</span></h2></summary>' + l.map(e => Ag.ligne(e)).join('') + '<div class="actions"><a class="btn btn-ghost" href="#/agenda">' + U.icon('calendar') + ' Ouvrir l\'agenda →</a></div></details>';
   },
   ventes() {
     const t = U.today(), g = (Caisse.gestion && Caisse.gestion.jours) || [];
@@ -140,28 +140,28 @@ const Ag = {
   },
   tous() { return StoreAg.actifs().concat(Ag.ventes(), Ag.bloques()); },
   ligne(e) {
-    if (e.bloque) return '<a class="row-link ag-row" href="#/partages"><span class="ag-ico">🔒</span><div class="info"><div class="name">' + U.esc(e.nom) + '</div><div class="meta">' + Ag.jour(e.date) + (e.bloque.note ? ' · ' + U.esc(e.bloque.note) : '') + '</div></div></a>';
-    if (e.gestion) return '<a class="row-link ag-row" href="#/ajout/' + e.date + '" title="Ajouter cet événement à l\'agenda"><span class="ag-ico">🧾</span><div class="info"><div class="name">' + U.esc(e.nom) + '</div><div class="meta">' + Ag.jour(e.date) + ' · vu dans Touffu Gestion · + l\'ajouter à l\'agenda</div></div><span class="badge ok">' + CalcCaisse.euros(Math.round(e.gestion.ca * 100)) + '</span></a>';
+    if (e.bloque) return '<a class="row-link ag-row" href="#/partages"><span class="ag-ico">' + U.icon('lock') + '</span><div class="info"><div class="name">' + U.esc(e.nom) + '</div><div class="meta">' + Ag.jour(e.date) + (e.bloque.note ? ' · ' + U.esc(e.bloque.note) : '') + '</div></div></a>';
+    if (e.gestion) return '<a class="row-link ag-row" href="#/ajout/' + e.date + '" title="Ajouter cet événement à l\'agenda"><span class="ag-ico">' + U.icon('receipt') + '</span><div class="info"><div class="name">' + U.esc(e.nom) + '</div><div class="meta">' + Ag.jour(e.date) + ' · vu dans Touffu Gestion · + l\'ajouter à l\'agenda</div></div><span class="badge ok">' + CalcCaisse.euros(Math.round(e.gestion.ca * 100)) + '</span></a>';
     const k = KINDS[Ag.kind(e)]; const p = Ag.progression(e);
-    return '<a class="row-link ag-row" href="#/evenement/' + e.id + '"><span class="ag-ico">' + k.ico + '</span><div class="info"><div class="name">' + U.esc(e.nom) + '</div><div class="meta">' + Ag.jour(e.date) + (e.heure ? ' · ' + U.esc(e.heure) : '') + (e.lieu ? ' · ' + U.esc(e.lieu) : '') + '</div></div>' +
+    return '<a class="row-link ag-row" href="#/evenement/' + e.id + '"><span class="ag-ico">' + U.icon(k.ico) + '</span><div class="info"><div class="name">' + U.esc(e.nom) + '</div><div class="meta">' + Ag.jour(e.date) + (e.heure ? ' · ' + U.esc(e.heure) : '') + (e.lieu ? ' · ' + U.esc(e.lieu) : '') + '</div></div>' +
       (e.statut === 'termine' ? '<span class="badge ok">✓</span>' : (p.total ? '<span class="badge ' + (p.fait === p.total ? 'ok' : 'warn') + '">' + p.fait + '/' + p.total + '</span>' : '')) + '</a>';
   },
   itineraire(ev) {
     if (Ag.urlOk(ev.lien)) {
       const lab = /waze/i.test(ev.lien) ? 'Y aller (Waze)' : /google|goo\.gl|maps/i.test(ev.lien) ? 'Y aller (Google Maps)' : 'Y aller';
-      return [{ label: '🧭 ' + lab, href: ev.lien }];
+      return [{ label: U.icon('compass') + ' ' + lab, href: ev.lien }];
     }
     const a = (ev.adresse || '').trim(); if (!a) return [];
-    return [{ label: '🧭 Waze', href: 'https://waze.com/ul?q=' + encodeURIComponent(a) + '&navigate=yes' },
-      { label: '🗺 Google Maps', href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a) }];
+    return [{ label: U.icon('compass') + ' Waze', href: 'https://waze.com/ul?q=' + encodeURIComponent(a) + '&navigate=yes' },
+      { label: U.icon('compass') + ' Google Maps', href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(a) }];
   },
   infoHtml(ev) {
     const rows = [];
-    if (ev.partenaire) rows.push('<div>🤝 Partenaire : <b>' + U.esc(ev.partenaire) + '</b></div>');
-    if (ev.lieu) rows.push('<div>📍 <b>' + U.esc(ev.lieu) + '</b></div>');
+    if (ev.partenaire) rows.push('<div>' + U.icon('users') + ' Partenaire : <b>' + U.esc(ev.partenaire) + '</b></div>');
+    if (ev.lieu) rows.push('<div>' + U.icon('compass') + ' <b>' + U.esc(ev.lieu) + '</b></div>');
     if (ev.adresse) rows.push('<div class="muted">' + U.esc(ev.adresse) + '</div>');
-    if (CalcCaisse.rempli(ev.km)) rows.push('<div>🚗 ' + String(ev.km).replace('.', ',') + ' km aller-retour</div>');
-    if (CalcCaisse.rempli(ev.emplacement)) rows.push('<div>💶 Emplacement : <b class="num">' + CalcCaisse.euros(Number(ev.emplacement)) + '</b></div>');
+    if (CalcCaisse.rempli(ev.km)) rows.push('<div>' + U.icon('car') + ' ' + String(ev.km).replace('.', ',') + ' km aller-retour</div>');
+    if (CalcCaisse.rempli(ev.emplacement)) rows.push('<div>' + U.icon('euro') + ' Emplacement : <b class="num">' + CalcCaisse.euros(Number(ev.emplacement)) + '</b></div>');
     if (ev.notes) rows.push('<div class="notes">' + U.esc(ev.notes) + '</div>');
     const it = Ag.itineraire(ev);
     if (!rows.length && !it.length) return '';
@@ -331,7 +331,7 @@ Object.assign(Caisse, {
     }
     const liste = st.jour ? (par[st.jour] || []) : items;
     const dateAjout = st.jour || (t.slice(0, 7) === st.mois ? t : st.mois + '-01');
-    let h = _agSubnav('agenda') + '<h1 class="view-title">Agenda</h1><div class="btns" style="margin:0 0 12px"><a class="btn btn-cta" href="#/ajout/' + dateAjout + '">＋ Ajouter</a><a class="btn btn-ghost" href="#/modele">✅ Checklist modèle</a><a class="btn btn-ghost" href="#/partages">🔗 Partager</a></div>' +
+    let h = _agSubnav('agenda') + '<h1 class="view-title">Agenda</h1><div class="btns" style="margin:0 0 12px"><a class="btn btn-cta" href="#/ajout/' + dateAjout + '">＋ Ajouter</a><a class="btn btn-ghost" href="#/modele">' + U.icon('circle-check') + ' Checklist modèle</a><a class="btn btn-ghost" href="#/partages">' + U.icon('link') + ' Partager</a></div>' +
       '<div class="card"><div class="cal-nav"><button type="button" class="btn-ghost btn-sm" id="prev" aria-label="Mois précédent">‹</button><b class="cal-titre">' + titre.charAt(0).toUpperCase() + titre.slice(1) + '</b><button type="button" class="btn-ghost btn-sm" id="next" aria-label="Mois suivant">›</button></div>' +
       '<div class="cal">' + g + '</div><div class="legend" style="margin-top:10px">' + Object.keys(KINDS).map(k => '<span><i class="dot ' + KINDS[k].cls + '"></i>' + KINDS[k].label + '</span>').join('') + '</div></div>';
     h += '<div class="card"><h2>' + (st.jour ? Ag.jour(st.jour) : 'Ce mois-ci') + ' <span class="badge">' + liste.length + '</span>' + (st.jour ? '<button type="button" class="btn-ghost btn-sm" id="tout" style="margin-left:auto">Tout le mois</button>' : '') + '</h2>' +
@@ -354,7 +354,7 @@ Object.assign(Caisse, {
     const draw = () => {
       const isEv = d.kind === 'evenement';
       v.innerHTML = '<a class="muted" href="' + (base ? '#/evenement/' + id : '#/agenda') + '">← Annuler</a><h1 class="view-title" style="margin-top:6px">' + (base ? 'Modifier' : 'Nouveau rendez-vous') + '</h1><div class="card">' +
-        (base ? '' : '<div class="fg"><label>Type</label><div class="seg kinds" id="f-kind">' + Object.keys(KINDS).filter(k => k !== 'bloque').map(k => '<button type="button" class="btn-ghost' + (d.kind === k ? ' active' : '') + '" data-k="' + k + '"><span style="font-size:1.3rem">' + KINDS[k].ico + '</span>' + KINDS[k].label + '</button>').join('') + '</div></div>') +
+        (base ? '' : '<div class="fg"><label>Type</label><div class="seg kinds" id="f-kind">' + Object.keys(KINDS).filter(k => k !== 'bloque').map(k => '<button type="button" class="btn-ghost' + (d.kind === k ? ' active' : '') + '" data-k="' + k + '">' + U.icon(KINDS[k].ico) + ' ' + KINDS[k].label + '</button>').join('') + '</div></div>') +
         '<div class="fg"><label for="f-nom">Nom</label><input id="f-nom" value="' + U.esc(d.nom) + '" placeholder="' + (isEv ? 'Ex. Marché de printemps' : d.kind === 'livraison' ? 'Ex. Commande click & collect' : 'Ex. Envoyer le devis') + '" autocomplete="off"><div class="err" id="nomerr"></div></div>' +
         '<div class="frow"><div class="fg"><label for="f-date">Date</label><input type="date" id="f-date" value="' + U.esc(d.date) + '"></div><div class="fg"><label for="f-heure">Heure</label><input type="time" id="f-heure" value="' + U.esc(d.heure) + '"></div></div>' +
         (isEv ? '<div class="fg"><label>Type d\'événement</label><div class="seg" id="f-type">' + Object.keys(TYPES).map(k => '<button type="button" class="btn-ghost' + (d.type === k ? ' active' : '') + '" data-t="' + k + '">' + TYPES[k] + '</button>').join('') + '</div></div>' : '') +
