@@ -113,7 +113,7 @@ th, .nav-item, button, label { font-family: 'Quicksand', sans-serif; }
   max-width: 1760px; margin: 0 auto; padding: 0 clamp(12px, 3vw, 36px);
 }
 .topnav-brand {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 10px 16px 10px 0; flex-shrink: 0;
+  display: flex; flex-direction: row; align-items: center; gap: 6px; padding: 10px 16px 10px 0; flex-shrink: 0;
   cursor: pointer; border-radius: 8px; position: relative;
 }
 .topnav-brand:hover { background: rgba(166,113,83,0.08); }
