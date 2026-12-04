@@ -83,10 +83,10 @@ a.ag-row, a.ag-row:visited { color: var(--texte); }
 .denom-section-title { font-size: .78rem; color: var(--gris); text-transform: uppercase; font-weight: 600; letter-spacing: .5px; padding: 10px 0 6px; }
 .denom-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--row-border); }
 .denom-row .denom-label { flex: 0 0 64px; font-weight: 600; font-size: .95rem; color: var(--texte); }
-.denom-row .denom-ctrl { display: flex; align-items: center; gap: 5px; }
-.denom-row .denom-btn { width: 34px; height: 34px; padding: 0; font-size: 1.1rem; border-radius: 10px; flex: none; }
-.denom-row .denom-input { width: 54px; text-align: center; font-size: 1rem; font-weight: 700; padding: 6px 2px; border-radius: 10px; }
-.denom-row .denom-total { flex: 1; text-align: right; color: var(--ok); font-variant-numeric: tabular-nums; font-size: .9rem; min-width: 60px; }
+.denom-row .denom-ctrl { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: center; }
+.denom-row .denom-btn { width: 46px; height: 46px; padding: 0; font-size: 1.4rem; border-radius: 12px; flex: none; }
+.denom-row .denom-input { width: 68px; text-align: center; font-size: 1.1rem; font-weight: 700; padding: 8px 2px; border-radius: 12px; }
+.denom-row .denom-total { flex: 0 0 80px; text-align: right; color: var(--ok); font-variant-numeric: tabular-nums; font-size: .95rem; }
 .kpi-total { font-size: 2rem; font-weight: 700; text-align: center; color: var(--nuit); font-variant-numeric: tabular-nums; margin: 8px 0 16px; }
 :root[data-theme="dark"] .kpi-total { color: var(--beige); }
 
