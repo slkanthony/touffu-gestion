@@ -10,7 +10,7 @@
 //
 // Secrets à définir dans Supabase (Edge Functions → Secrets) :
 //   WOO_WEBHOOK_SECRET  : le « Secret » saisi dans WooCommerce → Réglages → Avancé → Webhooks
-//   WOO_URL             : https://touffu-shop.com   (pour le rattrapage seulement)
+//   WOO_URL             : https://touffu-shop.com   (rattrapage + envoi du stock)
 //   WOO_CK / WOO_CS     : clé client / secret client d'une clé API REST en LECTURE/ÉCRITURE (rattrapage + envoi du stock)
 // SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY sont fournis automatiquement par Supabase.
 // Déploiement : la vérification JWT doit être DÉSACTIVÉE (WooCommerce n'envoie pas de jeton Supabase) — voir GUIDE_INSTALLATION.md §7.
