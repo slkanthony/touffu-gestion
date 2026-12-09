@@ -155,7 +155,7 @@
   border-radius: var(--radius-lg); padding: 16px; z-index: 120; background: var(--glass-shine), var(--glass-strong);
   animation: drop .25s var(--ease);
 }
-@keyframes drop { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
+@keyframes drop { from { transform: translateY(-8px) scale(.98); } }   /* sans opacité : verre (voir « rise ») */
 .notif-panel h3 { display: flex; align-items: center; gap: 8px; font-size: 1.05rem; margin: 2px 4px 10px; }
 .notif-panel h3 .btn-sm { margin-left: auto; }
 .notif-panel .ng { font-size: .78rem; font-weight: 700; color: var(--gris); margin: 12px 6px 4px; }
@@ -321,7 +321,9 @@ main.main.enter > :nth-child(6) { animation-delay: .25s; } main.main.enter > :nt
 main.main.enter .grid > .kpi { animation: rise .55s var(--ease) both; }
 main.main.enter .grid > .kpi:nth-child(2) { animation-delay: .06s; } main.main.enter .grid > .kpi:nth-child(3) { animation-delay: .12s; }
 main.main.enter .grid > .kpi:nth-child(4) { animation-delay: .18s; } main.main.enter .grid > .kpi:nth-child(n+5) { animation-delay: .24s; }
-@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+/* PAS d'opacité ici : un bloc en verre (backdrop-filter) à moitié transparent perd son flou + saturation
+   dans Chrome → il apparaissait gris/noir puis « devenait bleu » d'un coup à la fin (Antho, 2026-12-09). */
+@keyframes rise { from { transform: translateY(14px); } }
 :focus-visible { outline: 2px solid var(--caramel); outline-offset: 2px; }
 
 /* ---------- Téléphone ---------- */
@@ -542,3 +544,33 @@ button.badge.woo-link:hover, button.badge.woo-link:focus-visible { transform: tr
 .woo-pf-row > input:first-child { grid-column: 1 / -1; }
 .woo-pf-row input { min-width: 0; }
 .woo-pf-row input.num { text-align: right; }
+
+/* ---------- Menus déroulants (2026-12-09, Antho : « les menus déroulants c'est un calvaire ») ----------
+   Un seul habillage pour TOUS les panneaux de choix : menus <select> maison (.nsel-panel), suggestions de
+   saisie (.ac-list, dont #clCombo qui remplace les <datalist> natifs), cases à cocher (.multiselect-panel).
+   Verre quasi opaque (on lit des noms, cf. info-bulles), bord caramel léger, coins arrondis, lignes arrondies
+   sans rayures, ligne survolée en caramel doux, choix actuel en caramel plein.
+   Les !important passent devant le bloc « menus » de fin de style.css (qui en met partout).
+   Règle : jamais de <datalist> (son menu est dessiné par le navigateur, blanc, hors DA) → data-clcombo="dl:<id>". */
+:root[data-theme] :is(.nsel-panel, .ac-list, .multiselect-panel) {
+  color: var(--texte);
+  border: 1px solid rgba(166, 113, 83, .5) !important; border-radius: var(--radius-sm) !important; padding: 6px !important;
+  box-shadow: var(--glass-shadow), 0 22px 50px -18px rgba(0, 0, 0, .55) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%); backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  scrollbar-width: thin; scrollbar-color: rgba(166, 113, 83, .5) transparent;
+  animation: drop .18s var(--ease);
+}
+:root[data-theme="dark"] :is(.nsel-panel, .ac-list, .multiselect-panel) { background: var(--glass-shine), rgba(20, 44, 56, .97) !important; color-scheme: dark; }
+:root[data-theme="light"] :is(.nsel-panel, .ac-list, .multiselect-panel) { background: var(--glass-shine), rgba(255, 253, 249, .97) !important; }
+:root[data-theme] :is(.nsel-panel, .ac-list, .multiselect-panel) :is(.dluo-opt, .ms-opt, .ac-item, .pp-row) { border-radius: 10px !important; padding: 8px 12px !important; transition: background .12s var(--ease); }
+:root[data-theme] :is(.nsel-panel, .ac-list, .multiselect-panel) :is(.dluo-opt, .ms-opt, .ac-item, .pp-row):nth-child(even):not(.active):not(.hl):not(:hover) { background: transparent !important; }
+:root[data-theme] #clCombo .cb-row.active { background: var(--caramel) !important; color: #fff !important; }
+:root[data-theme] .nsel-panel .nsel-q { border-radius: 999px; }
+:root[data-theme] .nsel-panel .nsel-qrow { margin: 2px 2px 6px; }
+/* Champ à suggestions : petite flèche caramel, comme les menus */
+:root[data-theme] input[data-clcombo^="dl:"] {
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23a67153' d='M5.5 8l4.5 5 4.5-5z'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; background-size: 13px 13px;
+}
+@media (prefers-reduced-motion: reduce) { :root[data-theme] :is(.nsel-panel, .ac-list, .multiselect-panel) { animation: none; } }

@@ -161,7 +161,8 @@ Objectif : une appli **vivante**, sans être agitée.
 ### Règles générales
 - Durées : 150–250 ms pour les interactions (survol, clic, ouverture), 600–900 ms pour l'apparition des graphiques et des chiffres.
 - Courbe : `cubic-bezier(.2, .8, .2, 1)` (sortie douce) par défaut.
-- Apparition des cartes à l'arrivée sur une page : fondu + montée de 8px, **en cascade** (40–60 ms de décalage entre cartes), une seule fois.
+- Apparition des cartes à l'arrivée sur une page : montée de 10–14px, **en cascade** (40–60 ms de décalage entre cartes), une seule fois.
+- **Jamais d'animation d'opacité sur une surface en verre** (`backdrop-filter`) : pendant le fondu, Chrome perd le flou et la saturation, la carte paraît grise/noire puis « devient bleue » d'un coup (signalé par Antho le 2026-12-09). On anime `transform` seulement.
 - **Respecter `prefers-reduced-motion`** : dans ce cas, aucune animation de mouvement (règle déjà présente dans `style.css`, à étendre aux animations Chart.js et aux compteurs).
 - Pas d'animation qui retarde une saisie en Caisse ou en Paniers : la vente passe avant l'effet.
 
@@ -240,6 +241,8 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 ### Formulaires
 - Libellé au-dessus du champ (`.fg > label`), champs arrondis 12px, fond légèrement translucide, anneau de focus caramel.
 - Les choix courts (2 à 5 options) en sélecteur segmenté `.seg`, pas en liste déroulante.
+- Menus déroulants et listes de suggestions : un seul habillage (fin de `css/glass.css`, « Menus déroulants ») : verre quasi opaque, bord caramel, coins arrondis, lignes sans rayures, choix actuel caramel plein. Les `<select>` sont habillés tout seuls (`U.nsel`).
+- **Jamais de `<datalist>`** : son menu est dessiné par le navigateur (blanc, hors DA). Pour un champ à suggestions : `<input data-clcombo="dl:<id du datalist>" autocomplete="off">` (le `<datalist>` sert juste de réservoir d'options, sans attribut `list=`).
 
 ### Modales
 - Panneau en verre plus opaque, rayon 20–24px, fond de page flouté derrière, apparition en fondu + léger zoom (≈ 200 ms).
