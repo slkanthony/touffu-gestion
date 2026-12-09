@@ -245,10 +245,17 @@ const Woo = {
   _reservedBySku() {
     const skuOf = new Map(Ventes.units().map(u => [u.kind + '|' + u.pId + '|' + (u.vId || ''), String(u.sku || '').trim().toUpperCase()]));
     const out = new Map();
-    (Store.state.baskets || []).filter(b => b.woo && !b.woo.cancelled).forEach(b => (b.items || []).forEach(i => {
-      const k = String(i.sku || skuOf.get(i.kind + '|' + i.pId + '|' + (i.vId || '')) || '').trim().toUpperCase();
-      if (k) out.set(k, (out.get(k) || 0) + U.num(i.qty));
-    }));
+    const add = (i, q) => {
+      const k = String((i.pId && skuOf.get(i.kind + '|' + i.pId + '|' + (i.vId || ''))) || i.sku || '').trim().toUpperCase();
+      if (k && q > 0) out.set(k, (out.get(k) || 0) + q);
+    };
+    (Store.state.baskets || []).filter(b => b.woo && !b.woo.cancelled).forEach(b => (b.items || []).forEach(i => add(i, U.num(i.qty))));
+    // Retour d'événement : articles VENDUS mais encore « à traiter » (lot à confirmer, stock insuffisant…) : pas encore sortis du stock de l'appli,
+    // mais bien partis chez le client → on les retire aussi de ce qu'on envoie au site (Antho 2026-12-09 : le site ne connaît pas les lots, seulement la quantité).
+    (Store.state.sales || []).forEach(s => { if (!s.cancelled && !s.historical) (s.items || []).forEach(i => {
+      if (i.todo !== 'open' || i.kind === 'C') return;
+      add(i, i.deducted ? U.num(i.missing) : U.num(i.qty));
+    }); });
     return out;
   },
   /* Lignes { sku, stock } à envoyer : SKU connus de l'appli, avec un stock, jamais les produits exclus du site.
