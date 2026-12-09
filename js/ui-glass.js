@@ -37,6 +37,52 @@ const Fx = {
     if (D.scale && D.scale.border) D.scale.border.display = false;
     if (!this._plug) {
       this._plug = true;
+      /* Style commun de TOUS les graphiques (Antho 2026-12-09 : camemberts et barres « obsolètes » à côté du verre) :
+         - anneaux fins, parts séparées par un vide, coins arrondis, légère ombre, légende avec le % de chaque part ;
+         - barres en dégradé de leur couleur (plein → translucide), coins arrondis, épaisseur limitée, sans grille verticale. */
+      Chart.register({
+        id: 'touffuStyle',
+        beforeUpdate(chart) {
+          const type = chart.config.type, o = chart.options;
+          if (type === 'doughnut' || type === 'pie') {
+            o.cutout = '72%';
+            chart.data.datasets.forEach(ds => { ds.borderWidth = 0; ds.spacing = 3; ds.borderRadius = 10; ds.hoverOffset = 8; });
+            const lab = o.plugins && o.plugins.legend && o.plugins.legend.labels;
+            if (lab && !lab._touffu) {
+              lab._touffu = true;
+              const base = Chart.overrides.doughnut.plugins.legend.labels.generateLabels;
+              lab.generateLabels = c => {
+                const items = base(c), ds = c.data.datasets[0] || {}, vals = ds.real || ds.data || [];
+                const tot = vals.reduce((a, v, i) => a + (c.getDataVisibility(i) ? Number(v) || 0 : 0), 0);
+                return items.map(it => { const v = Number(vals[it.index]) || 0; return { ...it, text: it.text + (tot > 0 && !it.hidden ? '  ' + Math.round(v / tot * 100) + ' %' : ''), lineWidth: 0 }; });
+              };
+              lab.boxWidth = 10; lab.boxHeight = 10; lab.padding = 10;
+            }
+          }
+          const isBar = ds => (ds.type || type) === 'bar';
+          if (chart.data.datasets.some(isBar)) {
+            chart.data.datasets.forEach(ds => { if (!isBar(ds)) return; ds.borderRadius = 10; ds.borderSkipped = false; if (!ds.maxBarThickness) ds.maxBarThickness = 34; ds.borderWidth = 0; });
+            const horiz = o.indexAxis === 'y', cat = o.scales && o.scales[horiz ? 'y' : 'x'];
+            if (cat && cat.grid) cat.grid.display = false;
+          }
+        },
+        beforeDatasetsDraw(chart) {
+          const { ctx, chartArea } = chart; if (!chartArea) return;
+          const type = chart.config.type;
+          if (type === 'doughnut' || type === 'pie') {   // ombre douce sous l'anneau (effet verre posé)
+            ctx.save(); ctx.shadowColor = Theme.get() === 'dark' ? 'rgba(0,0,0,.35)' : 'rgba(19,51,64,.18)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 2; chart._touffuShadow = true;
+          }
+          const horiz = chart.options.indexAxis === 'y';
+          chart.data.datasets.forEach((ds, i) => {
+            const meta = chart.getDatasetMeta(i); if (meta.type !== 'bar' || meta.hidden) return;
+            const col = typeof ds.backgroundColor === 'string' ? ds.backgroundColor : null; if (!col) return;
+            const g = horiz ? ctx.createLinearGradient(chartArea.left, 0, chartArea.right, 0) : ctx.createLinearGradient(0, chartArea.bottom, 0, chartArea.top);
+            g.addColorStop(0, Fx.alpha(col, .35)); g.addColorStop(1, Fx.alpha(col, .95));
+            meta.data.forEach(el => { if (el.options) el.options.backgroundColor = g; });
+          });
+        },
+        afterDatasetsDraw(chart) { if (chart._touffuShadow) { chart.ctx.restore(); chart._touffuShadow = false; } }
+      });
       /* Courbe remplie : le remplissage devient un dégradé de la couleur de la courbe vers transparent (effet « verre ») */
       Chart.register({
         id: 'touffuGlow',

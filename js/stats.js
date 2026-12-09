@@ -666,31 +666,36 @@ const Stats = {
     Object.values(this._charts).forEach(c => c?.destroy());
     this._charts = {};
 
+    // onPick(label, groupe) : groupe = libellés regroupés dans la part « Autres » (sinon null) ; ctr.parts = compter les parts RÉELLES au centre
     const buildPie = (id, counts, onPick, ctr) => {
       const canvas = document.getElementById(id); if (!canvas) return;
-      const labels = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-      const data = labels.map(l => counts[l]);
+      const all = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+      const t = U.donutTop(all, all.map(l => counts[l])), labels = t.labels, data = t.data, oth = t.others.length ? labels.length - 1 : -1;
+      const pick = i => i === oth ? onPick(null, t.others) : onPick(labels[i], null);
       this._charts[id] = new Chart(canvas, {
         type: 'doughnut',
-        plugins: [U.donutCenter(textColor, null, ctr.label, ctr.parts)],
-        data: { labels, datasets: [{ data: U.donutShown(data), real: data, backgroundColor: labels.map((_, i) => palette[i % palette.length]), borderColor, borderWidth: 3, borderRadius: 7, hoverOffset: 6 }] },
+        plugins: [U.donutCenter(textColor, ctr.parts ? () => String(all.length) : null, ctr.label, ctr.parts)],
+        data: { labels, datasets: [{ data: U.donutShown(data), real: data, backgroundColor: U.donutColors(labels.length, oth >= 0) }] },
         options: {
-          maintainAspectRatio: false, cutout: '58%',
-          plugins: { legend: { position: 'right', labels: { color: textColor, usePointStyle: true, pointStyle: 'circle', boxWidth: 9, boxHeight: 9, padding: 12, font: { family: 'Quicksand', size: 11 } }, onClick: (e, item, legend) => onPick(legend.chart.data.labels[item.index]) }, tooltip: { callbacks: { label: (c) => ` ${c.label} : ${U.qty(c.dataset.real[c.dataIndex])}` } } },
-          onClick: (evt, els) => { if (els.length) onPick(labels[els[0].index]); }
+          maintainAspectRatio: false,
+          plugins: { legend: { position: 'right', labels: { color: textColor, font: { family: 'Quicksand', size: 11 } }, onClick: (e, item) => pick(item.index) },
+            tooltip: { callbacks: { label: (c) => ` ${c.label} : ${U.qty(c.dataset.real[c.dataIndex])}`, afterLabel: (c) => c.dataIndex === oth ? t.others.slice(0, 12).map(l => '  · ' + l + ' : ' + U.qty(counts[l])).concat(t.others.length > 12 ? ['  …'] : []) : '' } } },
+          onClick: (evt, els) => { if (els.length) pick(els[0].index); }
         }
       });
     };
     if (acc) {   // accessoires : camembert 1 = catégorie, camembert 2 = largeur de sangle (stockés sous les mêmes ids de canvas)
-      buildPie('statsChartMeat', meatCount, (label) =>
-        this.showAccDetail(a => (a.category || 'Non spécifié') === label, `Catégorie : ${label}`, statsPublic), { label: 'accessoires' });
-      buildPie('statsChartSupplier', supplierCount, (label) =>
-        this.showAccDetail(a => { const w = B2B.accWidths(a); return (w.length ? w : ['Non spécifié']).includes(label); }, `Largeur de sangle : ${label}`, statsPublic), { label: 'largeurs', parts: true });
+      const isIn = (v, label, grp) => grp ? grp.includes(v) : v === label, ttl = (label, grp) => grp ? 'Autres (' + grp.join(', ') + ')' : label;
+      buildPie('statsChartMeat', meatCount, (label, grp) =>
+        this.showAccDetail(a => isIn(a.category || 'Non spécifié', label, grp), `Catégorie : ${ttl(label, grp)}`, statsPublic), { label: 'accessoires' });
+      buildPie('statsChartSupplier', supplierCount, (label, grp) =>
+        this.showAccDetail(a => { const w = B2B.accWidths(a); return (w.length ? w : ['Non spécifié']).some(x => isIn(x, label, grp)); }, `Largeur de sangle : ${ttl(label, grp)}`, statsPublic), { label: 'largeurs', parts: true });
     } else {
-      buildPie('statsChartMeat', meatCount, (label) =>
-        this.showDetail(p => (p.meatType || 'Non spécifié') === label, `Viande : ${label}`, statsPublic), { label: 'produits' });
-      buildPie('statsChartSupplier', supplierCount, (label) =>
-        this.showDetail(p => (p.mainSupplierId ? Store.supplierName(p.mainSupplierId) : 'Non spécifié') === label, `Fournisseur : ${label}`, statsPublic), { label: 'fournisseurs', parts: true });
+      const isIn = (v, label, grp) => grp ? grp.includes(v) : v === label, ttl = (label, grp) => grp ? 'Autres (' + grp.join(', ') + ')' : label;
+      buildPie('statsChartMeat', meatCount, (label, grp) =>
+        this.showDetail(p => isIn(p.meatType || 'Non spécifié', label, grp), `Viande : ${ttl(label, grp)}`, statsPublic), { label: 'produits' });
+      buildPie('statsChartSupplier', supplierCount, (label, grp) =>
+        this.showDetail(p => isIn(p.mainSupplierId ? Store.supplierName(p.mainSupplierId) : 'Non spécifié', label, grp), `Fournisseur : ${ttl(label, grp)}`, statsPublic), { label: 'fournisseurs', parts: true });
     }
 
     // Seuil critique (S.b2bCoeffThreshold) : bande rouge à gauche + ligne pointillée « Seuil x,xx » (plugin maison, pas de librairie).
@@ -707,7 +712,7 @@ const Stats = {
       beforeDatasetsDraw: (chart) => {
         if (!(thr > 0)) return;
         const { ctx, chartArea: a } = chart, x = thrX(chart);
-        ctx.save(); ctx.fillStyle = 'rgba(192,86,74,.3)'; ctx.fillRect(a.left, a.top, Math.max(0, x - a.left), a.bottom - a.top); ctx.restore();
+        ctx.save(); const g = ctx.createLinearGradient(a.left, 0, Math.max(a.left + 1, x), 0); g.addColorStop(0, 'rgba(192,86,74,.04)'); g.addColorStop(1, 'rgba(192,86,74,.16)'); ctx.fillStyle = g; ctx.fillRect(a.left, a.top, Math.max(0, x - a.left), a.bottom - a.top); ctx.restore();
       },
       afterDatasetsDraw: (chart) => {
         if (!(thr > 0)) return;
@@ -725,8 +730,8 @@ const Stats = {
     const valuesPlugin = {
       id: 'barValues',
       afterDatasetsDraw: (chart) => {
-        const { ctx } = chart, multi = chart.data.datasets.length > 1, size = multi ? 11 : 14;
-        ctx.save(); ctx.fillStyle = textColor; ctx.font = `800 ${size}px Quicksand, "Segoe UI", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        const { ctx } = chart, multi = chart.data.datasets.length > 1, size = multi ? 11 : 13;
+        ctx.save(); ctx.fillStyle = textColor; ctx.globalAlpha = .85; ctx.font = `700 ${size}px Quicksand, "Segoe UI", sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
         chart.data.datasets.forEach((ds, di) => {
           const meta = chart.getDatasetMeta(di); if (meta.hidden) return;
           meta.data.forEach((bar, i) => { const v = ds.data[i]; if (v > 0) ctx.fillText(String(v), bar.x, bar.y - 4); });
@@ -739,7 +744,7 @@ const Stats = {
       const canvas = document.getElementById(id); if (!canvas) return;
       this._charts[id] = new Chart(canvas, {
         type: 'bar',
-        data: { labels: bins.map(b => b.label), datasets: datasets.map(d => ({ ...d, borderRadius: 4 })) },
+        data: { labels: bins.map(b => b.label), datasets },
         plugins: [thresholdPlugin, valuesPlugin],
         options: {
           maintainAspectRatio: false,
@@ -756,10 +761,10 @@ const Stats = {
         }
       });
     };
-    buildBar('statsChartCoeff', [{ label: 'Variantes (Public)', data: binsPublic, backgroundColor: '#4a7c59' }], statsPublic, false);
+    buildBar('statsChartCoeff', [{ label: 'Variantes (Public)', data: binsPublic, backgroundColor: palette[1] }], statsPublic, false);
     buildBar('statsChartCoeffB2B', [
-      { label: 'Entreprise', data: binsB2B.ent, backgroundColor: '#a67153' },
-      { label: 'Micro', data: binsB2B.micro, backgroundColor: '#6b8e9e' }
+      { label: 'Entreprise', data: binsB2B.ent, backgroundColor: palette[0] },
+      { label: 'Micro', data: binsB2B.micro, backgroundColor: palette[4] }
     ], statsB2B, true);
   },
 
@@ -1216,19 +1221,21 @@ const Stats = {
     const topC = document.getElementById('salesTopChart');
     if (topC && top.length) this._charts.top = new Chart(topC, {
       type: 'bar',
-      data: { labels: top.map(p => p.name), datasets: [{ data: top.map(p => metric === 'ca' ? p.ca : p.qty), backgroundColor: '#a67153', borderRadius: 5 }] },
+      data: { labels: top.map(p => p.name), datasets: [{ data: top.map(p => metric === 'ca' ? p.ca : p.qty), backgroundColor: U.CHART_COLORS[0] }] },
       options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ' ' + fmtV(c.parsed.x) } } }, scales: { x: { beginAtZero: true, ticks: { color: textColor } }, y: { ticks: { color: textColor, font: { size: 10 } } } } }
     });
 
     const buildPie = (id, counts, fmt) => {
       const canvas = document.getElementById(id); if (!canvas) return;
-      const labels = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-      if (!labels.length) return;
+      const all = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+      if (!all.length) return;
+      const t = U.donutTop(all, all.map(l => counts[l])), labels = t.labels, oth = t.others.length ? labels.length - 1 : -1, f = fmt || U.eur;
       this._charts[id] = new Chart(canvas, {
         type: 'doughnut',
-        plugins: [U.donutCenter(textColor, fmt || U.eur, fmt ? mLabel : 'CA')],
-        data: { labels, datasets: [{ data: U.donutShown(labels.map(l => counts[l])), real: labels.map(l => counts[l]), backgroundColor: labels.map((_, i) => palette[i % palette.length]), borderColor, borderWidth: 3, borderRadius: 7, hoverOffset: 6 }] },
-        options: { maintainAspectRatio: false, cutout: '58%', plugins: { legend: { position: 'right', labels: { color: textColor, usePointStyle: true, pointStyle: 'circle', boxWidth: 9, boxHeight: 9, padding: 12, font: { family: 'Quicksand', size: 11 } } }, tooltip: { callbacks: { label: (c) => ` ${c.label} : ${(fmt || U.eur)(c.dataset.real[c.dataIndex])}` } } } }
+        plugins: [U.donutCenter(textColor, f, fmt ? mLabel : 'CA')],
+        data: { labels, datasets: [{ data: U.donutShown(t.data), real: t.data, backgroundColor: U.donutColors(labels.length, oth >= 0) }] },
+        options: { maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: textColor, font: { family: 'Quicksand', size: 11 } } },
+          tooltip: { callbacks: { label: (c) => ` ${c.label} : ${f(c.dataset.real[c.dataIndex])}`, afterLabel: (c) => c.dataIndex === oth ? t.others.slice(0, 12).map(l => '  · ' + l + ' : ' + f(counts[l])) : '' } } } }
       });
     };
     buildPie('salesChannelChart', agg.byChannelCA);
@@ -1262,7 +1269,7 @@ const Stats = {
       });
     } else if (tlC && tl.length) this._charts.timeline = new Chart(tlC, {
       type: 'bar',
-      data: { labels: tl.map(m => this._monthKeyLabel(m.key)), datasets: [{ label: mLabel, data: tl.map(m => metric === 'ca' ? m.ca : m.articles), backgroundColor: '#5c6a78', borderRadius: 5 }] },
+      data: { labels: tl.map(m => this._monthKeyLabel(m.key)), datasets: [{ label: mLabel, data: tl.map(m => metric === 'ca' ? m.ca : m.articles), backgroundColor: U.CHART_COLORS[4] }] },
       options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ' ' + fmtV(c.parsed.y) } } }, scales: { y: { beginAtZero: true, ticks: { color: textColor } }, x: { ticks: { color: textColor, maxRotation: 60, font: { size: 10 } } } } }
     });
 
@@ -1286,7 +1293,7 @@ const Stats = {
     const monthC = document.getElementById('salesMonthChart');
     if (monthC) this._charts.month = new Chart(monthC, {
       type: 'bar',
-      data: { labels: this._monthLabels, datasets: [{ label: mLabel, data: monthData, backgroundColor: '#4a7c59', borderRadius: 5 }] },
+      data: { labels: this._monthLabels, datasets: [{ label: mLabel, data: monthData, backgroundColor: U.CHART_COLORS[1] }] },
       options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ' ' + fmtV(c.parsed.y) } } }, scales: { y: { beginAtZero: true, ticks: { color: textColor } }, x: { ticks: { color: textColor } } } }
     });
 
@@ -1296,7 +1303,7 @@ const Stats = {
       const seasonC = document.getElementById('salesSeasonChart');
       if (g && seasonC) this._charts.season = new Chart(seasonC, {
         type: 'bar',
-        data: { labels: this._monthLabels, datasets: [{ label: g.name, data: g.month, backgroundColor: '#b97a24', borderRadius: 5 }] },
+        data: { labels: this._monthLabels, datasets: [{ label: g.name, data: g.month, backgroundColor: U.CHART_COLORS[2] }] },
         options: { maintainAspectRatio: false, plugins: { legend: { labels: { color: textColor, usePointStyle: true, pointStyle: 'circle', boxWidth: 9, boxHeight: 9, padding: 12, font: { family: 'Quicksand', size: 11 } } }, tooltip: { callbacks: { label: (c) => ' ' + fmtV(c.parsed.y) } } }, scales: { y: { beginAtZero: true, ticks: { color: textColor } }, x: { ticks: { color: textColor } } } }
       });
     }
