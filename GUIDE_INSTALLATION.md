@@ -125,7 +125,7 @@ Le site ne parle pas directement à l'appli (les clés du site seraient visibles
    - Nom `Touffu Gestion — commande créée`, État *Actif*, Sujet **Commande créée** ;
    - Nom `Touffu Gestion — commande mise à jour`, État *Actif*, Sujet **Commande mise à jour** ;
    - pour les deux : URL de livraison `https://<ton-projet>.supabase.co/functions/v1/woo-commandes`, Secret = `WOO_WEBHOOK_SECRET`, Version de l'API *WP REST API Integration v3*.
-5. **Vérifier** — passe une commande test : elle apparaît dans Paniers en attente (badge 🌐 Site) en quelques secondes. Onglet **Synchro** → encart « Commandes du site » : état de la liaison, **Vérifier maintenant**, **Rattraper les 30 derniers jours** (au cas où une notification se serait perdue : WooCommerce désactive un webhook après 5 échecs d'affilée).
+5. **Vérifier** — passe une commande test : elle apparaît dans Paniers → Commandes du site en quelques secondes. Onglet **Synchro** → encart « Commandes du site » : état de la liaison, **Vérifier maintenant**, **Rattraper les 30 derniers jours** (au cas où une notification se serait perdue : WooCommerce désactive un webhook après 5 échecs d'affilée).
 
 Seul le compte **administrateur** importe les commandes (l'équipe et le compte visite ne voient pas ces données clients). Rien n'est déduit du stock avant ton « Envoyer en vente ».
 

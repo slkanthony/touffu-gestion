@@ -41,7 +41,7 @@ const WooCmd = {
         Store.save('baskets', 'clients', 'journal');
         if (App.current === 'paniers' || App.current === 'woo') App.rerender();
         if (typeof Notif !== 'undefined' && Notif.refresh) try { Notif.refresh(); } catch (e) {}   // cloche de notifications (design verre, PR #3)
-        if (added.length) U.toast(`🌐 ${added.length} commande${added.length > 1 ? 's' : ''} du site ajoutée${added.length > 1 ? 's' : ''} aux paniers en attente.`);
+        if (added.length) U.toast(`🌐 ${added.length} commande${added.length > 1 ? 's' : ''} du site reçue${added.length > 1 ? 's' : ''} (Paniers → Commandes du site).`);
         if (cancelled.length) setTimeout(() => U.toast(`🌐 ${cancelled.length} commande${cancelled.length > 1 ? 's' : ''} annulée${cancelled.length > 1 ? 's' : ''} sur le site : panier marqué « annulée ».`, true), added.length ? 2800 : 0);
       }
     } catch (e) { this.lastErr = String(e && e.message || e); console.warn('WooCmd.sync', e); }
@@ -153,7 +153,7 @@ const WooCmd = {
     const n = (Store.state.baskets || []).filter(b => b.woo && !b.woo.cancelled).length;
     return `<div class="card" style="margin-bottom:16px;">
       <h2>🛍️ Commandes du site → paniers en attente</h2>
-      <p class="muted" style="margin-top:0;">Chaque commande payée sur le site arrive toute seule dans <b>Paniers → Paniers en attente</b> (client, adresse, articles par SKU, port, code promo). ${n ? `<b>${n}</b> en attente actuellement.` : ''}</p>
+      <p class="muted" style="margin-top:0;">Chaque commande payée sur le site arrive toute seule dans <b>Paniers → Commandes du site</b> (client, adresse, articles par SKU, port, code promo). ${n ? `<b>${n}</b> en attente actuellement.` : ''}</p>
       ${this.lastErr ? `<p class="warn-txt">⚠️ Liaison indisponible : ${U.esc(this.lastErr)}.</p>` : this.lastRun ? `<p class="muted">Dernière vérification : ${U.frDateTime(this.lastRun)}.</p>` : ''}
       <div class="frow" style="gap:8px;flex-wrap:wrap;">
         <button class="btn-ghost btn-sm fit" onclick="WooCmd.sync().then(() => App.rerender())">↻ Vérifier maintenant</button>
