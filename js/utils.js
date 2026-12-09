@@ -375,7 +375,18 @@ const U = {
       }
     };
   },
-  CHART_COLORS: ['#e8955a', '#4fbf8b', '#ef6f6c', '#f5c04e', '#5aa9e6', '#b78cf0', '#f28ab8', '#46cfc4', '#a3d65c', '#f59e6c', '#7b8cf0', '#e3d26f', '#6dc8f0', '#d98cd0', '#8fe3a6', '#f0a0a0', '#c9a36b', '#5fb3a0', '#cf7a4a', '#9aa7ff'],
+  /* Palette des graphiques, accordée à la marque (Antho 2026-12-09 : l'arc-en-ciel « faisait tache » à côté du verre) :
+     caramel, lagon, sable, argile, acier, sauge, mauve, abricot… lisibles en sombre comme en clair. Ne pas créer de palette locale. */
+  CHART_COLORS: ['#d9976b', '#4fb3a4', '#e6c27a', '#d97b72', '#6fa3c8', '#9cc58a', '#b39ad6', '#f0a77e', '#7fd0c4', '#c9a27e', '#8fb7e0', '#e39aa8'],
+  CHART_OTHER: '#7d8f99',   // part « Autres » d'un anneau
+  /* Anneau lisible : les N plus grosses parts + une part « Autres » qui regroupe le reste (liste dans l'infobulle).
+     labels triés du plus grand au plus petit. Renvoie { labels, data, others } (others = libellés regroupés). */
+  donutTop(labels, data, max = 7) {
+    if (labels.length <= max + 1) return { labels: labels.slice(), data: data.slice(), others: [] };
+    const others = labels.slice(max), rest = data.slice(max).reduce((a, v) => a + U.num(v), 0);
+    return { labels: labels.slice(0, max).concat('Autres (' + others.length + ')'), data: data.slice(0, max).concat(rest), others };
+  },
+  donutColors(n, hasOthers) { return Array.from({ length: n }, (_, i) => hasOthers && i === n - 1 ? U.CHART_OTHER : U.CHART_COLORS[i % U.CHART_COLORS.length]); },
 
   customSelect({ value, options, onPick, cls }) {
     const cur = options.find(o => !o.g && String(o.v) === String(value)) || options.find(o => !o.g);

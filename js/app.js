@@ -853,22 +853,21 @@ const App = {
     const build = (id, counts, scopeCat) => {
       const canvas = document.getElementById(id); if (!canvas) return;
       this._charts[id]?.destroy();
-      const labels = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-      const data = labels.map(l => counts[l]);
+      const all = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+      const t = U.donutTop(all, all.map(l => counts[l])), labels = t.labels, data = t.data, oth = t.others.length ? labels.length - 1 : -1;
+      // « Autres » : pas de filtre unique possible → on le dit au lieu de filtrer sur rien
+      const pick = i => i === oth ? U.toast('Part « Autres » : ' + t.others.join(', ') + '. Choisis un type dans le filtre de la vue d\'ensemble.') : this.filterDashboard(labels[i], scopeCat);
       this._charts[id] = new Chart(canvas, {
         type: 'doughnut',
         plugins: [U.donutCenter(textColor, null, scopeCat === 'Mastication' ? 'produits' : 'accessoires')],
-        data: { labels, datasets: [{ data: U.donutShown(data), real: data, backgroundColor: labels.map((_, i) => palette[i % palette.length]), borderColor, borderWidth: 3, borderRadius: 7, hoverOffset: 6 }] },
+        data: { labels, datasets: [{ data: U.donutShown(data), real: data, backgroundColor: U.donutColors(labels.length, oth >= 0) }] },
         options: {
-          maintainAspectRatio: false, cutout: '58%',
+          maintainAspectRatio: false,
           plugins: {
-            legend: {
-              position: 'right', labels: { color: textColor, usePointStyle: true, pointStyle: 'circle', boxWidth: 9, boxHeight: 9, padding: 12, font: { family: 'Quicksand', size: 11 } },
-              onClick: (evt, item, legend) => this.filterDashboard(legend.chart.data.labels[item.index], scopeCat)
-            },
-            tooltip: { callbacks: { label: (c) => ` ${c.label} : ${U.qty(c.dataset.real[c.dataIndex])}` } }
+            legend: { position: 'right', labels: { color: textColor, font: { family: 'Quicksand', size: 11 } }, onClick: (evt, item) => pick(item.index) },
+            tooltip: { callbacks: { label: (c) => ` ${c.label} : ${U.qty(c.dataset.real[c.dataIndex])}`, afterLabel: (c) => c.dataIndex === oth ? t.others.slice(0, 12).map(l => '  · ' + l + ' : ' + U.qty(counts[l])).concat(t.others.length > 12 ? ['  …'] : []) : '' } }
           },
-          onClick: (evt, elements) => { if (elements.length) this.filterDashboard(labels[elements[0].index], scopeCat); }
+          onClick: (evt, elements) => { if (elements.length) pick(elements[0].index); }
         }
       });
     };
