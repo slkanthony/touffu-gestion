@@ -8,7 +8,8 @@
    Commande annulée / remboursée sur le site : le panier en attente correspondant est marqué « annulée » (jamais supprimé tout seul).
    Rien n'est déduit du stock ici : Antho vérifie puis fait « 🛒 Envoyer en vente » comme pour tout panier. */
 const WooCmd = {
-  OK_STATUS: ['processing', 'on-hold', 'completed'],
+  OK_STATUS: ['processing', 'on-hold'],
+  DONE_STATUS: ['completed'],   // terminée sur le site = commande close : jamais importée, et son panier en attente disparaît (Antho 2026-12-09)
   KO_STATUS: ['cancelled', 'refunded', 'failed', 'trash'],
   _busy: false, _started: false, lastRun: 0, lastErr: '',
 
@@ -32,12 +33,15 @@ const WooCmd = {
       if (error) { this.lastErr = /does not exist|schema cache/i.test(error.message || '') ? 'table woo_commandes absente (script SQL à lancer)' : error.message; return; }
       this.lastErr = '';
       const added = [], cancelled = [];
+      let done = 0;
       for (const row of data || []) {
         const r = await this._handle(row);
-        if (r === 'added') added.push(row); else if (r === 'cancelled') cancelled.push(row);
+        if (r === 'added') added.push(row); else if (r === 'cancelled') cancelled.push(row); else if (r === 'done') done++;
       }
+      done += await this._sweepDone();
       this.lastRun = Date.now();
-      if (added.length || cancelled.length) {
+      if (done) setTimeout(() => U.toast(`🌐 ${done} commande${done > 1 ? 's' : ''} déjà terminée${done > 1 ? 's' : ''} sur le site : retirée${done > 1 ? 's' : ''} des commandes en attente.`), 1200);
+      if (added.length || cancelled.length || done) {
         Store.save('baskets', 'clients', 'journal');
         if (App.current === 'paniers' || App.current === 'woo') App.rerender();
         if (typeof Notif !== 'undefined' && Notif.refresh) try { Notif.refresh(); } catch (e) {}   // cloche de notifications (design verre, PR #3)
@@ -55,6 +59,24 @@ const WooCmd = {
   },
   async _release(id) { try { await Store.sb.from('woo_commandes').update({ traite: false, traite_at: null }).eq('id', id); } catch (e) {} },
 
+  /* Retire le panier d'une commande terminée sur le site (elle est close : la garder ferait doublon avec la vente déjà saisie) */
+  _dropDone(rec) {
+    const i = (Store.state.baskets || []).indexOf(rec); if (i < 0) return false;
+    Store.state.baskets.splice(i, 1);
+    Store.log('panier', `Commande site n° ${rec.woo.number || rec.woo.id} terminée sur le site — panier retiré (${rec.name})`, { type: 'restoreItem', data: Store.snapshot('baskets', rec) });
+    return true;
+  },
+  /* Paniers déjà importés dont la commande est passée « Terminée » sur le site (ou importés à tort par le rattrapage) : on les retire */
+  async _sweepDone() {
+    const ids = (Store.state.baskets || []).filter(b => b.woo && b.woo.id).map(b => b.woo.id);
+    if (!ids.length) return 0;
+    const { data, error } = await Store.sb.from('woo_commandes').select('id').in('id', ids).in('status', this.DONE_STATUS);
+    if (error || !data || !data.length) return 0;
+    let n = 0;
+    data.forEach(r => { const rec = this._recOf(r.id); if (rec && this._dropDone(rec)) n++; });
+    return n;
+  },
+
   _recOf(id) { return (Store.state.baskets || []).find(b => b.woo && String(b.woo.id) === String(id)); },
 
   async _handle(row) {
@@ -69,6 +91,10 @@ const WooCmd = {
         return 'cancelled';
       }
       return null;
+    }
+    if (this.DONE_STATUS.includes(st)) {
+      if (!await this._claim(row.id)) return null;     // marquée traitée : plus jamais relue
+      return rec && this._dropDone(rec) ? 'done' : null;
     }
     if (!this.OK_STATUS.includes(st)) return null;   // en attente de paiement, brouillon… : on attend sa mise à jour
     if (!await this._claim(row.id)) return null;
