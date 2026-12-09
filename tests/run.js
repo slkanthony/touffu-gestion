@@ -966,6 +966,18 @@ function t43() {
        woo: { id: 900, number: '900', lines: [{ name: 'Museau', sku: 'MUS-1', qty: 1, total: 6 }, { name: 'Bâton de Noël', sku: '', qty: 1, total: 5 }] } }]; WooCmd.applyAll();`);
   eq('43f ancienne commande : SKU connu pas doublé, association appliquée', run(`Store.state.baskets[0].items.map(i => i.pId)`), ['m', 'o']);
   eq('43f ancienne note nettoyée, livraison gardée', run(`Store.state.baskets[0].note`), 'Livraison : Colissimo.');
+  /* 43g SKU automatique des paniers du site : depuis le nom, unique (stock et autres paniers), suit le nom tant qu'il n'est pas tapé à la main. */
+  run(`Store.state.settings.wooPaniers = [{ id: 'p1', name: 'Panier S', sku: 'PANIER-S', skuAuto: true, budget: 20 }]; App.rerender = function () {}; Store.state.stockM[0].variants[0].sku = 'PANIER-MOYEN';`);
+  run(`WooCmd._pfAdd()`);
+  eq('43g nouveau panier : SKU créé depuis le nom', run(`Store.state.settings.wooPaniers[1].sku`), 'PANIER-2');
+  run(`WooCmd._pfSet(1, 'name', 'Panier Moyen')`);
+  eq('43g renommé : SKU suit le nom, -2 si déjà pris dans le stock', run(`Store.state.settings.wooPaniers[1].sku`), 'PANIER-MOYEN-2');
+  run(`WooCmd._pfSet(1, 'sku', 'BOX-M'); WooCmd._pfSet(1, 'name', 'Panier M');`);
+  eq('43g SKU tapé à la main : gardé quand on renomme', run(`Store.state.settings.wooPaniers[1].sku`), 'BOX-M');
+  run(`WooCmd._pfSet(1, 'sku', '')`);
+  eq('43g SKU vidé : retour au SKU automatique', run(`Store.state.settings.wooPaniers[1].sku`), 'PANIER-M');
+  run(`Store.state.settings.wooPaniers.push({ id: 'p3', name: 'Panier L', sku: '', budget: 60 }); WooCmd.paniersFold();`);
+  eq('43g panier enregistré sans SKU : complété à l\'affichage', run(`Store.state.settings.wooPaniers[2].sku`), 'PANIER-L');
 }
 
 t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => {

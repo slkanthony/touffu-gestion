@@ -362,13 +362,16 @@ const WooCmd = {
   paniersFold() {
     if (App.isTeam || App.isViewer) return '';
     const list = this.paniersCfg();
+    let filled = false;   // panier enregistré sans SKU : il reçoit son SKU automatique
+    list.forEach((c, i) => { if (!String(c.sku || '').trim()) { c.sku = this.autoSkuPanier(c.name, i); c.skuAuto = true; filled = true; } });
+    if (filled) { Store.state.settings.wooPaniers = list; Store.save('settings'); }
     return `<details class="fold pan-adv woo-pf" ${this._pfOpen ? 'open' : ''} ontoggle="WooCmd._pfOpen=this.open">
       <summary><span class="pan-adv-t">Paniers personnalisés site internet</span> <span class="muted pan-adv-sum">${list.length ? list.map(c => U.esc(c.name) + (U.num(c.budget) ? ' ' + U.eur(c.budget) : '')).join(' · ') : 'aucun'}</span></summary>
       <div class="fold-body">
-        <p class="muted help" style="margin:0 0 8px;">Le SKU de chaque panier sur WooCommerce et son montant. Une commande du site qui en contient un affiche « Composer le panier ».</p>
+        <p class="muted help" style="margin:0 0 8px;">Le SKU se crée tout seul à partir du nom (« Panier M » → PANIER-M) : reporte-le sur WooCommerce, ou remplace-le par celui du site. Une commande du site qui contient ce SKU affiche « Composer le panier ».</p>
         ${list.map((c, i) => `<div class="woo-pf-row">
           <input type="text" value="${U.esc(c.name || '')}" placeholder="Panier 1" aria-label="Nom" onchange="WooCmd._pfSet(${i},'name',this.value)">
-          <input type="text" value="${U.esc(c.sku || '')}" placeholder="SKU" aria-label="SKU" onchange="WooCmd._pfSet(${i},'sku',this.value)">
+          <input type="text" value="${U.esc(c.sku || '')}" placeholder="SKU auto" aria-label="SKU" title="${c.skuAuto === false ? 'SKU saisi à la main' : 'SKU créé depuis le nom (il suit le nom tant que tu ne le modifies pas)'}" onchange="WooCmd._pfSet(${i},'sku',this.value)">
           <input type="text" inputmode="decimal" class="num" value="${c.budget ? U.esc(String(c.budget).replace('.', ',')) : ''}" placeholder="€" aria-label="Montant TTC" onchange="WooCmd._pfSet(${i},'budget',this.value)">
           <button class="btn-icon" onclick="WooCmd._pfDel(${i})" title="Retirer ce panier">${U.icon('trash-2')}</button>
         </div>`).join('')}
@@ -383,13 +386,29 @@ const WooCmd = {
     if (hit.length) U.toast(`${hit.length} commande${hit.length > 1 ? 's' : ''} du site mise${hit.length > 1 ? 's' : ''} à jour.`);
     if (App.current === 'paniers') App.rerender();
   },
+  /* SKU automatique d'un panier (Antho 2026-12-09 : comme partout dans l'appli) : nom en majuscules sans accents (« Panier M » → PANIER-M),
+     suffixe -2, -3… s'il est déjà pris par un autre panier ou un article du stock. Il suit le nom tant qu'on ne l'a pas tapé à la main (skuAuto: false). */
+  autoSkuPanier(name, skipIdx) {
+    const base = Pricing.slugify(name || 'Panier'); if (!base) return '';
+    const taken = new Set(this.paniersCfg().filter((x, j) => j !== skipIdx).map(x => this._skuKey(x.sku)));
+    Ventes.units().forEach(u => { if (u.sku) taken.add(this._skuKey(u.sku)); });
+    let sku = base, n = 1; while (taken.has(sku)) { n++; sku = base + '-' + n; }
+    return sku;
+  },
   _pfSet(i, k, v) {
     const list = this.paniersCfg(), c = list[i]; if (!c) return;
     v = k === 'budget' ? U.num(String(v).replace(',', '.')) || 0 : String(v || '').trim();
-    if (k === 'sku' && v && list.some((x, j) => j !== i && this._skuKey(x.sku) === this._skuKey(v))) { U.toast(`Le SKU ${v} est déjà utilisé par un autre panier.`, true); App.rerender(); return; }
-    c[k] = v; this._pfSave();
+    if (k === 'sku') {
+      if (!v) { c.skuAuto = true; v = this.autoSkuPanier(c.name, i); }   // champ vidé : on revient au SKU automatique
+      else if (list.some((x, j) => j !== i && this._skuKey(x.sku) === this._skuKey(v))) { U.toast(`Le SKU ${v} est déjà utilisé par un autre panier.`, true); App.rerender(); return; }
+      else c.skuAuto = this._skuKey(v) === this._skuKey(this.autoSkuPanier(c.name, i));
+    }
+    const auto = k === 'name' && (c.skuAuto === true || (c.skuAuto === undefined && (!c.sku || this._skuKey(c.sku) === this._skuKey(this.autoSkuPanier(c.name, i)))));
+    c[k] = v;
+    if (auto) { c.sku = this.autoSkuPanier(v, i); c.skuAuto = true; }
+    this._pfSave();
   },
-  _pfAdd() { const S = Store.state.settings; S.wooPaniers = this.paniersCfg().concat([{ id: U.uid(), sku: '', name: 'Panier ' + (this.paniersCfg().length + 1), budget: 0 }]); this._pfOpen = true; Store.save('settings'); App.rerender(); },
+  _pfAdd() { const S = Store.state.settings, name = 'Panier ' + (this.paniersCfg().length + 1); S.wooPaniers = this.paniersCfg().concat([{ id: U.uid(), sku: this.autoSkuPanier(name), skuAuto: true, name, budget: 0 }]); this._pfOpen = true; Store.save('settings'); App.rerender(); },
   _pfDel(i) { const list = this.paniersCfg().slice(); list.splice(i, 1); Store.state.settings.wooPaniers = list; Store.save('settings'); App.rerender(); },
 
   /* ---------- 🔗 Produits du site associés au stock (créés avec « Associer » dans le détail d'une commande) ---------- */
