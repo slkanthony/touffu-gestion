@@ -4,7 +4,7 @@ const App = {
     { id: 'dashboard', ico: '🏠', label: 'Tableau de bord', group: '' },
     { id: 'stock', ico: '📦', label: 'Stock', group: 'Stock & ventes' },
     { id: 'ventes', ico: '🛒', label: 'Ventes', group: 'Stock & ventes' },
-    { id: 'accueil', ico: '📅', label: 'Agenda', group: 'Agenda' },   // entrée unique du module Agenda / Caisse dans la barre du haut (2026-12-09)
+    { id: 'accueil', ico: '📅', label: 'Agenda', group: 'Agenda', hidden: true },   // Agenda / Caisse s'ouvrent depuis le Tableau de bord, PAS depuis la barre du haut (Antho 2026-12-09)
 
     { id: 'paniers', ico: '🧺', label: 'Paniers', group: 'Stock & ventes' },
     { id: 'achats', ico: '🧾', label: 'Achats', group: 'Stock & ventes', admin: true },
@@ -356,8 +356,8 @@ const App = {
     this._rendered = true;
     this.current = id;
     localStorage.setItem('touffu_lastView', id);
-    const agMod = (this.views.find(v => v.id === id) || {}).group === 'Agenda';   // Agenda, Caisse, Calculette… : l'onglet « Agenda » reste allumé
-    document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === id || (agMod && n.dataset.view === 'accueil')));
+    const agMod = (this.views.find(v => v.id === id) || {}).group === 'Agenda';   // Agenda, Caisse, Calculette… : l'onglet « Tableau de bord » (d'où on les ouvre) reste allumé
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === id || (agMod && n.dataset.view === 'dashboard')));
     this.rerender();
     window.scrollTo(0, 0);
     if (typeof Fx !== 'undefined') Fx.enter();   // cascade d'arrivée + compteurs (une fois par changement de page)
