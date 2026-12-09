@@ -111,8 +111,26 @@ Le **SKU** (référence unique d'un produit sur ton site) est la clé commune en
 
 > Fais un premier essai sur 2-3 produits avant de tout envoyer. Garde à l'esprit : ici l'app est la **source** des prix et du stock qu'elle envoie vers le site. Pour les **ventes en ligne** (qui décrémentent le stock côté site), tu ajustes pour l'instant dans l'app, ou tu attends la synchro automatique ci-dessous.
 
-**Synchronisation automatique (optionnel, plus tard)**
-WooCommerce a une API REST. On ne peut pas l'appeler directement depuis l'app (les clés seraient exposées dans le navigateur, et les appels seraient bloqués). Le moyen propre est un petit relais côté serveur ; comme tu utilises déjà **Supabase**, ce relais peut être une **Supabase Edge Function** qui reçoit les données de l'app et les pousse vers WooCommerce (`GET /wp-json/wc/v3/products?sku=…` puis `PUT /wp-json/wc/v3/products/<id>` avec `regular_price` et `stock_quantity`). Les clés WooCommerce (consumer key/secret, créées dans WooCommerce → Réglages → Avancé → API REST) restent stockées côté serveur. À mettre en place quand tu voudras : en attendant, l'export CSV fait le travail.
+**Commandes du site → « Paniers en attente » (automatique, 2026-12-09)**
+Chaque commande payée sur le site arrive toute seule dans **Paniers → Paniers en attente** : client (fiche créée ou complétée : adresse, téléphone, email), articles retrouvés par **SKU**, frais de port, code promo. Tu vérifies, puis **🛒 Envoyer en vente** comme d'habitude (le port de la commande est repris tel quel). Une commande annulée ou remboursée sur le site marque son panier « annulée ». Un article dont le SKU n'est pas connu de l'appli est signalé dans la note du panier.
+
+Le site ne parle pas directement à l'appli (les clés du site seraient visibles dans le navigateur) : il prévient un petit relais dans ton projet Supabase, l'Edge Function `woo-commandes`. À faire **une seule fois** :
+
+1. **Table** — Supabase → SQL Editor → colle le contenu de `supabase_woo_commandes_2026-12-09.sql` → **Run**.
+2. **Edge Function** — Supabase → Edge Functions → *Deploy a new function* → *Via Editor* → nom **`woo-commandes`** → colle le contenu de `supabase/functions/woo-commandes/index.ts` → *Deploy*. Puis dans les réglages de la fonction, **désactive « Verify JWT »** (WooCommerce n'a pas de compte Supabase : c'est la signature du webhook qui protège la fonction).
+3. **Secrets** — Supabase → Edge Functions → *Secrets* :
+   - `WOO_WEBHOOK_SECRET` : une longue phrase secrète de ton choix (la même qu'à l'étape 4) ;
+   - pour le bouton « Rattraper » (facultatif) : `WOO_URL` = `https://touffu-shop.com`, `WOO_CK` et `WOO_CS` = clé client et secret d'une clé **en lecture** (WooCommerce → Réglages → Avancé → API REST → Ajouter une clé → Droits : *Lecture*).
+4. **Webhooks** — WooCommerce → Réglages → Avancé → Webhooks → *Ajouter un webhook*, deux fois :
+   - Nom `Touffu Gestion — commande créée`, État *Actif*, Sujet **Commande créée** ;
+   - Nom `Touffu Gestion — commande mise à jour`, État *Actif*, Sujet **Commande mise à jour** ;
+   - pour les deux : URL de livraison `https://<ton-projet>.supabase.co/functions/v1/woo-commandes`, Secret = `WOO_WEBHOOK_SECRET`, Version de l'API *WP REST API Integration v3*.
+5. **Vérifier** — passe une commande test : elle apparaît dans Paniers en attente (badge 🌐 Site) en quelques secondes. Onglet **Synchro** → encart « Commandes du site » : état de la liaison, **Vérifier maintenant**, **Rattraper les 30 derniers jours** (au cas où une notification se serait perdue : WooCommerce désactive un webhook après 5 échecs d'affilée).
+
+Seul le compte **administrateur** importe les commandes (l'équipe et le compte visite ne voient pas ces données clients). Rien n'est déduit du stock avant ton « Envoyer en vente ».
+
+**Synchronisation du stock vers le site (plus tard)**
+La même Edge Function pourra pousser prix et stock vers le site (`PUT /wp-json/wc/v3/products/<id>`) à la place de l'export CSV. En attendant, l'export CSV fait le travail.
 
 ---
 

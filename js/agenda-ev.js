@@ -269,7 +269,7 @@ Object.assign(Caisse, {
       const rows = CalcCaisse.DENOMS.filter(d => CalcCaisse.qte(c && c[d.v])).map(d => '<tr><td>' + d.label + '</td><td class="r num">' + CalcCaisse.qte(c[d.v]) + '</td><td class="r num">' + CalcCaisse.euros(d.v * CalcCaisse.qte(c[d.v])) + '</td></tr>').join('');
       return '<details class="card"><summary style="cursor:pointer;font-weight:600">' + titre + ' — ' + CalcCaisse.euros(CalcCaisse.total(c)) + '</summary><div class="table-wrap" style="margin-top:8px"><table><tr><th>Coupure</th><th class="r">Qté</th><th class="r">Total</th></tr>' + (rows || '<tr><td colspan="3" class="muted">Rien de saisi</td></tr>') + '</table></div></details>';
     };
-    let h = '<a class="muted" href="' + (isEv && !prevu ? '#/caisse' : '#/agenda') + '">← ' + (isEv && !prevu ? 'Caisse' : 'Agenda') + '</a><h1 class="view-title" style="margin-top:6px">' + K.ico + ' ' + U.esc(ev.nom) + '</h1>' +
+    let h = '<a class="muted" href="' + (isEv && !prevu ? '#/caisse' : '#/agenda') + '">← ' + (isEv && !prevu ? 'Caisse' : 'Agenda') + '</a><h1 class="view-title" style="margin-top:6px">' + U.icon(K.ico) + ' ' + U.esc(ev.nom) + '</h1>' +
       '<p style="margin-bottom:12px"><span class="badge ' + badge[0] + '">' + badge[1] + '</span> <span class="badge">' + (isEv ? TYPES[ev.type] || K.label : K.label) + '</span> ' + _U.fmtDate(ev.date) + (ev.heure ? ' à ' + U.esc(ev.heure) : '') + '</p>';
     h += Ag.infoHtml(ev);
     if (isEv) {
