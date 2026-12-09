@@ -462,7 +462,8 @@ const Ventes = {
     this.source = lines.some(l => l.src === 'event') ? 'event' : 'general'; this.kind = 'M';
     this.cart = lines.map(({ u, qty, price, src, lotId, det }) => { const lot = lotId && !u.vLots ? (u.lots || []).find(l => l.id === lotId && this.lotQtyS(l, src) > 0) : null; return ({ key: u.key, kind: u.kind || 'M', pId: u.pId, vId: u.vId, lotId: lot ? lot.id : '', lotLabel: lot ? (lot.lotNumber || 'sans n°') + (lot.dluo ? ' · ' + U.frDate(lot.dluo) : '') : (u.vLots ? 'pris sur la variante principale' : ''), name: u.name, label: u.label, sku: u.sku, price, qty, src, needLot: u.kind !== 'A' && !u.vLots, ...(u.vLots ? { vLots: u.vLots } : {}), ...(det && det.length ? { det } : {}) }); });
     this._basketOthers = rec.others || []; this._fromComposer = !!rec.fromComposer;
-    this._woo = rec.woo && !rec.woo.cancelled ? { number: rec.woo.number, ship: U.num(rec.livraison) } : null;   // commande du site (2026-12-09) : port réellement payé + n° de commande
+    this._woo = rec.woo && !rec.woo.cancelled ? { number: rec.woo.number, ship: U.num(rec.livraison), delivery: rec.mode === 'clickcollect' ? 'clickcollect' : 'livraison',
+      pay: /virement|bacs|transfer/i.test(rec.woo.payment || '') ? 'virement' : /esp[eè]ces|cash|cod/i.test(rec.woo.payment || '') ? 'cash' : 'stripe' } : null;   // commande du site (2026-12-09) : port réellement payé + n° de commande
     this.customerName = rec.name; this._basketId = rec.id; this._pro = rec.kind === 'pro'; this.balOn = rec.balOn !== false; this._devisNo = Devis.no(rec.dv);
     const rp = U.num(rec.reduction); this.discOn = rp > 0; if (rp > 0) this.discPct = rp; this.discCode = rec.reductionCode || ''; this._discAuto = false; this._discFor = Clients.key(rec.name);   // réduction (+ code) du panier → réduction du ticket
     this.retourOpen = false; this.todoOpen = false; this.editTicketId = '';
@@ -544,6 +545,8 @@ const Ventes = {
     if (!this.cart.length) return;
     const miss = this.cart.filter(c => c.needLot && !c.lotId);
     if (miss.length) { U.alert('Choisis le lot de chaque ligne avant de valider :\n• ' + miss.map(c => c.name + (c.label ? ' ' + c.label : '')).join('\n• '), '⚠️ Lot manquant'); return; }
+    // Commande du site (2026-12-09) : origine, mode de remise et paiement viennent de la commande → aucune question
+    if (this._woo) { this._finalizeSale('online', this._woo.pay, this._woo.delivery); return; }
     U.modal({
       title: '🧾 Origine de la vente',
       hideOk: true,
