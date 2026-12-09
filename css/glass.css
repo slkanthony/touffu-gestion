@@ -380,6 +380,117 @@ main.main.enter .grid > .kpi:nth-child(4) { animation-delay: .18s; } main.main.e
 :root[data-theme] :is(.frow, .toolbar, .sumup-filters, .btns, .actions, .tt-filters) > :is(button, a.btn, .btn) { min-width: fit-content; }
 :root[data-theme] .tt-filters > button { flex: 1 1 auto; }
 
+/* ============================================================
+   TÉLÉPHONE : CONFORT TACTILE (Antho 2026-12-09 : « la version mobile est inutilisable »)
+   Voir DESIGN.md §8. Règles communes à TOUTES les pages : une nouvelle page n'a rien à ajouter.
+   ============================================================ */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+.nav-menu-btn { display: none; }
+
+@media (max-width: 860px) {
+  /* 1. Champs en 16 px minimum : en dessous, l'iPhone zoome sur le champ touché et la page reste agrandie
+        (il fallait ensuite glisser à gauche / à droite pour tout voir). C'était la 1re cause du « scroll latéral ». */
+  :root[data-theme] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) { font-size: 16px; }
+  :root[data-theme] :is(input:not([type="checkbox"]):not([type="radio"]), select) { min-height: 44px; }
+  :root[data-theme] .b2b-disc-badge > input { min-height: 34px; }
+
+  /* 2. Barre du haut sur une seule ligne : logo · bouton « page en cours » · cloche · thème.
+        Le bouton ouvre toutes les pages en grille (plus d'onglets à faire glisser de côté). */
+  :root[data-theme] .topnav-inner { flex-wrap: wrap; align-items: center; }
+  :root[data-theme] .topnav-brand { flex: 0 0 auto; }
+  :root[data-theme] .topnav-brand { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 2px 2px 2px 4px; line-height: 1; position: relative; }
+  :root[data-theme] .topnav-brand .logo { font-size: 1.35rem; line-height: 1.05; }
+  :root[data-theme] .topnav .topnav-brand small { font-size: .56rem; letter-spacing: 2px; margin: 1px 0 0 1px; }
+  :root[data-theme] .topnav-brand .visit-eye { position: absolute; right: -4px; bottom: 0; }
+  :root[data-theme] .nav-menu-btn {
+    display: inline-flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; max-width: 340px; height: 44px; padding: 0 12px 0 14px; margin-left: auto;
+    border-radius: 999px; background: var(--well); border: 1px solid var(--glass-border); color: var(--texte); font: inherit; font-weight: 700; font-size: .9rem;
+    box-shadow: none; justify-content: flex-start;
+  }
+  :root[data-theme] .nav-menu-btn .nm-ico { display: inline-flex; flex: none; color: var(--caramel-2); }
+  :root[data-theme] .nav-menu-btn .nm-ico:empty { display: none; }
+  :root[data-theme] .nav-menu-btn .nm-lbl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  :root[data-theme] .nav-menu-btn .nm-grid { flex: none; opacity: .75; }
+  :root[data-theme] .topnav.menu-open .nav-menu-btn { background: var(--solid); color: var(--on-solid); }
+  :root[data-theme] .topnav.menu-open .nav-menu-btn .nm-ico { color: inherit; }
+  :root[data-theme] .nav-items { display: none; }
+  :root[data-theme] .topnav.menu-open .nav-items {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; order: 9; flex: 1 1 100%;
+    overflow: visible; padding: 6px; margin-top: 4px; border-radius: 22px; animation: pop .2s var(--ease);
+  }
+  :root[data-theme] .topnav.menu-open .nav-item {
+    flex-direction: column; justify-content: center; gap: 4px; min-height: 68px; padding: 8px 4px; border-radius: 18px;
+    font-size: .78rem; white-space: normal; text-align: center; line-height: 1.15;
+  }
+  :root[data-theme] .topnav.menu-open .nav-item .ico { font-size: 1.25rem; }
+  :root[data-theme] .topnav.menu-open .nav-item .lbl { display: block; max-width: none; font-size: .78rem; }
+  :root[data-theme] .topnav.menu-open { border-radius: 28px; }
+  /* Bascule clair / sombre : rangée en bas du menu ouvert (réglage rare, elle ne prend plus de place dans la barre) */
+  :root[data-theme] .topnav-inner .theme-toggle { display: none; }
+  :root[data-theme] .topnav.menu-open .topnav-inner .theme-toggle { display: grid; order: 10; width: 100%; height: 46px; border-radius: 999px; margin: 2px 0 4px; }
+  :root[data-theme] .topnav.menu-open .topnav-inner .theme-toggle::after { content: "Thème clair / sombre"; font-weight: 600; font-size: .88rem; margin-left: 8px; }
+  :root[data-theme] .topnav.menu-open .topnav-inner .theme-toggle { grid-auto-flow: column; justify-content: center; align-items: center; }
+
+  /* 3. Cibles au pouce : 44 px minimum pour les boutons, sélecteurs en pilule, cases à cocher plus grandes */
+  :root[data-theme] #main :is(button, .btn, a.btn-ghost, a.btn-cta):not(.ni-b):not(.tag-toggle) { min-height: 40px; }
+  :root[data-theme] :is(#main, .modal) .btn-icon { min-width: 40px; min-height: 40px; }
+  :root[data-theme] .seg > button, :root[data-theme] .seg > a { min-height: 42px; }
+  :root[data-theme] .seg.sm > button, :root[data-theme] .seg.sm > a { min-height: 38px; }
+  :root[data-theme] :is(#main, .modal) input[type="checkbox"], :root[data-theme] :is(#main, .modal) input[type="radio"] { width: 22px; height: 22px; min-width: 22px; accent-color: var(--caramel); }
+  :root[data-theme] .dluo-opt { min-height: 42px; }
+
+  /* 4. Sélecteurs d'onglets d'une page (Stock : Mastication, Matières…) : grille régulière de 2 colonnes, rien ne déborde */
+  :root[data-theme] .tabs-seg .seg.full { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-radius: 22px; }
+  :root[data-theme] .tabs-seg .seg.full > * { border-radius: 16px; white-space: normal; text-align: center; line-height: 1.2; padding: 8px 6px; font-size: .85rem; }
+  :root[data-theme] .seg.scroll:not(.full) { flex-wrap: wrap; overflow: visible; border-radius: 22px; }
+  :root[data-theme] .seg.scroll:not(.full) > * { flex: 1 1 auto; }
+
+  /* 5. Fenêtres (modifier, transférer, ajouter…) : plein écran depuis le bas, boutons d'action toujours visibles sous le pouce */
+  :root[data-theme] .modal-bg { align-items: flex-end; padding: 0; }
+  :root[data-theme] .modal, :root[data-theme] .modal.wide, :root[data-theme] .modal.wide.qt-xl, :root[data-theme] .modal.ck-xl {
+    width: 100%; max-width: none; max-height: 94dvh; border-radius: 26px 26px 0 0; padding: 18px 16px 0;
+    animation: sheet-up .25s var(--ease); overscroll-behavior: contain;
+  }
+  :root[data-theme] .modal h2 { font-size: 1.15rem; padding-right: 4px; }
+  :root[data-theme] .modal > .actions {
+    position: sticky; bottom: 0; z-index: 2; margin: 16px -16px 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+    background: var(--creme); border-top: 1px solid var(--line); flex-wrap: nowrap;
+  }
+  :root[data-theme] .modal > .actions > button { flex: 1 1 0; min-height: 48px; }
+  :root[data-theme] .modal.ask-modal { padding-bottom: 0; }
+
+  /* 6. Boutons « haut / bas de page » : seulement « remonter », petit, dans le coin, sans masquer les champs */
+  .scroll-fab { right: 12px; bottom: calc(16px + env(safe-area-inset-bottom)); }
+  .scroll-fab #scrollDownBtn { display: none; }
+  .scroll-fab button { width: 42px; height: 42px; opacity: .92; }
+
+  /* 7. Petites retouches de débordement repérées à l'audit (390 et 360 px) */
+  .multiselect-panel { max-width: calc(100vw - 24px); }
+  .multiselect-panel .ms-opt, .nsel-panel .nsel-opt { min-height: 42px; }
+  #main .btn-cta.fit, #main .btn-ghost.fit { white-space: normal; max-width: 100%; height: auto; }
+  table.stk.lots-table td[data-l]::before { white-space: normal !important; }
+  /* Fiche d'un lot sur 2 colonnes : n° · péremption / stock gén. · stock évén. / boutons de transfert (larges) / total · actions */
+  table.stk.lots-table > tbody > tr { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
+  table.stk.lots-table td.l-no { grid-column: 1 !important; grid-row: 1; }
+  table.stk.lots-table td.l-dl { grid-column: 2 !important; grid-row: 1; }
+  table.stk.lots-table td.l-g { grid-column: 1 !important; grid-row: 2; }
+  table.stk.lots-table td.l-e { grid-column: 2 !important; grid-row: 2; }
+  table.stk.lots-table td.l-tr { grid-column: 1 / -1 !important; grid-row: 3; }
+  table.stk.lots-table td.l-tr { width: 100% !important; }
+  table.stk.lots-table td.l-tr > .stk-v { display: flex; flex-wrap: nowrap; gap: 6px; width: 100%; max-width: none; }
+  table.stk.lots-table td.l-tr .btn-transfer { flex: 1 1 0; width: auto; min-width: 0; color: #fff; font-weight: 700; font-size: .85rem; white-space: nowrap; overflow: hidden; }
+  table.stk.lots-table td.l-tr .btn-transfer[title^="Transférer"]::after { content: " Événement"; }
+  table.stk.lots-table td.l-tr .btn-transfer[title^="Retour"]::after { content: " Général"; }
+  table.stk.lots-table td.l-tot { grid-column: 1 !important; grid-row: 4; }
+  table.stk.lots-table td.l-act { grid-column: 2 !important; grid-row: 4; }
+  table.stk.lots-table td.l-tr .btn-transfer { height: 42px; border-radius: 14px; padding: 0; }
+  table.stk.lots-table td.l-tr { gap: 4px !important; }
+  table.stk.lots-table td.l-g input, table.stk.lots-table td.l-e input { width: 100% !important; min-width: 0; max-width: none !important; }
+}
+@media (max-width: 430px) { :root[data-theme] .nav-menu-btn .nm-ico { display: none; } :root[data-theme] .nav-menu-btn { padding-left: 16px; } }
+@keyframes sheet-up { from { transform: translateY(30px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { :root[data-theme] .modal, :root[data-theme] .topnav.menu-open .nav-items { animation: none !important; } }
+
 /* ---------- ⓘ info-bulles lisibles (Antho 2026-12-09) ----------
    L'icône était un rond caramel transparent (opacité .8) qui se perdait sur le verre, et la bulle prenait
    --card-bg, devenu du verre presque transparent : le texte de la page se lisait à travers.

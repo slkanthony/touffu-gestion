@@ -145,9 +145,9 @@ Règles :
   3. à droite, dans des boutons ronds : le bouton **Étiquettes** (icône étiquette caramel, `Equipe.button()` : ouvre directement la demande d'étiquettes, pensé pour les mains occupées), la **cloche des notifications** (`Notif`, `js/ui-glass.js`), l'état de synchro, la bascule clair/sombre.
 - La barre flotte (marge autour, entièrement arrondie). Les onglets **se partagent toute la largeur** (pas de vide à droite). « GESTION » à côté du logo reste **toujours visible**, même fenêtre réduite (Antho 2026-12-09).
 - **Le texte d'un bouton ne déborde jamais** : dans une rangée (`.frow`, `.toolbar`, filtres…), un bouton est au moins aussi large que son texte et c'est la rangée qui passe à la ligne (règle commune dans `css/glass.css`). Ne pas fixer de largeur minimale en px sur un bouton.
-- Petits champs encadrés (Coeff, Décote, Réduction…) : **pilule arrondie** (`.b2b-disc-badge`), jamais un cadre carré. Si les onglets ne tiennent pas, `App.fitNav` passe en icône au-dessus du libellé, puis serré, puis icônes seules ; sur téléphone les onglets passent sur une 2e ligne qui coulisse.
+- Petits champs encadrés (Coeff, Décote, Réduction…) : **pilule arrondie** (`.b2b-disc-badge`), jamais un cadre carré. Si les onglets ne tiennent pas, `App.fitNav` passe en icône au-dessus du libellé, puis serré, puis icônes seules (ordinateur).
 - Le module Agenda / Caisse / Calculette n'a **pas d'entrée dans la barre du haut** (Antho 2026-12-09) : il s'ouvre depuis le **Tableau de bord**, dont l'onglet reste allumé sur toutes ses pages.
-- Sur téléphone : la barre défile horizontalement (comportement actuel à garder) ; l'onglet actif est ramené dans la zone visible.
+- **Sur téléphone et tablette (≤ 860 px, 2026-12-09)** : la barre reste en haut mais tient sur **une seule ligne** : logo (« GESTION » dessous) · bouton **« page en cours »** (icône + nom + ☰) · cloche. Ce bouton ouvre **toutes les pages en grille** de tuiles juste sous la barre, avec la bascule clair / sombre en bas (`App.toggleNavMenu`, `.nav-menu-btn`, `.topnav.menu-open`). Plus de barre d'onglets à faire glisser de côté (Antho trouvait la version mobile « inutilisable »).
 - **Sous-navigation d'un module** (ex. Agenda : Accueil, Agenda, Caisse, Calculette, Historique, Partager) : **un seul composant**, le sélecteur segmenté `.seg` en pilule, placé sous le titre de page. On n'utilise plus d'onglets soulignés (`.ag-subnav`) à côté.
 - En-tête de page standard : titre (Quicksand 700) + sous-titre gris à gauche, actions principales à droite (bouton caramel pour l'action n°1, boutons secondaires en verre).
 - Grille de contenu : cartes en grille responsive (`.grid.c2/.c3/.c4`), espacement régulier de 16–20px. Largeur max 1760px, centrée.
@@ -274,7 +274,17 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Cibles tactiles d'au moins 44×44px (48px en Caisse).
 - Focus clavier toujours visible (anneau caramel).
 - Ne jamais transmettre une information **uniquement** par la couleur : ajouter une icône, une flèche ou un mot (« en retard », « rupture »).
-- Tester chaque page à 375px de large (téléphone) et 1440px (ordinateur).
+- Tester chaque page à 360–390 px de large (téléphone) et 1440 px (ordinateur).
+
+### Règles téléphone communes (`css/glass.css`, bloc « TÉLÉPHONE : CONFORT TACTILE », ≤ 860 px)
+Elles s'appliquent à toutes les pages ; une nouvelle page n'a rien à ajouter, mais ne doit pas les contredire :
+- **Champs en 16 px minimum** (`input`, `select`, `textarea`) : en dessous, l'iPhone zoome sur le champ touché et la page reste agrandie, ce qui obligeait à glisser de côté. Ne jamais redescendre une taille de champ sous 16 px sur téléphone.
+- Boutons d'au moins 40 px de haut, sélecteurs `.seg` 42 px, cases à cocher 22 px, options de menus 42 px.
+- Sélecteur d'onglets d'une page (`.tabs-seg .seg.full`, ex. Stock) : grille de 2 colonnes, rien ne défile de côté.
+- **Fenêtres (`U.modal`) en feuille plein écran qui monte du bas** ; la rangée « Fermer / Valider » reste collée en bas, sous le pouce, boutons de 48 px.
+- Fiches de lot (Stock) : stock général et événement côte à côte, puis deux grands boutons « → Événement » / « ← Général » pour les transferts.
+- Bouton flottant : seulement « remonter », en bas à droite.
+- Aucun défilement horizontal de la page : seul un tableau de plus de 12 colonnes (`table.stk-wide`, ex. chiffre d'affaires par mois) défile dans sa carte, 1re colonne figée. Les autres tableaux deviennent des fiches empilées (`table.stk`, automatique : bloc « Tableaux sur téléphone » de `js/utils.js`).
 
 ---
 
@@ -293,7 +303,7 @@ Checklist à cocher avant de considérer le travail terminé :
 - [ ] Graphiques : réglages communs, animation d'apparition, anneau plutôt que camembert, palette `U.CHART_COLORS`.
 - [ ] Animations conformes au §6 et désactivées avec `prefers-reduced-motion`.
 - [ ] Vérifiée en thème **sombre** (par défaut) **et** clair.
-- [ ] Vérifiée sur téléphone (375px) et ordinateur ; cibles tactiles ≥ 44px.
+- [ ] Vérifiée sur téléphone (360–390 px) et ordinateur ; cibles tactiles ≥ 44px ; aucun défilement horizontal de la page ; champs en 16 px sur téléphone (§8).
 - [ ] Mode visite : les données sensibles sont bien masquées (`.sensitive`).
 - [ ] Aucune ressource chargée depuis Internet (polices, scripts, images) : tout reste dans le dépôt.
 - [ ] Si un nouveau composant a été créé, il est ajouté au §7 de ce fichier.

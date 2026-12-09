@@ -263,6 +263,19 @@ const App = {
       navWrap.appendChild(b);
     });
     inner.appendChild(navWrap);
+    // Téléphone (≤ 860 px) : plus de barre d'onglets à faire glisser. Un bouton « page en cours » ouvre toutes les pages en grille,
+    // sous la barre du haut (qui reste en haut, choix d'Antho). Caché sur ordinateur (CSS). Voir DESIGN.md §5.
+    const menuBtn = document.createElement('button');
+    menuBtn.type = 'button'; menuBtn.className = 'nav-menu-btn'; menuBtn.id = 'navMenuBtn';
+    menuBtn.setAttribute('aria-expanded', 'false'); menuBtn.setAttribute('aria-controls', 'topnavInner');
+    menuBtn.onclick = (e) => { e.stopPropagation(); this.toggleNavMenu(); };
+    inner.insertBefore(menuBtn, navWrap);
+    this.updateNavMenuBtn();
+    if (!this._navMenuOn) {   // une seule fois : un toucher en dehors du menu ou la touche Échap le referment
+      this._navMenuOn = true;
+      document.addEventListener('click', (e) => { if (!e.target.closest('#sideNav')) this.toggleNavMenu(false); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') this.toggleNavMenu(false); });
+    }
     // Le bouton thème clair/sombre a été déplacé dans Paramètres (réglage rare).
     if (typeof Notif !== 'undefined') inner.appendChild(Notif.button());   // cloche : commandes du site, stock, DLUO, agenda (2026-12-09)
     if (typeof Equipe !== 'undefined' && !this.isViewer) inner.insertBefore(Equipe.button(), inner.querySelector('.notif-btn'));   // bouton « Étiquettes » juste avant la cloche (2026-12-09)
@@ -283,6 +296,22 @@ const App = {
       window.addEventListener('resize', () => { clearTimeout(this._navFitT); this._navFitT = setTimeout(() => this.fitNav(), 120); });
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => this.fitNav());
     }
+  },
+  /* Téléphone : ouvre / ferme la grille de toutes les pages (bouton « page en cours » de la barre du haut). */
+  toggleNavMenu(force) {
+    const nav = document.getElementById('sideNav'), btn = document.getElementById('navMenuBtn'); if (!nav || !btn) return;
+    const open = force === undefined ? !nav.classList.contains('menu-open') : !!force;
+    nav.classList.toggle('menu-open', open);
+    btn.setAttribute('aria-expanded', String(open));
+  },
+  updateNavMenuBtn() {
+    const btn = document.getElementById('navMenuBtn'); if (!btn) return;
+    const on = document.querySelector('#sideNav .nav-item.active');
+    const label = on ? on.querySelector('.lbl').textContent : 'Menu';
+    const ico = on ? on.querySelector('.ico').innerHTML : '';
+    btn.innerHTML = `<span class="nm-ico">${ico}</span><span class="nm-lbl">${U.esc(label)}</span>`
+      + '<svg class="nm-grid" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>';
+    btn.title = 'Toutes les pages';
   },
   /* Menu sur ordinateur : si les entrées débordent, passage en « icône au-dessus du libellé » (classe nav-compact, voir style.css). Téléphone : rien (barre qui coulisse). */
   fitNav() {
@@ -364,6 +393,7 @@ const App = {
     localStorage.setItem('touffu_lastView', id);
     const agMod = (this.views.find(v => v.id === id) || {}).group === 'Agenda';   // Agenda, Caisse, Calculette… : l'onglet « Tableau de bord » (d'où on les ouvre) reste allumé
     document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === id || (agMod && n.dataset.view === 'dashboard')));
+    this.updateNavMenuBtn(); this.toggleNavMenu(false);
     this.rerender();
     window.scrollTo(0, 0);
     if (typeof Fx !== 'undefined') Fx.enter();   // cascade d'arrivée + compteurs (une fois par changement de page)
