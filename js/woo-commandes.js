@@ -40,6 +40,7 @@ const WooCmd = {
       if (added.length || cancelled.length) {
         Store.save('baskets', 'clients', 'journal');
         if (App.current === 'paniers' || App.current === 'woo') App.rerender();
+        if (typeof Notif !== 'undefined' && Notif.refresh) try { Notif.refresh(); } catch (e) {}   // cloche de notifications (design verre, PR #3)
         if (added.length) U.toast(`🌐 ${added.length} commande${added.length > 1 ? 's' : ''} du site ajoutée${added.length > 1 ? 's' : ''} aux paniers en attente.`);
         if (cancelled.length) setTimeout(() => U.toast(`🌐 ${cancelled.length} commande${cancelled.length > 1 ? 's' : ''} annulée${cancelled.length > 1 ? 's' : ''} sur le site : panier marqué « annulée ».`, true), added.length ? 2800 : 0);
       }
