@@ -267,6 +267,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - **Bandeau de composition** (`.card.woo-compose`) : en tête de Paniers pendant qu'on compose le panier d'une commande du site ; pastille d'icône ronde (`.woo-ico`), titre + client, actions à droite (`.woo-compose-act`, pleine largeur sur téléphone), bordure gauche caramel.
 - **Réponses du questionnaire** (`.woo-qcm`) : encart en creux (`--well`), libellés gris / réponses en texte courant sur deux colonnes (une seule sur téléphone).
 - **Badge d'action** : un statut qui s'ouvre au clic est un `button.badge.woo-link` (bordure pointillée, petit soulèvement au survol), pas un bouton à côté du badge.
+- **Petite liste de réglages dans un volet** (`.woo-pf-row`) : dans un `details.fold` de la carte Configuration (pas dans Synchro : un réglage vit sur la page qui s'en sert, Antho 2026-12-09) ; une ligne = champs alignés en grille + corbeille, bouton « Ajouter » en dessous.
 - **Liste de choix dans une fenêtre** (`.wl-row`) : rangées en verre de 44 px minimum, nom à gauche, SKU / stock à droite (empilés sur téléphone).
 
 ### Messages éphémères (`#toast`)

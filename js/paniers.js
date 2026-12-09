@@ -1602,7 +1602,7 @@ const Paniers = {
     }).join('');
     if (woo) return `<div class="card" id="paniersCommandesSite" style="margin-bottom:16px;border-left:4px solid var(--ok);">
       <h2>🛍️ Commandes du site (${list.length})${list.some(r => r.woo.cancelled) ? ` <span class="badge warn" style="font-size:.75rem;vertical-align:middle;">${list.filter(r => r.woo.cancelled).length} annulée${list.filter(r => r.woo.cancelled).length > 1 ? 's' : ''}</span>` : ''}</h2>
-      <p class="muted" style="margin:0 0 10px;">Commandes payées sur le site, arrivées toutes seules. Vérifie puis « 🛒 Envoyer en vente » : origine, livraison et paiement sont repris de la commande.${App.isTeam || App.isViewer || typeof WooCmd === 'undefined' ? '' : ` <a href="javascript:void 0" onclick="WooCmd.config()">${U.icon('settings')} Paniers vendus sur le site et produits associés</a>`}</p>
+      <p class="muted" style="margin:0 0 10px;">Commandes payées sur le site, arrivées toutes seules. Vérifie puis « 🛒 Envoyer en vente » : origine, livraison et paiement sont repris de la commande.${App.isTeam || App.isViewer || typeof WooCmd === 'undefined' ? '' : ` <a href="javascript:void 0" onclick="WooCmd.config()">${U.icon('link')} Produits associés au stock</a>`}</p>
       <div class="table-wrap"><table><thead><tr><th class="col-name">Client</th><th>Reçue</th><th class="num">Commande</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     </div>`;
     return `<div class="card" id="paniersAttente" style="margin-bottom:16px;border-left:4px solid var(--caramel);">
@@ -2405,6 +2405,8 @@ const Paniers = {
         </div>
           </div>
         </details>
+
+        ${typeof WooCmd !== 'undefined' ? WooCmd.paniersFold() : ''}
 
         <div style="margin-top:16px;display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn-cta" onclick="Paniers.generate()">🎲 Générer le panier</button>

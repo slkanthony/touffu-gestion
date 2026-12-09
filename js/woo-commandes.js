@@ -221,7 +221,7 @@ const WooCmd = {
       <div class="fg"><label>Chercher l'article du stock (nom, variante ou SKU)</label>
         <input id="wl_q" type="text" autocomplete="off" placeholder="ex. oreille de boeuf, MUS-1…" oninput="WooCmd._pkSearch(this.value)"></div>
       <div id="wl_res" class="wl-res"></div>
-      <p class="muted help mb0" style="margin-top:10px;">L'association est retenue : les prochaines commandes avec ce produit${l.sku ? ' (même SKU ou même nom)' : ' (même nom)'} seront rangées toutes seules. Tu peux la retirer dans <b>Synchro → Réglages des commandes du site</b>.</p>`;
+      <p class="muted help mb0" style="margin-top:10px;">L'association est retenue : les prochaines commandes avec ce produit${l.sku ? ' (même SKU ou même nom)' : ' (même nom)'} seront rangées toutes seules. Tu peux la retirer dans <b>Paniers → Commandes du site → Produits associés au stock</b>.</p>`;
     U.modal({ title: U.icon('link') + ' Associer à un article du stock', body, hideOk: true, onCancel: () => setTimeout(() => this.detail(recId), 50) });
     this._pkSearch('');
     setTimeout(() => { const q = document.getElementById('wl_q'); if (q) q.focus(); }, 30);
@@ -357,48 +357,54 @@ const WooCmd = {
     </div>`;
   },
 
-  /* ---------- ⚙️ Réglages : paniers vendus sur le site + associations mémorisées ---------- */
-  _cfgDraft: null,
+  /* ---------- 🌐 Paniers vendus sur le site : petit volet dépliant dans Paniers → Configuration (Antho 2026-12-09) ---------- */
+  _pfOpen: false,
+  paniersFold() {
+    if (App.isTeam || App.isViewer) return '';
+    const list = this.paniersCfg();
+    return `<details class="fold pan-adv woo-pf" ${this._pfOpen ? 'open' : ''} ontoggle="WooCmd._pfOpen=this.open">
+      <summary><span class="pan-adv-t">Paniers personnalisés site internet</span> <span class="muted pan-adv-sum">${list.length ? list.map(c => U.esc(c.name) + (U.num(c.budget) ? ' ' + U.eur(c.budget) : '')).join(' · ') : 'aucun'}</span></summary>
+      <div class="fold-body">
+        <p class="muted help" style="margin:0 0 8px;">Le SKU de chaque panier sur WooCommerce et son montant. Une commande du site qui en contient un affiche « Composer le panier ».</p>
+        ${list.map((c, i) => `<div class="woo-pf-row">
+          <input type="text" value="${U.esc(c.name || '')}" placeholder="Panier 1" aria-label="Nom" onchange="WooCmd._pfSet(${i},'name',this.value)">
+          <input type="text" value="${U.esc(c.sku || '')}" placeholder="SKU" aria-label="SKU" onchange="WooCmd._pfSet(${i},'sku',this.value)">
+          <input type="text" inputmode="decimal" class="num" value="${c.budget ? U.esc(String(c.budget).replace('.', ',')) : ''}" placeholder="€" aria-label="Montant TTC" onchange="WooCmd._pfSet(${i},'budget',this.value)">
+          <button class="btn-icon" onclick="WooCmd._pfDel(${i})" title="Retirer ce panier">${U.icon('trash-2')}</button>
+        </div>`).join('')}
+        <button class="btn-ghost btn-sm fit" style="margin-top:6px;" onclick="WooCmd._pfAdd()">${U.icon('plus')} Ajouter un panier</button>
+      </div>
+    </details>`;
+  },
+  _pfSave() {
+    Store.state.settings.wooPaniers = this.paniersCfg();
+    const hit = this.applyAll();
+    Store.save('settings', 'baskets');
+    if (hit.length) U.toast(`${hit.length} commande${hit.length > 1 ? 's' : ''} du site mise${hit.length > 1 ? 's' : ''} à jour.`);
+    if (App.current === 'paniers') App.rerender();
+  },
+  _pfSet(i, k, v) {
+    const list = this.paniersCfg(), c = list[i]; if (!c) return;
+    v = k === 'budget' ? U.num(String(v).replace(',', '.')) || 0 : String(v || '').trim();
+    if (k === 'sku' && v && list.some((x, j) => j !== i && this._skuKey(x.sku) === this._skuKey(v))) { U.toast(`Le SKU ${v} est déjà utilisé par un autre panier.`, true); App.rerender(); return; }
+    c[k] = v; this._pfSave();
+  },
+  _pfAdd() { const S = Store.state.settings; S.wooPaniers = this.paniersCfg().concat([{ id: U.uid(), sku: '', name: 'Panier ' + (this.paniersCfg().length + 1), budget: 0 }]); this._pfOpen = true; Store.save('settings'); App.rerender(); },
+  _pfDel(i) { const list = this.paniersCfg().slice(); list.splice(i, 1); Store.state.settings.wooPaniers = list; Store.save('settings'); App.rerender(); },
+
+  /* ---------- 🔗 Produits du site associés au stock (créés avec « Associer » dans le détail d'une commande) ---------- */
   config() {
     if (App.isTeam || App.isViewer) return;
-    this._cfgDraft = this.paniersCfg().map(c => ({ ...c }));
-    U.modal({ title: U.icon('settings') + ' Réglages des commandes du site', wide: true, okLabel: 'Enregistrer', body: '<div id="wcfg"></div>', onOk: () => this._cfgSave() });
+    U.modal({ title: U.icon('link') + ' Produits du site associés au stock', wide: true, hideOk: true, body: '<div id="wcfg"></div>' });
     this._cfgRender();
   },
   _cfgRender() {
-    const box = document.getElementById('wcfg'); if (!box || !this._cfgDraft) return;
+    const box = document.getElementById('wcfg'); if (!box) return;
     const by = this._unitsBy(), L = this.links(), keys = Object.keys(L).sort(U.sortFr);
-    box.innerHTML = `
-      <h3 style="margin:0 0 4px;">${U.icon('shopping-basket')} Paniers personnalisés vendus sur le site</h3>
-      <p class="muted help" style="margin:0 0 8px;">Le SKU de chaque panier sur WooCommerce. Une commande qui en contient un affiche « Composer le panier » : le générateur s'ouvre avec ce budget et la fiche du client.</p>
-      <div class="table-wrap"><table><thead><tr><th>SKU sur le site</th><th>Nom du panier</th><th class="num">Budget TTC</th><th></th></tr></thead><tbody>
-        ${this._cfgDraft.map((c, i) => `<tr>
-          <td><input type="text" value="${U.esc(c.sku || '')}" placeholder="PANIER-M" onchange="WooCmd._cfgSet(${i},'sku',this.value)"></td>
-          <td><input type="text" value="${U.esc(c.name || '')}" placeholder="Panier M" onchange="WooCmd._cfgSet(${i},'name',this.value)"></td>
-          <td class="num"><input type="text" inputmode="decimal" style="max-width:110px;text-align:right;" value="${c.budget ? U.esc(String(c.budget).replace('.', ',')) : ''}" placeholder="prix payé" onchange="WooCmd._cfgSet(${i},'budget',this.value)"></td>
-          <td><button class="btn-icon" onclick="WooCmd._cfgDel(${i})" title="Retirer">${U.icon('trash-2')}</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucun panier déclaré.</td></tr>'}
-      </tbody></table></div>
-      <button class="btn-ghost btn-sm fit" style="margin-top:8px;" onclick="WooCmd._cfgAdd()">${U.icon('plus')} Ajouter un panier</button>
-      <p class="muted help" style="margin:6px 0 0;">Budget vide = le prix payé sur le site.</p>
-      <h3 style="margin:18px 0 4px;">${U.icon('link')} Produits du site associés au stock</h3>
-      <p class="muted help" style="margin:0 0 8px;">Créées avec « Associer » sur un produit sans SKU d'une commande. Retirer une association ne change pas les commandes déjà rangées.</p>
+    box.innerHTML = `<p class="muted help" style="margin:0 0 8px;">Créées avec « Associer » sur un produit sans SKU d'une commande. Retirer une association ne change pas les commandes déjà rangées.</p>
       ${keys.length ? `<div class="table-wrap"><table><thead><tr><th>Produit du site</th><th>Article du stock</th><th></th></tr></thead><tbody>${keys.map(k => { const u = by.byKey.get(L[k]);
         return `<tr><td>${k.startsWith('sku:') ? `<span class="badge info">SKU</span> ${U.esc(k.slice(4))}` : U.esc(k.slice(4))}</td><td>${u ? `<b>${U.esc(u.name)}</b> <span class="muted">${U.esc(u.label || '')}</span>` : '<span class="warn-txt">article supprimé</span>'}</td><td><button class="btn-icon" onclick="WooCmd.unlink(${U.esc(JSON.stringify(k))})" title="Retirer l'association">${U.icon('trash-2')}</button></td></tr>`; }).join('')}</tbody></table></div>`
         : '<p class="muted mb0">Aucune association pour l\'instant.</p>'}`;
-  },
-  _cfgSet(i, k, v) { const c = this._cfgDraft[i]; if (!c) return; c[k] = k === 'budget' ? (U.num(String(v).replace(',', '.')) || '') : String(v || '').trim(); },
-  _cfgAdd() { this._cfgDraft.push({ id: U.uid(), sku: '', name: '', budget: '' }); this._cfgRender(); },
-  _cfgDel(i) { this._cfgDraft.splice(i, 1); this._cfgRender(); },
-  _cfgSave() {
-    const list = this._cfgDraft.filter(c => String(c.sku || '').trim()).map(c => ({ id: c.id || U.uid(), sku: String(c.sku).trim(), name: String(c.name || '').trim() || String(c.sku).trim(), budget: U.num(c.budget) || 0 }));
-    const dup = list.find((c, i) => list.findIndex(x => this._skuKey(x.sku) === this._skuKey(c.sku)) !== i);
-    if (dup) { U.toast(`Le SKU ${dup.sku} est déclaré deux fois.`, true); return false; }
-    Store.state.settings.wooPaniers = list;
-    const hit = this.applyAll();
-    Store.save('settings', 'baskets');
-    U.closeModal();
-    U.toast(`Réglages enregistrés${hit.length ? ` — ${hit.length} commande${hit.length > 1 ? 's' : ''} du site mise${hit.length > 1 ? 's' : ''} à jour` : ''}.`);
-    if (App.current === 'paniers' || App.current === 'woo') App.rerender();
   },
 
   /* Code promo à reprendre sur la vente : celui d'un PARTENAIRE s'il y en a un (il déclenche le reversement), sinon les codes tels quels */
@@ -557,7 +563,6 @@ const WooCmd = {
       <div class="frow" style="gap:8px;flex-wrap:wrap;">
         <button class="btn-ghost btn-sm fit" onclick="WooCmd.sync().then(() => App.rerender())">↻ Vérifier maintenant</button>
         <button class="btn-ghost btn-sm fit" onclick="WooCmd.rattraper()" title="Relit les commandes des 30 derniers jours sur le site, au cas où une notification se serait perdue">⏮ Rattraper les 30 derniers jours</button>
-        <button class="btn-ghost btn-sm fit" onclick="WooCmd.config()" title="SKU des paniers personnalisés vendus sur le site, produits associés à la main">${U.icon('settings')} Réglages des commandes du site</button>
         <button class="btn-cta btn-sm fit" onclick="App.go('paniers')">Voir les paniers en attente</button>
       </div>
       <h2 style="margin-top:18px;">📦 Stock de l'appli → site</h2>
