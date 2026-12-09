@@ -142,7 +142,8 @@ Règles :
   1. le logo **Touffu** + « GESTION » (clic = mode visite, à conserver) ;
   2. les onglets sous forme de **pastilles « pilule »** dans un conteneur arrondi ; l'onglet actif est une pilule **pleine bleu nuit (thème clair) / beige (thème sombre)** (`--solid`) ;
   3. à droite, dans des boutons ronds : la **cloche des notifications** (`Notif`, `js/ui-glass.js`), l'état de synchro, la bascule clair/sombre.
-- La barre flotte (marge autour, entièrement arrondie). Si les onglets ne tiennent pas, `App.fitNav` passe en icône au-dessus du libellé, puis serré, puis icônes seules ; sur téléphone les onglets passent sur une 2e ligne qui coulisse.
+- La barre flotte (marge autour, entièrement arrondie). Les onglets **se partagent toute la largeur** (pas de vide à droite). « GESTION » à côté du logo reste **toujours visible**, même fenêtre réduite (Antho 2026-12-09).
+- Petits champs encadrés (Coeff, Décote, Réduction…) : **pilule arrondie** (`.b2b-disc-badge`), jamais un cadre carré. Si les onglets ne tiennent pas, `App.fitNav` passe en icône au-dessus du libellé, puis serré, puis icônes seules ; sur téléphone les onglets passent sur une 2e ligne qui coulisse.
 - Le module Agenda / Caisse / Calculette a **une seule entrée « Agenda »** dans la barre ; elle reste allumée sur toutes ses pages.
 - Sur téléphone : la barre défile horizontalement (comportement actuel à garder) ; l'onglet actif est ramené dans la zone visible.
 - **Sous-navigation d'un module** (ex. Agenda : Accueil, Agenda, Caisse, Calculette, Historique, Partager) : **un seul composant**, le sélecteur segmenté `.seg` en pilule, placé sous le titre de page. On n'utilise plus d'onglets soulignés (`.ag-subnav`) à côté.

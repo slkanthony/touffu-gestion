@@ -122,7 +122,14 @@
 :root[data-theme] .nav-item.active { background: var(--solid); color: var(--on-solid); box-shadow: 0 6px 16px -8px rgba(19, 51, 64, .7); }
 :root[data-theme] .topnav.nav-compact .nav-item { padding: 6px 10px; border-radius: 18px; }
 :root[data-theme] .topnav.nav-tight .nav-item { padding: 6px 6px; font-size: .72rem; }
-:root[data-theme] .topnav.nav-tight .topnav-brand small, :root[data-theme] .topnav.nav-tight .topnav-inner .sync-state { display: none; }
+/* « GESTION » reste TOUJOURS visible sous/à côté du logo (demande d'Antho 2026-12-09) : seul l'état de synchro s'efface quand la place manque */
+:root[data-theme] .topnav.nav-tight .topnav-inner .sync-state { display: none; }
+:root[data-theme] .topnav .topnav-brand small { display: block; }
+:root[data-theme] .topnav.nav-tight .topnav-brand small { font-size: .62rem; letter-spacing: 1.5px; }
+/* Les onglets se partagent toute la largeur de la barre (plus de vide à droite après « Paramètres ») */
+@media (min-width: 861px) {
+  :root[data-theme] .topnav .nav-item { flex: 1 0 auto; justify-content: center; }
+}
 :root[data-theme] .topnav.nav-icons .nav-item .lbl { display: none; }
 :root[data-theme] .topnav.nav-icons .nav-item { padding: 10px 11px; }
 :root[data-theme] .topnav-inner .sync-state { margin-left: 0; padding: 8px 6px; font-size: .75rem; }
@@ -338,3 +345,22 @@ main.main.enter .grid > .kpi:nth-child(4) { animation-delay: .18s; } main.main.e
   :root[data-theme] body::before { display: none; }
   :root[data-theme] .card, :root[data-theme] .kpi, :root[data-theme] details.fold { -webkit-backdrop-filter: none; backdrop-filter: none; background: #fff; box-shadow: none; }
 }
+
+/* ---------- Petits champs encadrés (Coeff, Réduction, Décote… dans Prix mastication et Revente pro) ----------
+   Pilule arrondie comme le reste de l'appli, au lieu des anciens cadres carrés (Antho 2026-12-09). */
+:root[data-theme] .b2b-disc-badge {
+  border: 1px solid var(--glass-border); border-radius: 999px; padding: 4px 6px 4px 14px; gap: 8px;
+  background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
+}
+:root[data-theme] .b2b-disc-badge > label { color: var(--caramel-2); }
+:root[data-theme] .b2b-disc-badge > input {
+  border-radius: 999px; padding: 4px 8px; background: var(--glass-soft); color: var(--texte);
+  border: 1px solid var(--input-border); min-height: 0;
+}
+:root[data-theme] .b2b-disc-badge > input:focus { outline: none; border-color: var(--caramel); box-shadow: 0 0 0 3px rgba(166, 113, 83, .25); }
+:root[data-theme] .b2b-disc-badge > span:last-child { padding-right: 6px; }
+/* Encart « Remise entreprise » de Revente pro : carte de verre arrondie (plus de cadre orange carré) */
+:root[data-theme] .b2b-global-disc {
+  border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
+}
+:root[data-theme] .b2b-global-disc-input input { border-radius: 14px; }
