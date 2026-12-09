@@ -311,7 +311,8 @@ Object.assign(Caisse, {
     U.$('#del').onclick = async () => {
       if (!(await _U.confirm('Supprimer ?', "Tu pourras l'annuler juste après.", 'Supprimer', true))) return;
       const o = U.clone(ev); ev.supprime = true; StoreAg.save(ev);
-      Caisse.go(isEv && !prevu ? '#/caisse' : '#/agenda'); U.toast('Supprimé');
+      Caisse.go(isEv && !prevu ? '#/caisse' : '#/agenda');
+      _U.toast('Supprimé', 'Annuler', () => { StoreAg.save(o); U.toast('Rétabli'); Caisse.go('#/evenement/' + o.id); });
     };
   },
 

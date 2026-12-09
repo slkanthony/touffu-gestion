@@ -1060,11 +1060,19 @@ const Ventes = {
       if (a.list.length && this.retourOpen) this.render();
     }).catch(() => { a.busy = false; a.list = []; });
   },
+  /* Événements connus à proposer (2026-12-09) : d'abord l'agenda FUSIONNÉ dans Gestion (StoreAg, même appli depuis le 2026-12-04),
+     puis l'ancien Touffu Agenda (Edge Function, pour les événements qui n'y auraient pas été recopiés). Même date + même nom = une seule fois. */
+  _agendaEvents() {
+    const loc = (typeof StoreAg !== 'undefined' ? StoreAg.actifs() : []).filter(e => (!e.kind || e.kind === 'evenement') && e.date && e.nom)
+      .map(e => ({ date: e.date, nom: String(e.nom).trim(), partenaire: e.partenaire || '' }));
+    const seen = new Set(loc.map(e => e.date + '|' + e.nom.toLowerCase()));
+    return loc.concat((this._agenda.list || []).filter(e => e && e.nom && !seen.has(e.date + '|' + String(e.nom).trim().toLowerCase())));
+  },
   _agendaHint(key) {
     this._loadAgenda();
     const cur = ((this.retourData && this.retourData.eventNames) || {})[key] || '';
-    const l = (this._agenda.list || []).filter(e => e.date === key && e.nom && e.nom !== cur);
-    return l.map(e => `<button class="btn-ghost btn-sm fit" title="Événement trouvé dans Touffu Agenda à cette date${e.partenaire ? ' (partenaire : ' + U.esc(e.partenaire) + ')' : ''}" onclick="Ventes.useAgendaName('${key}','${encodeURIComponent(e.nom)}')">📅 Agenda : ${U.esc(e.nom)} — utiliser</button>`).join('');
+    const l = this._agendaEvents().filter(e => e.date === key && e.nom && e.nom !== cur);
+    return l.map(e => `<button class="btn-ghost btn-sm fit" title="Événement trouvé dans l\'agenda à cette date${e.partenaire ? ' (partenaire : ' + U.esc(e.partenaire) + ')' : ''}" onclick="Ventes.useAgendaName('${key}','${encodeURIComponent(e.nom)}')">📅 Agenda : ${U.esc(e.nom)} — utiliser</button>`).join('');
   },
   useAgendaName(key, enc) {
     const name = decodeURIComponent(enc);

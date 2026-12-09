@@ -15,22 +15,35 @@ const _U = {
     const extra = (actions || []).map(a => ({ label: a.label, cls: a.cls || 'btn-ghost', onclick: a.fn || (() => {}) }));
     U.modal({ title: title, body: bodyHtml, hideOk: true, extraButtons: extra });
   },
-  confirm(titre, msg, okLabel, danger) { return U.confirm(msg, { label: okLabel || 'Valider', danger: !!danger }); },
-  alert(titre, msg) { return U.alert(msg !== undefined ? msg : titre); },
+  /* 2026-12-09 : titre et libellé du bouton transmis (avant : perdus → « Confirmer » sans titre) ; le message est du HTML déjà échappé par l'appelant. */
+  confirm(titre, msg, okLabel, danger) {
+    return U.ask({ title: titre || 'Confirmer', html: '<p style="margin:0;line-height:1.5;">' + (msg || '') + '</p>', okLabel: okLabel || 'Valider', cancelLabel: 'Annuler', danger: !!danger });
+  },
+  alert(titre, msg) {
+    if (msg === undefined) return U.alert(titre);
+    return U.ask({ title: titre, html: '<p style="margin:0;line-height:1.5;">' + msg + '</p>', okLabel: 'OK', cancelLabel: '' });
+  },
+  /* Toast avec bouton « Annuler » qui rappelle undoFn (6 s). L'agenda n'est pas dans le journal de Gestion : l'annulation se fait en mémoire. */
+  _undo: null,
   toast(msg, undoLabel, undoFn) {
-    if (undoFn) {
-      // U.toast en gestion n'a pas de callback — on utilise le journal
-      U.toast(msg);
-    } else {
-      U.toast(msg);
-    }
+    if (!undoFn) { U.toast(msg); return; }
+    const t = document.getElementById('toast'); if (!t) return;
+    _U._undo = undoFn;
+    t.innerHTML = '<span>' + U.esc(msg) + '</span><button class="btn-ghost btn-sm toast-undo" onclick="_U._doUndo()">↺ ' + U.esc(undoLabel || 'Annuler') + '</button>';
+    t.classList.remove('err'); t.classList.add('show');
+    clearTimeout(U._tt); U._tt = setTimeout(() => { t.classList.remove('show'); _U._undo = null; }, 6000);
+  },
+  _doUndo() {
+    const f = _U._undo; _U._undo = null;
+    const t = document.getElementById('toast'); if (t) t.classList.remove('show'); clearTimeout(U._tt);
+    if (f) f();
   }
 };
 
 const _$ = (s, r) => (r || document).querySelector(s);
 if (!U.$) U.$ = s => document.querySelector(s);
 if (!U.clone) U.clone = x => JSON.parse(JSON.stringify(x));
-const _agSubnav = active => '<div class="seg scroll" style="margin-bottom:20px;max-width:100%"><a href="#/accueil"' + (active==='accueil' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('house') + ' Accueil</a><a href="#/agenda"' + (active==='agenda' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('calendar') + ' Agenda</a><a href="#/caisse"' + (active==='caisse' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('euro') + ' Caisse</a><a href="#/calculette"' + (active==='calculette' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('calculator') + ' Calculette</a><a href="#/historique"' + (active==='historique' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('trending-up') + ' Historique</a></div>';
+const _agSubnav = active => '<div class="seg scroll" style="margin-bottom:20px;max-width:100%"><a href="#/accueil"' + (active==='accueil' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('house') + ' Accueil</a><a href="#/agenda"' + (active==='agenda' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('calendar') + ' Agenda</a><a href="#/caisse"' + (active==='caisse' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('euro') + ' Caisse</a><a href="#/calculette"' + (active==='calculette' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('calculator') + ' Calculette</a><a href="#/historique"' + (active==='historique' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('trending-up') + ' Historique</a><a href="#/partages"' + (active==='partages' ? ' class="on"' : '') + ' style="text-decoration:none">' + U.icon('link') + ' Partager</a></div>';
 
 const TYPES = { petit: 'Petit marché', grand: 'Grand marché', autre: 'Autre' };
 
@@ -118,13 +131,25 @@ const Caisse = {
   },
   route() { App._onHashChange(); },
 
+  /* Ventes d'événement de Touffu Gestion, regroupées par jour (2026-12-09) : depuis la fusion, elles sont dans la même appli → lues directement
+     dans Store.state.sales (avant : fonction agenda_resume() du projet Gestion, appelée depuis l'ancien projet Agenda ; laissée vide à la fusion).
+     Même forme qu'avant : { date, nom, ca, especes, cout, frais, frais_carte, sans_cout }, en euros. Recalculé à chaque affichage (rapide).
+     Profils lecture seule / équipe : rien (coûts et marges masqués pour eux). */
   chargerGestion() {
     const g = this.gestion;
-    if (g.fait || g.charge) return;
-    // Après fusion, les données de vente sont dans le même projet Supabase.
-    // Pour l'instant on retourne un tableau vide; les stats se rempliront quand
-    // agenda_resume() sera adaptée pour les utilisateurs authentifiés.
-    g.charge = false; g.fait = true; g.jours = []; g.err = '';
+    g.charge = false; g.fait = true; g.err = '';
+    if (typeof App !== 'undefined' && (App.isViewer || App.isTeam)) { g.jours = []; return; }
+    const map = {};
+    (Store.state.sales || []).forEach(s => {
+      if (!s || s.cancelled || !Ventes._isEventSale(s)) return;
+      const d = U.dayKey(s.ts), p = Pricing.saleProfit(s);
+      const j = map[d] || (map[d] = { date: d, nom: '', ca: 0, especes: 0, cout: 0, frais: 0, frais_carte: 0, sans_cout: 0 });
+      j.ca += p.ca; if (s.payment === 'cash') j.especes += p.ca;
+      j.cout += p.cogs; j.frais += p.eventFee; j.frais_carte += p.fee;
+      j.sans_cout += (s.items || []).filter(i => i.kind !== 'C' && !(U.num(i.cost) > 0)).length;
+      if (!j.nom && s.eventName) j.nom = s.eventName;
+    });
+    g.jours = Object.keys(map).sort().map(k => map[k]);
   },
 
   // --- ECRAN CAISSE : liste des événements ---
@@ -147,7 +172,7 @@ const Caisse = {
     if (prevus.length) {
       h += '<div class="card"><h2>Prévus</h2>' + prevus.map(e => this._ligneCaisse(e)).join('') + '</div>';
     }
-    h += '<div class="btns"><a class="btn btn-cta" href="#/ajout/' + U.today() + '">＋ Nouvel événement</a><a class="btn btn-ghost" href="#/agenda">📅 Agenda</a><a class="btn btn-ghost" href="#/calculette">Calculette</a><a class="btn btn-ghost" href="#/historique">Historique</a></div>';
+    h += '<div class="btns"><a class="btn btn-cta" href="#/ajout/' + U.today() + '">＋ Nouvel événement</a></div>';   // Agenda / Calculette / Historique : déjà dans les onglets au-dessus (2026-12-09)
     if (passés.length) {
       h += '<div class="card"><h2>Récents</h2>' + passés.map(e => this._ligneCaisse(e)).join('') + '</div>';
     }
