@@ -243,6 +243,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Actions en bas à droite : secondaire puis principal.
 
 ### Cloche des notifications (`Notif`, `js/ui-glass.js`)
+- Chaque ligne a deux petites actions au survol (toujours visibles sur téléphone) : ☆ épingler en tête (groupe « Épinglées ») et × masquer ; pied du panneau : « Tout masquer » / « Réafficher les masquées ». Mémorisé sur l'appareil (`touffu_notifPinned`, `touffu_notifHidden`).
 - Bouton rond dans la barre du haut ; pastille caramel = nombre d'éléments pas encore vus sur cet appareil (mémorisés dans `localStorage`, clé `touffu_notifSeen`).
 - Contenu, dans cet ordre : **commandes du site** (paniers en attente qui portent `woo`, créés par l'import WooCommerce ; annulées sur le site signalées à part), **tâches d'agenda** à faire ou en retard (`Ag.alertes()`), **stock bas** et **DLUO proches**.
 - Une nouvelle commande du site fait sonner la cloche (petite oscillation, une fois). Clic sur une commande → Paniers, liste « en attente » (`#paniersAttente`).

@@ -131,7 +131,7 @@ Seul le compte **administrateur** importe les commandes (l'équipe et le compte 
 
 **Stock de l'appli → site, sans fichier (2026-12-09)**
 Avec la clé *Lecture/Écriture* de l'étape 3, l'appli envoie le **stock** au site par la même Edge Function : le site retrouve chaque produit ou variation par son **SKU** et active sa gestion de stock.
-- **Automatique** : après chaque vente directe (salon, boutique, en main propre), les produits vendus partent au site quelques secondes plus tard. Case à cocher dans **Synchro → encart « Stock de l'appli → site »**. Les ventes en ligne n'envoient rien : le site a déjà retiré son stock.
+- **Après chaque vente directe ou retour d'événement**, l'appli demande « 🌐 Déduire aussi sur le site ? » avec le nouveau stock de chaque produit (choix d'Antho). Réglable dans **Synchro → « Stock de l'appli → site »** : *Me demander* (par défaut), *Envoyer tout seul*, *Ne rien envoyer*. « Pas maintenant » laisse les produits dans la liste « à mettre à jour ». Les ventes en ligne n'envoient rien : le site a déjà retiré son stock.
 - **À la main** : bouton **🌐 Envoyer le stock au site** (la sélection, sinon toute la catégorie affichée) et **🌐 Envoyer au site** dans le bandeau « produits à mettre à jour ».
 - Le stock envoyé = général + événement, **moins les articles des commandes du site pas encore validées** (le site les a déjà retirés : on ne les lui rend pas). Les produits **exclus du site (🚫)** ne partent jamais. Un SKU introuvable sur le site est signalé et reste dans la liste.
 - Les **prix** ne passent pas par là : ils restent dans l'export CSV, pour que tu les vérifies avant import.

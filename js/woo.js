@@ -185,7 +185,9 @@ const Woo = {
     if (!S.wooStockPending) S.wooStockPending = [];
     skus.forEach(s => { if (!S.wooStockPending.includes(s)) S.wooStockPending.push(s); });
     Store.save('settings');
-    this._autoPush();
+    const mode = this.stockMode();
+    if (mode === 'auto') this._autoPush();
+    else if (mode === 'ask') this._askPush(skus);
   },
   exportPending() {
     const pending = Store.state.settings.wooStockPending || [];
@@ -210,8 +212,34 @@ const Woo = {
      Remplace l'import CSV pour le stock : le site retrouve chaque produit / variation par son SKU.
      Le prix n'est PAS envoyé par cette voie (il reste dans l'export CSV, à vérifier à l'œil). */
   _canPush() { return !!(Store.sb && Store.session && typeof App !== 'undefined' && !App.isViewer); },
-  autoStock() { return Store.state.settings.wooAutoStock !== false; },
-  setAutoStock(on) { Store.state.settings.wooAutoStock = !!on; Store.save('settings'); U.toast(on ? 'Stock envoyé au site après chaque vente directe.' : 'Envoi automatique coupé : passe par « Envoyer au site ».'); this.render(); },
+  /* Après une vente directe : 'ask' = la question « Déduire aussi sur le site ? » (défaut, choix d'Antho 2026-12-09),
+     'auto' = envoi sans question, 'off' = rien (les produits restent dans la liste « à mettre à jour »). */
+  STOCK_MODES: [['ask', 'Me demander après chaque vente'], ['auto', 'Envoyer tout seul'], ['off', 'Ne rien envoyer']],
+  stockMode() { const S = Store.state.settings || {}; return ['ask', 'auto', 'off'].includes(S.wooStockMode) ? S.wooStockMode : 'ask'; },
+  setStockMode(m) {
+    Store.state.settings.wooStockMode = m; Store.save('settings');
+    U.toast(m === 'ask' ? 'Après chaque vente directe, je te demanderai s\'il faut déduire le stock sur le site.' : m === 'auto' ? 'Le stock partira tout seul au site après chaque vente directe.' : 'Rien n\'est envoyé : passe par « Envoyer au site » dans Synchro.');
+    if (App.current === 'woo') this.render();
+  },
+  /* La question après la vente. Plusieurs ventes rapprochées = une seule question ; elle attend qu'aucune autre fenêtre ne soit ouverte. */
+  _askPush(skus) {
+    if (!this._canPush()) return;
+    this._askSkus = this._askSkus || new Set();
+    skus.forEach(k => this._askSkus.add(k));
+    clearTimeout(this._askT);
+    const tryAsk = async () => {
+      if (document.getElementById('askBg') || document.getElementById('modalBg')) { this._askT = setTimeout(tryAsk, 700); return; }
+      const want = [...this._askSkus]; this._askSkus = new Set();
+      const items = this.stockItems(want);
+      if (!items.length) return;
+      const names = new Map(this.lines().map(l => [l.sku.toUpperCase(), l.name]));
+      const list = items.map(i => `<li><b>${U.esc(names.get(i.sku.toUpperCase()) || i.sku)}</b> <span class="muted">(${U.esc(i.sku)})</span> → <b>${i.stock}</b> en stock sur le site</li>`).join('');
+      const ok = await U.ask({ title: '🌐 Déduire aussi sur le site ?', okLabel: 'Oui, mettre le site à jour', cancelLabel: 'Pas maintenant',
+        html: `<p style="margin:0 0 8px;">Cette vente a retiré du stock dans l'appli. Le site WooCommerce reçoit le nouveau stock :</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">« Pas maintenant » : les produits restent dans Synchro → « à mettre à jour sur le site ».</p>` });
+      if (ok) this.pushStock(want);
+    };
+    this._askT = setTimeout(tryAsk, 900);
+  },
   /* Quantités déjà vendues sur le site mais pas encore validées dans l'appli (commandes du site en attente) :
      le site les a déjà retirées de SON stock ; si on lui renvoyait le stock de l'appli tel quel, on les lui rendrait (risque de survente). */
   _reservedBySku() {
@@ -279,7 +307,7 @@ const Woo = {
   },
   /* Après une vente directe : envoi groupé quelques secondes plus tard (plusieurs ventes d'affilée = un seul envoi) */
   _autoPush() {
-    if (!this.autoStock() || !this._canPush()) return;
+    if (this.stockMode() !== 'auto' || !this._canPush()) return;
     clearTimeout(this._autoT);
     this._autoT = setTimeout(() => this.pushPending({ auto: true }), 4000);
   },

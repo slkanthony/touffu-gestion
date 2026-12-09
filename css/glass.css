@@ -364,3 +364,12 @@ main.main.enter .grid > .kpi:nth-child(4) { animation-delay: .18s; } main.main.e
   border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--well); box-shadow: inset 0 0 0 1px var(--line);
 }
 :root[data-theme] .b2b-global-disc-input input { border-radius: 14px; }
+
+/* Cloche : actions par ligne (épingler / masquer), visibles au survol sur ordinateur, toujours sur téléphone */
+.notif-item .ni-act { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity .15s; }
+.notif-item:hover .ni-act, .notif-item:focus-within .ni-act, .notif-item.pinned .ni-act { opacity: 1; }
+@media (hover: none) { .notif-item .ni-act { opacity: 1; } }
+:root[data-theme] .notif-item .ni-b { width: 30px; height: 30px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: none; box-shadow: none; color: var(--gris); border: 0; min-height: 0; }
+:root[data-theme] .notif-item .ni-b:hover { background: var(--glass-soft); color: var(--texte); }
+:root[data-theme] .notif-item .ni-b.on { color: var(--caramel-2); }
+.notif-panel .notif-foot { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin: 10px 4px 2px; padding-top: 10px; border-top: 1px solid var(--line); }
