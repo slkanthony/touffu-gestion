@@ -1403,6 +1403,7 @@ const Woo = {
         <div style="display:flex;justify-content:${this._target() === 'sumup' ? 'flex-end' : 'flex-start'};">${U.seg([['export', '📤 Exporter'], ['compare', '🔄 Comparer']].map(([k, l]) => ({ l, on: this._mode() === k, js: `Woo.setMode('${k}')` })), { label: 'Action' })}</div>
       </div>
 
+      ${this._target() === 'site' && typeof WooCmd !== 'undefined' && !App.isViewer && !App.isTeam ? WooCmd.card() : ''}
       ${this.tab === 'export' ? `      ${pendingWoo.length ? `<div class="card" style="border-left:3px solid var(--caramel-2);margin-bottom:12px;">
         <div class="frow" style="align-items:center;gap:12px;flex-wrap:wrap;">
           <div style="flex:1;min-width:180px;">

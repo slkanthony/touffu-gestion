@@ -734,6 +734,16 @@ const Achats = {
     const o = document.getElementById(f === 'rate' ? 'ach_vatamt_' + i : 'ach_vatrate_' + i); if (o && d.vat.length === 1) o.value = (f === 'rate' ? v.amount : v.rate) || '';
   },
 
+  /* « ＋ Ajouter un taux de TVA » (2026-12-09 : le bouton appelait une fonction absente). Facture à plusieurs taux (ex. 5,5 % + 20 %) :
+     dès 2 taux, chaque montant se saisit à la main (le 1er garde le montant déjà affiché). Taux proposé : celui qui manque parmi 20 / 10 / 5,5. */
+  addVat() {
+    const d = this._d; if (!d) return; d.vat = d.vat || [];
+    d.vat.forEach(v => { v.auto = false; });
+    const used = d.vat.map(v => U.num(v.rate)), rate = [20, 10, 5.5].find(r => !used.includes(r)) ?? 20;
+    d.vat.push({ rate, amount: 0 });
+    this._touch(); this.render();
+    setTimeout(() => { const el = document.getElementById('ach_vatamt_' + (d.vat.length - 1)); if (el) el.focus(); }, 0);
+  },
   delVat(i) { this._d.vat.splice(i, 1); this._touch(); this.render(); },
   setVatRate(v) { this._d.vatRate = String(v).trim() === '' ? '' : U.num(v); this._touch(); },
   /* Catégories de ligne proposées pour un fournisseur (Antho 2026-10-28 : « chez ce fournisseur je ne peux pas acheter une autre catégorie ») :
