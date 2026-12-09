@@ -96,6 +96,22 @@ const Notif = {
   _seen() { try { return new Set(JSON.parse(localStorage.getItem(this.SEEN_KEY) || '[]')); } catch (e) { return new Set(); } },
   _saveSeen(set) { try { localStorage.setItem(this.SEEN_KEY, JSON.stringify([...set].slice(-300))); } catch (e) {} },
   _can() { return typeof App !== 'undefined' && !App.isViewer; },
+  /* Masquer une ligne (×) ou l'épingler (📌) — Antho 2026-12-09. Mémorisé sur cet appareil. Une ligne de stock dont le nombre change
+     (ex. « 276 produits sous le seuil » → 280) a une nouvelle clé : elle réapparaît, c'est voulu. */
+  HID_KEY: 'touffu_notifHidden', PIN_KEY: 'touffu_notifPinned',
+  _set(k) { try { return new Set(JSON.parse(localStorage.getItem(k) || '[]')); } catch (e) { return new Set(); } },
+  _put(k, set) { try { localStorage.setItem(k, JSON.stringify([...set].slice(-300))); } catch (e) {} },
+  hide(key) { const h = this._set(this.HID_KEY); h.add(key); this._put(this.HID_KEY, h); const p = this._set(this.PIN_KEY); if (p.delete(key)) this._put(this.PIN_KEY, p); this.refresh(); },
+  pin(key) { const p = this._set(this.PIN_KEY); p.has(key) ? p.delete(key) : p.add(key); this._put(this.PIN_KEY, p); this.refresh(); },
+  hideAll() { const h = this._set(this.HID_KEY); this.items().forEach(i => { if (!this._set(this.PIN_KEY).has(i.key)) h.add(i.key); }); this._put(this.HID_KEY, h); this.refresh(); },
+  unhideAll() { this._put(this.HID_KEY, new Set()); this.refresh(); },
+  /* Ce que la cloche montre : sans les lignes masquées, les épinglées en tête */
+  visible() {
+    const all = this.items(), hid = this._set(this.HID_KEY), pin = this._set(this.PIN_KEY);
+    const vis = all.filter(i => !hid.has(i.key));
+    const pinned = vis.filter(i => pin.has(i.key)).map(i => ({ ...i, pinned: true, group: 'Épinglées' }));
+    return { list: pinned.concat(vis.filter(i => !pin.has(i.key))), hidden: all.length - vis.length };
+  },
 
   /* Liste des notifications, la plus importante d'abord : [{key, group, ico, cls, title, sub, right, rightSub, go}] */
   items() {
@@ -106,7 +122,7 @@ const Notif = {
     (st.baskets || []).filter(b => b.woo).sort((a, b) => (b.ts || 0) - (a.ts || 0)).forEach(b => {
       const nb = (b.items || []).reduce((a, i) => a + U.num(i.qty), 0);
       if (b.woo.cancelled) out.push({ key: 'woox:' + b.id, group: 'Commandes en ligne', ico: 'ban', cls: 'woo', title: 'Annulée sur le site : ' + (b.name || ''), sub: 'Commande n° ' + (b.woo.number || '') + ' · à retirer des paniers en attente', go: "Notif.goPaniers()" });
-      else out.push({ key: 'woo:' + b.id, group: 'Commandes en ligne', ico: 'shopping-bag', cls: 'woo', title: b.name || 'Client du site', sub: 'Commande n° ' + (b.woo.number || '') + ' · ' + this._ago(b.ts) + (nb ? ' · ' + nb + ' article' + (nb > 1 ? 's' : '') : ''), right: U.eur(U.num(b.woo.total) || tot(b)), rightSub: 'à préparer', go: "Notif.goPaniers()" });
+      else out.push({ key: 'woo:' + b.id, group: 'Commandes en ligne', ico: 'shopping-bag', cls: 'woo', title: b.name || 'Client du site', sub: 'Commande n° ' + (b.woo.number || '') + ' · ' + this._ago(b.ts) + (nb ? ' · ' + nb + ' article' + (nb > 1 ? 's' : '') : ''), right: U.eur(U.num(b.woo.total) || tot(b)), rightSub: 'à préparer', go: `App.go('paniers');WooCmd.detail('${b.id}')` });
     });
     // 2. Tâches d'agenda en retard ou à faire maintenant
     try {
@@ -149,14 +165,14 @@ const Notif = {
   refresh() {
     const b = document.getElementById('notifBtn'); if (!b) return;
     if (!this._can()) { b.style.display = 'none'; return; }
-    const items = this.items(), seen = this._seen();
+    const items = this.visible().list, seen = this._seen();
     const unseen = items.filter(i => !seen.has(i.key)).length;
     const newWoo = items.filter(i => i.key.startsWith('woo:') && !seen.has(i.key)).map(i => i.key).join();
     b.innerHTML = U.icon('bell') + (unseen ? `<span class="notif-count">${unseen > 9 ? '9+' : unseen}</span>` : '');
     b.title = unseen ? unseen + ' notification' + (unseen > 1 ? 's' : '') + ' non lue' + (unseen > 1 ? 's' : '') : 'Notifications';
     if (newWoo && newWoo !== this._lastWoo) { b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); }
     this._lastWoo = newWoo;
-    if (this.open) this.renderPanel(items);
+    if (this.open) this.renderPanel();
   },
   toggle(force) {
     this.open = force === undefined ? !this.open : force;
@@ -164,26 +180,33 @@ const Notif = {
     if (!this.open) { if (p) p.remove(); this._openSeen = null; return; }
     this._openSeen = this._seen();   // ce qui était déjà vu AVANT l'ouverture : le reste reste surligné tant que le panneau est ouvert
     if (!p) { p = document.createElement('div'); p.id = 'notifPanel'; p.className = 'notif-panel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Notifications'); document.body.appendChild(p); }
-    const items = this.items();
-    this.renderPanel(items);
+    const items = this.visible().list;
+    this.renderPanel();
     // ouvrir = tout voir : la pastille retombe à zéro (les clés vues restent mémorisées sur cet appareil)
     const seen = this._seen(); items.forEach(i => seen.add(i.key)); this._saveSeen(seen);
     const b = document.getElementById('notifBtn'); if (b) { const c = b.querySelector('.notif-count'); if (c) c.remove(); b.classList.remove('ring'); }
   },
-  renderPanel(items) {
+  renderPanel() {
     const p = document.getElementById('notifPanel'); if (!p) return;
+    const { list: items, hidden } = this.visible();
     const seen = this._openSeen || this._seen();
     let h = `<h3>${U.icon('bell')} Notifications <button class="btn-ghost btn-sm" onclick="Notif.toggle(false)" aria-label="Fermer">${U.icon('x')}</button></h3>`;
     if (!items.length) h += `<div class="notif-empty">${U.icon('circle-check', { tone: 'ok', size: 1.6 })}<p>Tout est à jour.</p></div>`;
     let g = '';
     items.forEach(i => {
       if (i.group !== g) { g = i.group; h += `<div class="ng">${U.esc(g)}</div>`; }
-      h += `<a class="notif-item ${i.cls || ''} ${seen.has(i.key) ? '' : 'new'}" href="javascript:void 0" onclick="Notif.toggle(false);${i.go}">
+      const k = U.esc(i.key).replace(/'/g, '&#39;');
+      h += `<div class="notif-item ${i.cls || ''} ${seen.has(i.key) ? '' : 'new'} ${i.pinned ? 'pinned' : ''}" role="button" tabindex="0" onclick="Notif.toggle(false);${U.esc(i.go)}">
         <span class="ni-ico">${U.icon(i.ico)}</span>
         <span class="ni-t"><b>${U.esc(i.title)}</b>${i.sub ? `<span>${U.esc(i.sub)}</span>` : ''}</span>
-        ${i.right ? `<span class="ni-r sensitive">${U.esc(i.right)}${i.rightSub ? `<span>${U.esc(i.rightSub)}</span>` : ''}</span>` : ''}</a>`;
+        ${i.right ? `<span class="ni-r sensitive">${U.esc(i.right)}${i.rightSub ? `<span>${U.esc(i.rightSub)}</span>` : ''}</span>` : ''}
+        <span class="ni-act">
+          <button type="button" class="ni-b ${i.pinned ? 'on' : ''}" title="${i.pinned ? 'Désépingler' : 'Épingler en haut (étoile)'}" aria-label="${i.pinned ? 'Désépingler' : 'Épingler'}" onclick="event.stopPropagation();Notif.pin('${k}')">${U.icon('star')}</button>
+          <button type="button" class="ni-b" title="Masquer cette notification" aria-label="Masquer" onclick="event.stopPropagation();Notif.hide('${k}')">${U.icon('x')}</button>
+        </span></div>`;
     });
-    if (!items.some(i => i.group === 'Commandes en ligne')) h += `<div class="ng">Commandes en ligne</div><p class="muted" style="margin:2px 8px 4px;font-size:.84rem;">Les commandes payées sur le site arriveront ici dès que la liaison WooCommerce sera active, avec le nom, l'adresse et le téléphone du client.</p>`;
+    if (!(Store.state.baskets || []).some(b => b.woo)) h += `<div class="ng">Commandes en ligne</div><p class="muted" style="margin:2px 8px 4px;font-size:.84rem;">Aucune commande du site en attente.</p>`;
+    if (items.length || hidden) h += `<div class="notif-foot">${items.length ? `<button class="btn-ghost btn-sm" onclick="event.stopPropagation();Notif.hideAll()">Tout masquer</button>` : ''}${hidden ? `<button class="btn-ghost btn-sm" onclick="event.stopPropagation();Notif.unhideAll()">Réafficher les masquées (${hidden})</button>` : ''}</div>`;
     p.innerHTML = h;
   },
   goPaniers() {

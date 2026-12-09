@@ -142,7 +142,8 @@ Règles :
   1. le logo **Touffu** + « GESTION » (clic = mode visite, à conserver) ;
   2. les onglets sous forme de **pastilles « pilule »** dans un conteneur arrondi ; l'onglet actif est une pilule **pleine bleu nuit (thème clair) / beige (thème sombre)** (`--solid`) ;
   3. à droite, dans des boutons ronds : la **cloche des notifications** (`Notif`, `js/ui-glass.js`), l'état de synchro, la bascule clair/sombre.
-- La barre flotte (marge autour, entièrement arrondie). Si les onglets ne tiennent pas, `App.fitNav` passe en icône au-dessus du libellé, puis serré, puis icônes seules ; sur téléphone les onglets passent sur une 2e ligne qui coulisse.
+- La barre flotte (marge autour, entièrement arrondie). Les onglets **se partagent toute la largeur** (pas de vide à droite). « GESTION » à côté du logo reste **toujours visible**, même fenêtre réduite (Antho 2026-12-09).
+- Petits champs encadrés (Coeff, Décote, Réduction…) : **pilule arrondie** (`.b2b-disc-badge`), jamais un cadre carré. Si les onglets ne tiennent pas, `App.fitNav` passe en icône au-dessus du libellé, puis serré, puis icônes seules ; sur téléphone les onglets passent sur une 2e ligne qui coulisse.
 - Le module Agenda / Caisse / Calculette a **une seule entrée « Agenda »** dans la barre ; elle reste allumée sur toutes ses pages.
 - Sur téléphone : la barre défile horizontalement (comportement actuel à garder) ; l'onglet actif est ramené dans la zone visible.
 - **Sous-navigation d'un module** (ex. Agenda : Accueil, Agenda, Caisse, Calculette, Historique, Partager) : **un seul composant**, le sélecteur segmenté `.seg` en pilule, placé sous le titre de page. On n'utilise plus d'onglets soulignés (`.ag-subnav`) à côté.
@@ -242,6 +243,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Actions en bas à droite : secondaire puis principal.
 
 ### Cloche des notifications (`Notif`, `js/ui-glass.js`)
+- Chaque ligne a deux petites actions au survol (toujours visibles sur téléphone) : ☆ épingler en tête (groupe « Épinglées ») et × masquer ; pied du panneau : « Tout masquer » / « Réafficher les masquées ». Mémorisé sur l'appareil (`touffu_notifPinned`, `touffu_notifHidden`).
 - Bouton rond dans la barre du haut ; pastille caramel = nombre d'éléments pas encore vus sur cet appareil (mémorisés dans `localStorage`, clé `touffu_notifSeen`).
 - Contenu, dans cet ordre : **commandes du site** (paniers en attente qui portent `woo`, créés par l'import WooCommerce ; annulées sur le site signalées à part), **tâches d'agenda** à faire ou en retard (`Ag.alertes()`), **stock bas** et **DLUO proches**.
 - Une nouvelle commande du site fait sonner la cloche (petite oscillation, une fois). Clic sur une commande → Paniers, liste « en attente » (`#paniersAttente`).

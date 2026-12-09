@@ -5,11 +5,14 @@
 //    puis la commande (client, adresse, articles par SKU, port, code promo) est écrite dans la table woo_commandes.
 // 2) POST { action: "rattraper", jours: 30 } envoyé PAR L'APPLI (compte admin connecté) :
 //    relit les commandes récentes via l'API REST du site (au cas où un webhook se serait perdu) et les range de la même façon.
+// 3) POST { action: "stock", items: [{ sku, stock }] } envoyé PAR L'APPLI (admin ou équipe) :
+//    retrouve chaque produit / variation du site par son UGS (SKU) et met son stock à jour (gestion du stock activée).
+// 4) POST { action: "terminer", id } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
 //
 // Secrets à définir dans Supabase (Edge Functions → Secrets) :
 //   WOO_WEBHOOK_SECRET  : le « Secret » saisi dans WooCommerce → Réglages → Avancé → Webhooks
-//   WOO_URL             : https://touffu-shop.com   (pour le rattrapage seulement)
-//   WOO_CK / WOO_CS     : clé client / secret client d'une clé API REST en LECTURE (rattrapage seulement)
+//   WOO_URL             : https://touffu-shop.com   (rattrapage + envoi du stock)
+//   WOO_CK / WOO_CS     : clé client / secret client d'une clé API REST en LECTURE/ÉCRITURE (rattrapage + envoi du stock)
 // SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY sont fournis automatiquement par Supabase.
 // Déploiement : la vérification JWT doit être DÉSACTIVÉE (WooCommerce n'envoie pas de jeton Supabase) — voir GUIDE_INSTALLATION.md §7.
 
@@ -84,24 +87,116 @@ async function store(o: any) {
   if (error) throw error;
 }
 
-async function rattraper(req: Request, jours: number) {
+// Rôle de l'utilisateur connecté à l'appli (jeton Supabase envoyé par functions.invoke). Pas de rôle = administrateur.
+async function roleOf(req: Request): Promise<string | null> {
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!jwt) return null;
   const { data: u, error } = await admin.auth.getUser(jwt);
-  const role = u?.user?.app_metadata?.role || "admin";
-  if (error || !u?.user || role !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  if (error || !u?.user) return null;
+  return u.user.app_metadata?.role || "admin";
+}
+function wooApi() {
   const url = Deno.env.get("WOO_URL"), ck = Deno.env.get("WOO_CK"), cs = Deno.env.get("WOO_CS");
-  if (!url || !ck || !cs) return json({ ok: false, error: "WOO_URL / WOO_CK / WOO_CS non configurés dans Supabase" }, 400);
+  if (!url || !ck || !cs) return null;
+  return { base: url.replace(/\/$/, "") + "/wp-json/wc/v3", auth: "Basic " + btoa(ck + ":" + cs) };
+}
+const NO_API = "WOO_URL / WOO_CK / WOO_CS non configurés dans Supabase";
+
+async function rattraper(req: Request, jours: number) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
   const after = new Date(Date.now() - Math.min(90, Math.max(1, jours || 30)) * 86400000).toISOString();
-  const auth = "Basic " + btoa(ck + ":" + cs);
   let n = 0;
   for (let page = 1; page <= 10; page++) {
-    const r = await fetch(`${url.replace(/\/$/, "")}/wp-json/wc/v3/orders?after=${encodeURIComponent(after)}&per_page=50&page=${page}&orderby=date&order=asc`, { headers: { Authorization: auth } });
+    const r = await fetch(`${api.base}/orders?after=${encodeURIComponent(after)}&per_page=50&page=${page}&orderby=date&order=asc`, { headers: { Authorization: api.auth } });
     if (!r.ok) return json({ ok: false, error: `WooCommerce a répondu ${r.status}` }, 502);
     const list = await r.json();
     for (const o of list) { await store(o); n++; }
     if (list.length < 50) break;
   }
   return json({ ok: true, n });
+}
+
+// Envoi du stock de l'appli vers le site, par UGS (SKU).
+// L'API WooCommerce : GET /products?sku=A,B renvoie aussi les VARIATIONS (type "variation", parent_id) ;
+// mise à jour groupée par POST /products/batch (produits simples) et /products/{parent}/variations/batch (≤ 100 par appel).
+async function envoyerStock(req: Request, items: unknown) {
+  const role = await roleOf(req);
+  if (role !== "admin" && role !== "team") return json({ ok: false, error: "réservé à l'équipe connectée" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  // Nettoyage : UGS non vide, stock entier ≥ 0 ; un UGS en double garde la dernière valeur
+  const want = new Map<string, { sku: string; stock: number }>();
+  for (const it of (Array.isArray(items) ? items : []) as { sku?: unknown; stock?: unknown }[]) {
+    const sku = String(it?.sku ?? "").trim(), stock = Math.max(0, Math.round(Number(it?.stock)));
+    if (sku && Number.isFinite(stock)) want.set(sku.toUpperCase(), { sku, stock });
+  }
+  if (!want.size) return json({ ok: true, updated: [], unchanged: [], notFound: [], errors: [] });
+  if (want.size > 500) return json({ ok: false, error: "500 produits maximum par envoi" }, 400);
+  const H = { Authorization: api.auth, "Content-Type": "application/json" };
+  // 1) Recherche des fiches du site par UGS, par paquets
+  // deno-lint-ignore no-explicit-any
+  const found = new Map<string, any>();
+  const keys = [...want.values()].map((w) => w.sku);
+  for (let i = 0; i < keys.length; i += 40) {
+    const part = keys.slice(i, i + 40);
+    const r = await fetch(`${api.base}/products?sku=${encodeURIComponent(part.join(","))}&per_page=100&status=any`, { headers: H });
+    if (!r.ok) return json({ ok: false, error: `WooCommerce a répondu ${r.status} (lecture des produits)` }, 502);
+    for (const p of await r.json()) if (p?.sku) found.set(String(p.sku).trim().toUpperCase(), p);
+  }
+  const updated: string[] = [], unchanged: string[] = [], notFound: string[] = [], errors: { sku: string; error: string }[] = [];
+  // 2) Regroupement : produits simples d'un côté, variations par produit parent
+  const groups = new Map<string, { path: string; rows: { id: number; sku: string; stock: number }[] }>();
+  for (const [k, w] of want) {
+    const p = found.get(k);
+    if (!p) { notFound.push(w.sku); continue; }
+    if (p.manage_stock === true && Number(p.stock_quantity) === w.stock) { unchanged.push(w.sku); continue; }
+    const isVar = p.type === "variation" && p.parent_id;
+    const path = isVar ? `/products/${p.parent_id}/variations/batch` : "/products/batch";
+    if (!groups.has(path)) groups.set(path, { path, rows: [] });
+    groups.get(path)!.rows.push({ id: p.id, sku: w.sku, stock: w.stock });
+  }
+  // 3) Mises à jour groupées
+  for (const g of groups.values()) {
+    for (let i = 0; i < g.rows.length; i += 100) {
+      const rows = g.rows.slice(i, i + 100);
+      const r = await fetch(api.base + g.path, {
+        method: "POST", headers: H,
+        body: JSON.stringify({ update: rows.map((x) => ({ id: x.id, manage_stock: true, stock_quantity: x.stock })) }),
+      });
+      if (!r.ok) { rows.forEach((x) => errors.push({ sku: x.sku, error: `WooCommerce a répondu ${r.status}` })); continue; }
+      const out = await r.json();
+      // deno-lint-ignore no-explicit-any
+      const res = new Map<number, any>((out?.update || []).map((u: any) => [Number(u.id), u]));
+      for (const x of rows) {
+        const u = res.get(x.id);
+        if (u && !u.error) updated.push(x.sku);
+        else errors.push({ sku: x.sku, error: u?.error?.message || "pas de réponse" });
+      }
+    }
+  }
+  return json({ ok: true, updated, unchanged, notFound, errors });
+}
+
+// Commande du site vendue dans l'appli → « Terminée » sur WooCommerce (seulement depuis « En cours » ou « En attente »)
+async function terminer(req: Request, id: unknown) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) return json({ ok: false, error: "numéro de commande invalide" }, 400);
+  const H = { Authorization: api.auth, "Content-Type": "application/json" };
+  const g = await fetch(`${api.base}/orders/${n}`, { headers: H });
+  if (!g.ok) return json({ ok: false, error: `WooCommerce a répondu ${g.status} (lecture de la commande)` }, 502);
+  const cur = await g.json();
+  if (cur.status === "completed") return json({ ok: true, status: "completed", already: true });
+  if (!["processing", "on-hold"].includes(cur.status)) return json({ ok: false, error: `commande au statut « ${cur.status} » : non modifiée` }, 409);
+  const r = await fetch(`${api.base}/orders/${n}`, { method: "PUT", headers: H, body: JSON.stringify({ status: "completed" }) });
+  if (!r.ok) return json({ ok: false, error: `WooCommerce a répondu ${r.status}` }, 502);
+  const o = await r.json();
+  await store(o);
+  return json({ ok: true, status: o.status });
 }
 
 Deno.serve(async (req) => {
@@ -122,6 +217,8 @@ Deno.serve(async (req) => {
     if (raw.startsWith("webhook_id=")) return json({ ok: true, ping: true });
     const body = raw ? JSON.parse(raw) : {};
     if (body.action === "rattraper") return await rattraper(req, Number(body.jours) || 30);
+    if (body.action === "stock") return await envoyerStock(req, body.items);
+    if (body.action === "terminer") return await terminer(req, body.id);
     return json({ ok: false, error: "requête non reconnue" }, 400);
   } catch (e) {
     console.error("woo-commandes", e);

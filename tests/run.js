@@ -846,7 +846,36 @@ eq('40 un jour, annulée ignorée', gj.length, 1);
 eq('40 CA, espèces, coût, sans coût', [gj[0].date, gj[0].ca, gj[0].especes, gj[0].cout, gj[0].sans_cout, gj[0].nom], ['2026-06-06', 50, 30, 10, 1, 'Marché de Noël']);
 eq('40 frais de carte (1,75 % de 20)', gj[0].frais_carte, 0.35, 0.0001);
 
-twoDevices().catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 41. STOCK DE L'APPLI → SITE PAR SKU (2026-12-09) ══════════ */
+reset();
+run(`Store.state.stockM = []; Store.state.catalogA = [
+  { id: 'acc', name: 'Longe', category: 'Longe', sku: 'LONGE-5M', bom: [], stockGeneral: 3, stockEvent: 1 },
+  { id: 'acc2', name: 'Collier', category: 'Collier', sku: 'COL-1', bom: [], stockGeneral: 5, stockEvent: 0 }];
+  Store.state.settings.wooExclude = ['COL-1'];`);
+/* Commande du site pas encore validée : 1 longe déjà retirée du stock du site → on ne la lui rend pas. Une commande annulée ne compte pas. */
+sandbox.__o3 = { id: 601, number: '2001', status: 'processing', billing: { first_name: 'Ana', last_name: 'B' }, shipping: {}, items: [{ name: 'Longe', sku: 'longe-5m', qty: 1, subtotal: 25, total: 25 }] };
+run(`Store.state.baskets = [WooCmd.toBasket(__o3).rec, Object.assign(WooCmd.toBasket(__o3).rec, { woo: { id: 602, cancelled: true } })]`);
+eq('41a stock envoyé = général + événement − commande du site en attente', run(`Woo.stockItems(['longe-5m'])`), [{ sku: 'LONGE-5M', stock: 3 }]);
+eq('41a produit exclu du site jamais envoyé', run(`Woo.stockItems(null).map(i => i.sku)`), ['LONGE-5M']);
+/* Envoi : les SKU reçus par le site quittent la liste « à mettre à jour », les introuvables y restent. */
+run(`App.isViewer = false; Store.session = { user: {} }; Store.state.settings.wooStockPending = ['LONGE-5M', 'COL-1'];
+     Store.sb = { functions: { invoke: async (n, o) => { __sent = o.body; return { data: { ok: true, updated: ['LONGE-5M'], unchanged: [], notFound: [], errors: [] } }; } } };
+     Woo.render = function () {};`);
+eq('41c après une vente : question par défaut', run(`Woo.stockMode()`), 'ask');
+eq('41d détail de commande gardé (article sans SKU, adresse)', run(`(() => { const w = WooCmd.toBasket(Object.assign({}, __o3, { items: [{ name: 'Bâton', sku: '', qty: 1, total: 57 }], shipping: { first_name: 'Ana', address_1: '1 rue', postcode: '75001', city: 'Paris' } })).rec.woo; return [w.lines.length, w.lines[0].name, w.addr.city]; })()`), [1, 'Bâton', 'Paris']);
+/* Code promo d'un partenaire utilisé sur le site → repris sur la vente, partenaire et % de reversement reconnus. */
+run(`Store.state.settings.partners = [{ id: 'pz', name: 'Zoomies', codes: [{ id: 'c1', code: 'ZOOMIES10', discPct: 10, affPct: 15 }], paid: {} }]`);
+eq('41e code partenaire choisi parmi plusieurs codes', run(`WooCmd.toBasket(Object.assign({}, __o3, { coupons: ['noel', 'zoomies10'], discount_total: 2.5 })).rec.reductionCode`), 'zoomies10');
+eq('41e partenaire reconnu par le code', run(`Partners.link({ discountCode: 'zoomies10', discountPct: 10 }).name`), 'Zoomies');
+sandbox.__sent = null;
+async function t41() {
+await run(`Woo.pushPending()`);
+eq('41b action stock envoyée avec les SKU en attente non exclus', run(`__sent`), { action: 'stock', items: [{ sku: 'LONGE-5M', stock: 3 }] });
+eq('41b SKU mis à jour retiré de la liste', run(`Store.state.settings.wooStockPending`), ['COL-1']);
+run(`Store.sb = null; Store.session = null;`);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
