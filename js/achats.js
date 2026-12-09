@@ -545,7 +545,7 @@ const Achats = {
           ls.forEach(l => { const rl = (r.lines || []).find(x => x.id === l.id); if (rl) { l.lot = rl.lot || ''; l.dluo = rl.dluo || ''; } });
           p.chk = Object.assign({}, r.chk || {}); p.ckUpd = r.upd; pulled = true;
         }
-        out.push({ id: p.id, date: p.date, upd: p.ckUpd || 0, chk: Object.assign({}, p.chk || {}), lines: ls.map(l => ({ id: l.id, label: l.label, qty: l.qty, unit: l.unit || '', cat: l.cat, meat: this._ckMeat(l), lot: l.lot || '', dluo: l.dluo || '' })) });
+        out.push({ id: p.id, date: p.date, upd: p.ckUpd || 0, chk: Object.assign({}, p.chk || {}), lines: ls.map(l => ({ id: l.id, label: l.label, qty: l.qty, unit: l.unit || '', cat: l.cat, meat: this._ckMeat(l), lot: l.lot || '', dluo: l.dluo || '', ...(l.cat === 'mastication' && l.ref ? { ref: l.ref } : {}) })) });   // ref : produit du stock (demandes d'étiquettes de l'équipe, equipe.js)
       });
       if (JSON.stringify(out) !== JSON.stringify(recs)) { Store.state.receptions = out; Store.save('receptions'); }
       if (pulled) { Store.save('purchases'); if (App.current === 'achats' && this.mode !== 'edit' && !Store._modalOpen()) try { App.rerender(); } catch (e) { console.error(e); } }

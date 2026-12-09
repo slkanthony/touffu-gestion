@@ -5,7 +5,7 @@
                  journal + instantanés quotidiens, temps réel)
    ============================================================ */
 const Store = {
-  DOMAINS: ['settings', 'catalogM', 'stockM', 'materials', 'catalogA', 'consumables', 'sales', 'clients', 'baskets', 'purchases', 'receptions', 'bank', 'journal', 'meta', 'panLearn'],   // panLearn : ce que le générateur de paniers apprend d'Antho (2026-11-19)
+  DOMAINS: ['settings', 'catalogM', 'stockM', 'materials', 'catalogA', 'consumables', 'sales', 'clients', 'baskets', 'purchases', 'receptions', 'bank', 'journal', 'meta', 'panLearn', 'team', 'todos', 'labels'],   // team / todos / labels : membres, tâches et demandes d'étiquettes (equipe.js, 2026-12-09) ; panLearn : ce que le générateur de paniers apprend d'Antho (2026-11-19)
   state: null,
   sb: null,            // client supabase
   session: null,
@@ -16,6 +16,9 @@ const Store = {
   defaults() {
     return {
       panLearn: { p: {} },
+      team: { members: [] },   // membres de l'équipe : {id (= email en minuscules), email, name, color, photo} — equipe.js
+      todos: [],       // to-do list de l'équipe : {id, title, desc, productId, lot, to ('*' = toute l'équipe | id membre), due, status todo|doing|done, by, ts, upd, updBy} — equipe.js
+      labels: [],      // demandes d'étiquettes : {id, ts, by, productId, productName, lot, dluo, src, lines:[{vId,label,qty}], note, status todo|done, applied} — equipe.js
       settings: {
         portRates: { mastication: 0, matiere: 0, conso: 0 },   // port à l'achat (%) ajouté au coût de revient pour fixer les prix
         vatRate: 20, vatActive: false, socialTaxRate: 12.3, socialTaxRateHandmade: 21.2, cardFeeRate: 1.75, stripeFeeRate: 1.5,
@@ -167,7 +170,7 @@ const Store = {
   },
 
   _saveSeq: 0,
-  DOMAIN_NAMES: { stockM: 'stock mastication', catalogM: 'fiches Prix mastication', catalogA: 'accessoires', materials: 'matières premières', consumables: 'consommables', settings: 'réglages', sales: 'ventes', clients: 'clients', baskets: 'paniers en attente', purchases: 'achats', journalAdmin: 'copies d’annulation des achats', receptions: 'réception des commandes', journal: 'journal', meta: 'infos techniques' },
+  DOMAIN_NAMES: { stockM: 'stock mastication', catalogM: 'fiches Prix mastication', catalogA: 'accessoires', materials: 'matières premières', consumables: 'consommables', settings: 'réglages', sales: 'ventes', clients: 'clients', baskets: 'paniers en attente', purchases: 'achats', journalAdmin: 'copies d’annulation des achats', receptions: 'réception des commandes', team: 'membres de l’équipe', todos: 'tâches de l’équipe', labels: 'demandes d’étiquettes', journal: 'journal', meta: 'infos techniques' },
   /* VERSIONS (audit A1, 2026-11-16) : chaque clé de `app_state` porte un numéro `rev` qui avance à chaque écriture (voir supabase_versions_2026-11-16.sql).
      · Au chargement on lit d'abord seulement les numéros (quelques octets) et on ne télécharge que les clés qui ont changé ;
      · à l'enregistrement on renvoie le numéro qu'on avait chargé : si un autre appareil a écrit entre-temps, la base refuse TOUT (voir flush / _onConflict). */
@@ -561,7 +564,7 @@ const Store = {
 
   /* ---------- sauvegarde ---------- */
   /* Domaines qu'un compte « équipe » a le droit d'enregistrer (stock + journal). */
-  TEAM_DOMAINS: ['stockM', 'materials', 'consumables', 'journal', 'meta', 'clients', 'baskets', 'receptions'],   // baskets = paniers / devis en attente (2026-10-14 : l'équipe en crée) → il faut aussi la règle RLS (supabase_schema.sql)
+  TEAM_DOMAINS: ['stockM', 'materials', 'consumables', 'journal', 'meta', 'clients', 'baskets', 'receptions', 'team', 'todos', 'labels'],   // team / todos / labels (2026-12-09) : règle RLS dans supabase_equipe_2026-12-09.sql   // baskets = paniers / devis en attente (2026-10-14 : l'équipe en crée) → il faut aussi la règle RLS (supabase_schema.sql)
 
   save(...domains) {
     if (typeof Accessoires !== 'undefined') Accessoires._famC = null;   // cache des familles de matières : périmé dès qu'on enregistre
