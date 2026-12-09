@@ -510,3 +510,37 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 }
 :root[data-theme="light"] .info-bubble { background: rgba(255, 253, 249, .97); box-shadow: 0 14px 34px -14px rgba(19, 51, 64, .45); }
 :root[data-theme="dark"] .info-bubble { background: rgba(22, 48, 60, .97); box-shadow: 0 14px 34px -12px rgba(0, 0, 0, .75); }
+
+/* ---------- Commandes du site : panier à composer, produit à associer, questionnaire (2026-12-09) ---------- */
+.woo-compose { border-left: 4px solid var(--caramel); }
+.woo-compose-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.woo-ico { flex: 0 0 auto; width: 40px; height: 40px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; background: var(--glass-soft); border: 1px solid var(--glass-border); color: var(--caramel-2); }
+.woo-compose-act { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+.woo-qcm { background: var(--well); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 14px; margin-top: 12px; }
+.woo-qcm-h { font-weight: 700; font-size: .85rem; color: var(--caramel-2); display: flex; align-items: center; gap: 6px; }
+.woo-qcm dl { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 4px 14px; margin: 6px 0 0; }
+.woo-qcm dt { color: var(--gris); font-weight: 600; font-size: .85rem; }
+.woo-qcm dd { margin: 0; white-space: pre-wrap; }
+.woo-st { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.woo-st + .woo-st { margin-top: 4px; }
+button.badge.woo-link { cursor: pointer; font: inherit; font-size: .78rem; font-weight: 700; border: 1px dashed currentColor; transition: transform .15s var(--ease); }
+button.badge.woo-link:hover, button.badge.woo-link:focus-visible { transform: translateY(-1px); }
+.wl-res { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.wl-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; min-height: 44px;
+  border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--glass-soft); color: var(--texte); font: inherit; cursor: pointer; transition: background .15s var(--ease), border-color .15s var(--ease); }
+.wl-row:hover, .wl-row:focus-visible { border-color: var(--caramel); background: var(--glass-strong); }
+@media (max-width: 860px) {
+  .woo-compose-act { margin-left: 0; width: 100%; }
+  .woo-compose-act > button { flex: 1 1 0; }
+  .woo-qcm dl { grid-template-columns: 1fr; gap: 0; }
+  .woo-qcm dd { margin-bottom: 6px; }
+  .wl-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+}
+@media (prefers-reduced-motion: reduce) { button.badge.woo-link, .wl-row { transition: none; } }
+.woo-pf-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 84px auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+.woo-pf-row input { min-width: 0; }
+.woo-pf-row input.num { text-align: right; }
+@media (max-width: 860px) {
+  .woo-pf-row { grid-template-columns: minmax(0, 1fr) 88px auto; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .woo-pf-row > input:first-child { grid-column: 1 / -1; }
+}
