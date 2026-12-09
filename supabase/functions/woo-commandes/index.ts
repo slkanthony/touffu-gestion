@@ -42,6 +42,25 @@ function sameText(a: string, b: string): boolean {   // comparaison à temps con
   return r === 0;
 }
 
+// Champs personnalisés (meta_data) lisibles par Antho : réponses du questionnaire (allergies, préférences…), options d'un produit.
+// Les champs techniques (clé commençant par « _ » ou venant d'une extension de paiement / suivi) sont ignorés. (2026-12-09)
+const META_SKIP = /^(_|is_vat_exempt|wcpdf|ppcp|stripe|wc_|woocommerce|mailpoet|pys|ga_|fb|utm|wpml|order_attribution)/i;
+// deno-lint-ignore no-explicit-any
+function metaOf(list: any): { k: string; v: string }[] {
+  if (!Array.isArray(list)) return [];
+  const out: { k: string; v: string }[] = [];
+  for (const m of list) {
+    if (!m || typeof m.key !== "string" || META_SKIP.test(m.key)) continue;
+    const raw = m.display_value ?? m.value;
+    const v = typeof raw === "string" || typeof raw === "number" ? String(raw)
+      // deno-lint-ignore no-explicit-any
+      : Array.isArray(raw) ? raw.filter((x: any) => typeof x === "string" || typeof x === "number").join(", ") : "";
+    const txt = v.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+    if (txt) out.push({ k: String(m.display_key || m.key).replace(/<[^>]*>/g, "").trim().slice(0, 120), v: txt.slice(0, 1000) });
+  }
+  return out.slice(0, 40);
+}
+
 // On ne garde que ce dont l'appli a besoin (pas de données de paiement).
 // deno-lint-ignore no-explicit-any
 function slim(o: any) {
@@ -57,6 +76,7 @@ function slim(o: any) {
     shipping_total: (Number(o.shipping_total) || 0) + (Number(o.shipping_tax) || 0),
     discount_total: (Number(o.discount_total) || 0) + (Number(o.discount_tax) || 0),
     payment: o.payment_method_title || o.payment_method || "", note: o.customer_note || "",
+    meta: metaOf(o.meta_data),   // réponses du questionnaire passées avec la commande
     billing: addr(o.billing), shipping: addr(o.shipping),
     // deno-lint-ignore no-explicit-any
     shipping_lines: (o.shipping_lines || []).map((s: any) => ({ method: s.method_title || "", total: (Number(s.total) || 0) + (Number(s.total_tax) || 0) })),
@@ -69,6 +89,7 @@ function slim(o: any) {
       subtotal: (Number(l.subtotal) || 0) + (Number(l.subtotal_tax) || 0),
       total: (Number(l.total) || 0) + (Number(l.total_tax) || 0),
       product_id: l.product_id, variation_id: l.variation_id || 0,
+      meta: metaOf(l.meta_data),   // options / réponses attachées à l'article (ex. panier personnalisé)
     })),
   };
 }

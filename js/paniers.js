@@ -44,6 +44,7 @@ const Paniers = {
   /* Commission estimée dans le bénéfice du panier (Antho 2026-11-18 : plus de choix « Paiement » ici, le vrai mode se choisit dans Ventes) :
      commande site = Stripe (payée en ligne), sinon SumUp (estimation prudente). */
   _payMode() { return this.kind === 'site' ? 'stripe' : 'sumup'; },
+  _wooLink: null,      // { recId, pid, prev } : panier personnalisé vendu sur le site en cours de composition (WooCmd.compose, 2026-12-09)
   basket: [],          // [{pId, vId, lotId, name, variant, price, qty, dluo, coeff, meat, locked}]
   maxPerProduct: 2,
 
@@ -1584,22 +1585,24 @@ const Paniers = {
       const dogs = this._dogsOf(r.name).map(d => d.name + (d.breed ? ' (' + d.breed + ')' : '')).join(', ');
       const exp = r.validUntil && r.validUntil < today;
       return `<tr${this._pendId === r.id ? ' style="background:var(--th-bg);"' : ''}>
-        <td class="col-name"${r.dv && r.dv.v ? ' style="padding-left:26px;"' : ''}${r.woo ? ` style="cursor:pointer;" title="Voir le détail de la commande" onclick="WooCmd.detail('${r.id}')"` : ''}>${r.dv && r.dv.v ? '<span class="muted">↳ </span>' : ''}<b>${U.esc(Clients.show(r.name))}</b>${r.woo ? ` <span class="badge ${r.woo.cancelled ? 'warn' : 'info'}" title="Commande arrivée du site${r.woo.date ? ' le ' + U.frDateTime(new Date(r.woo.date).getTime()) : ''}${r.woo.payment ? ' · ' + U.esc(r.woo.payment) : ''}">🌐 Site${r.woo.cancelled ? ' — annulée' : ''}</span>` : ''}${r.ready ? ` <span class="badge ok" title="Validé par ${U.esc(r.ready.by)} le ${U.frDateTime(r.ready.ts)}">✅ Prêt à traiter</span>` : ''}${r.dv && r.dv.base ? ` <span class="badge info" title="N° de devis">${Devis.no(r.dv)}</span>` : ''}${r.label ? ` <span class="badge info">${U.esc(r.label)}</span>` : ''}${dogs ? `<div class="muted" style="font-size:.8rem;">🐕 ${U.esc(dogs)}</div>` : ''}${r.note ? `<div class="muted" style="font-size:.8rem;font-style:italic;">📝 ${U.esc(r.note)}</div>` : ''}</td>
+        <td class="col-name"${r.dv && r.dv.v ? ' style="padding-left:26px;"' : ''}${r.woo ? ` style="cursor:pointer;" title="Voir le détail de la commande" onclick="WooCmd.detail('${r.id}')"` : ''}>${r.dv && r.dv.v ? '<span class="muted">↳ </span>' : ''}<b>${U.esc(Clients.show(r.name))}</b>${r.woo ? ` <span class="badge ${r.woo.cancelled ? 'warn' : 'info'}" title="Commande arrivée du site${r.woo.date ? ' le ' + U.frDateTime(new Date(r.woo.date).getTime()) : ''}${r.woo.payment ? ' · ' + U.esc(r.woo.payment) : ''}">🌐 Site${r.woo.cancelled ? ' — annulée' : ''}</span>${!r.woo.cancelled && typeof WooCmd !== 'undefined' ? (() => { const t = WooCmd.pendingPaniers(r).length, m = WooCmd.missingLines(r).length;
+          return (t ? ` <span class="badge warn" title="Panier personnalisé vendu sur le site, à composer">${U.icon('shopping-basket')} ${t > 1 ? t + ' paniers' : 'panier'} à composer</span>` : '') + (m && !App.isTeam ? ` <span class="badge warn" title="Produit sans SKU reconnu : ouvre le détail pour l'associer à un article du stock">${U.icon('link')} ${m} à associer</span>` : ''); })() : ''}` : ''}${r.ready ? ` <span class="badge ok" title="Validé par ${U.esc(r.ready.by)} le ${U.frDateTime(r.ready.ts)}">✅ Prêt à traiter</span>` : ''}${r.dv && r.dv.base ? ` <span class="badge info" title="N° de devis">${Devis.no(r.dv)}</span>` : ''}${r.label ? ` <span class="badge info">${U.esc(r.label)}</span>` : ''}${dogs ? `<div class="muted" style="font-size:.8rem;">🐕 ${U.esc(dogs)}</div>` : ''}${r.note ? `<div class="muted" style="font-size:.8rem;font-style:italic;">📝 ${U.esc(r.note)}</div>` : ''}</td>
         <td><span class="badge ${age.d >= 7 ? 'warn' : ''}">⏳ ${age.txt}</span>${r.validUntil ? `<div class="${exp ? 'warn-txt' : 'muted'}" style="font-size:.8rem;">${exp ? '⚠ expiré le ' : 'valable jusqu\'au '}${U.frDate(r.validUntil)}</div>` : ''}</td>
         <td class="num" style="white-space:nowrap;">${nb} art.<br><b>${U.eur(tot)}</b></td>
         <td style="white-space:nowrap;text-align:right;">
+          ${r.woo && !r.woo.cancelled && typeof WooCmd !== 'undefined' && WooCmd.pendingPaniers(r).length ? `<button class="btn-cta btn-sm" onclick="WooCmd.compose('${r.id}','${WooCmd.pendingPaniers(r)[0].id}')" title="Ouvre le générateur avec le budget du panier et la fiche du client">${U.icon('shopping-basket')} Composer le panier</button>` : ''}
           ${r.woo ? `<button class="btn-ghost btn-sm" onclick="WooCmd.detail('${r.id}')" title="Voir la commande : produits, adresse, téléphone, livraison">📋 Détail</button>` : `<button class="btn-ghost btn-sm" onclick="Paniers.resume('${r.id}')" title="Recharger ce panier pour le modifier">✏️ Reprendre</button>`}
           ${r.woo ? '' : `<button class="btn-ghost btn-sm" onclick="Paniers.makeVariant('${r.id}')" title="Garde ce devis tel quel et crée une variante (n° du devis + -V1, -V2…) pour changer un ou deux produits">🔀 Variante</button>
           <button class="btn-ghost btn-sm" onclick="Paniers.sharePending('${r.id}')" title="Ouvre la fenêtre « Partager » de ce devis : copier l'image ou le texte, enregistrer l'image">📤 Partager</button>`}
           ${App.isTeam
             ? `<button class="${r.ready ? 'btn-ghost' : 'btn-cta'} btn-sm" onclick="Paniers.toggleReady('${r.id}')" title="${r.ready ? 'Retirer la validation (le panier n\'est plus « prêt à traiter »)' : 'La cliente est d\'accord : Antho verra ce panier « prêt à traiter » et fera la sortie de stock'}">${r.ready ? '↩ Retirer la validation' : '✅ Valider pour la vente'}</button>`
-            : `<button class="btn-cta btn-sm" onclick="Paniers.sendToSale('${r.id}')" title="La cliente est d'accord : charge les produits dans le ticket de la page Ventes">🛒 Envoyer en vente</button>`}
+            : `<button class="${r.woo && typeof WooCmd !== 'undefined' && WooCmd.pendingPaniers(r).length ? 'btn-ghost' : 'btn-cta'} btn-sm" onclick="Paniers.sendToSale('${r.id}')" title="La cliente est d'accord : charge les produits dans le ticket de la page Ventes">🛒 Envoyer en vente</button>`}
           <button class="btn-icon" onclick="Paniers.delPending('${r.id}')" title="Supprimer">🗑️</button>
         </td></tr>`;
     }).join('');
     if (woo) return `<div class="card" id="paniersCommandesSite" style="margin-bottom:16px;border-left:4px solid var(--ok);">
       <h2>🛍️ Commandes du site (${list.length})${list.some(r => r.woo.cancelled) ? ` <span class="badge warn" style="font-size:.75rem;vertical-align:middle;">${list.filter(r => r.woo.cancelled).length} annulée${list.filter(r => r.woo.cancelled).length > 1 ? 's' : ''}</span>` : ''}</h2>
-      <p class="muted" style="margin:0 0 10px;">Commandes payées sur le site, arrivées toutes seules. Vérifie puis « 🛒 Envoyer en vente » : origine, livraison et paiement sont repris de la commande.</p>
+      <p class="muted" style="margin:0 0 10px;">Commandes payées sur le site, arrivées toutes seules. Vérifie puis « 🛒 Envoyer en vente » : origine, livraison et paiement sont repris de la commande.${App.isTeam || App.isViewer || typeof WooCmd === 'undefined' ? '' : ` <a href="javascript:void 0" onclick="WooCmd.config()">${U.icon('settings')} Paniers vendus sur le site et produits associés</a>`}</p>
       <div class="table-wrap"><table><thead><tr><th class="col-name">Client</th><th>Reçue</th><th class="num">Commande</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     </div>`;
     return `<div class="card" id="paniersAttente" style="margin-bottom:16px;border-left:4px solid var(--caramel);">
@@ -1682,7 +1685,17 @@ const Paniers = {
     Store.save('baskets', 'journal'); this.render();
     U.toast('Panier en attente supprimé.', false, entry.id);
   },
-  sendToSale(id) { const rec = this._pending().find(x => x.id === id); if (rec) this._sendRecToSale(rec); },
+  async sendToSale(id) {
+    const rec = this._pending().find(x => x.id === id); if (!rec) return;
+    // Commande du site avec un panier personnalisé pas encore composé (2026-12-09) : ses articles ne sont pas encore connus
+    const todo = rec.woo && typeof WooCmd !== 'undefined' ? WooCmd.pendingPaniers(rec) : [];
+    if (todo.length) {
+      if (await U.ask({ title: '🧺 Panier à composer', okLabel: 'Composer le panier', cancelLabel: 'Annuler',
+        html: `<p style="margin:0;">La commande n° <b>${U.esc(rec.woo.number)}</b> contient ${todo.length > 1 ? todo.length + ' paniers personnalisés' : 'le panier personnalisé <b>' + U.esc(todo[0].label) + '</b>'} pas encore composé${todo.length > 1 ? 's' : ''}. Compose-le d'abord : ses articles seront sortis du stock avec le reste de la commande.</p>` })) WooCmd.compose(rec.id, todo[0].id);
+      return;
+    }
+    this._sendRecToSale(rec);
+  },
   /* Panier composé → Ventes DIRECTEMENT, sans passer par « en attente » (vente immédiate / cliente déjà d'accord). Le panier reste ici
      tant qu'on ne le vide pas ; s'il venait d'un panier en attente, celui-ci est retiré à la validation de la vente (comme avant). */
   sendCurrentToSale() {
@@ -1871,6 +1884,7 @@ const Paniers = {
     this.basket = []; this._dropped = []; this._qtyCap = {};
     this._pendId = null; this._pendUpd = 0; this._shClient = ''; this._shLabel = ''; this._shNote = ''; this._shValid = ''; this._shMode = ''; this._balOn = true; this._dv = Devis.blank();
     this.proposals = null;
+    if (this._wooLink) { this.kind = 'site'; this.budget = U.num(this._wooLink.budget) || this.budget; this.livraison = 0; this.reduction = 0; this.reductionCode = ''; }   // panier d'une commande du site en cours : on garde son budget
   },
   pickProposal(idx) {
     if (!this.proposals || !this.proposals[idx]) return;
@@ -2092,7 +2106,7 @@ const Paniers = {
   /* Brouillon : le panier en cours (et sa cliente) survit à un rechargement de la page, un changement de fenêtre ou une fermeture d'onglet. « Vider » l'efface. */
   _DK: 'touffu_paniers_draft',
   _draft() {
-    const keys = ['basket', 'proposals', 'client', '_pendId', '_pendUpd', '_dv', '_balOn', '_shClient', '_shLabel', '_shNote', '_shValid', '_shMode', '_dropped', '_qtyCap'];   // + écartés / plafonds (Antho 2026-11-19 : gardés après F5)
+    const keys = ['basket', 'proposals', 'client', '_pendId', '_pendUpd', '_dv', '_balOn', '_shClient', '_shLabel', '_shNote', '_shValid', '_shMode', '_dropped', '_qtyCap', '_wooLink'];   // + écartés / plafonds (Antho 2026-11-19 : gardés après F5)
     try {
       if (!this._draftLoaded) {
         this._draftLoaded = true;
@@ -2109,7 +2123,7 @@ const Paniers = {
   _adoptDraft(raw) {
     try {
       const d = JSON.parse(raw || 'null'); if (!d) return;
-      ['basket', 'proposals', 'client', '_pendId', '_pendUpd', '_dv', '_balOn', '_shClient', '_shLabel', '_shNote', '_shValid', '_shMode', '_dropped', '_qtyCap'].forEach(k => { if (k in d) this[k] = d[k]; });
+      ['basket', 'proposals', 'client', '_pendId', '_pendUpd', '_dv', '_balOn', '_shClient', '_shLabel', '_shNote', '_shValid', '_shMode', '_dropped', '_qtyCap', '_wooLink'].forEach(k => { if (k in d) this[k] = d[k]; });
       if (!Array.isArray(this._dropped)) this._dropped = []; if (!this._qtyCap || typeof this._qtyCap !== 'object') this._qtyCap = {};
       this._draftLoaded = true;
       if (typeof App !== 'undefined' && App.current === 'paniers') App.rerender();   // garde le champ en cours de saisie (App.rerender)
@@ -2275,6 +2289,7 @@ const Paniers = {
     App.mount(`
       <div class="view-title"><h1>🧺 Paniers personnalisés</h1><span class="sub">Compose un panier mixte de mastication en fonction du budget, des préférences du chien et de la rentabilité.</span></div>
 
+      ${this._wooLink && typeof WooCmd !== 'undefined' ? WooCmd.composeBanner() : ''}
       ${this._pendingCard(true)}${this._pendingCard()}
       <div class="paniers-layout">
 
@@ -2413,14 +2428,14 @@ const Paniers = {
                 <button class="btn-ghost btn-sm" style="display:block;width:100%;text-align:left;margin:2px 0;" onclick="Paniers.menuDo('share')" title="Fenêtre propre à montrer au client : produit, variante et prix TTC, avec les options d'affichage">⚙️ Aperçu et options…</button>
               </div>
             </div>
-            <button class="btn-ghost btn-sm" onclick="Paniers.makeVariant()" title="Crée une variante de ce devis (n° du devis + -V1, -V2…) : tu gardes le panier de base et tu changes un ou deux produits">🔀 Variante</button>
+            ${this._wooLink ? `<button class="btn-cta btn-sm" onclick="WooCmd.attachComposed()" title="Ajoute ce panier aux articles de la commande du site ; « Envoyer en vente » les sortira du stock">${U.icon('circle-check')} Valider pour la commande</button>` : `<button class="btn-ghost btn-sm" onclick="Paniers.makeVariant()" title="Crée une variante de ce devis (n° du devis + -V1, -V2…) : tu gardes le panier de base et tu changes un ou deux produits">🔀 Variante</button>
             ${App.isTeam
               ? `<button class="btn-cta btn-sm" onclick="Paniers.validateCurrent()" title="La cliente est d'accord : range le panier en attente et le marque « prêt à traiter » pour Antho (c'est lui qui fait la sortie de stock)">✅ Valider pour la vente</button>`
               : `<button class="btn-cta btn-sm" onclick="Paniers.sendCurrentToSale()" title="Charge ce panier dans le ticket de la page Ventes (rien n'est déduit tant que tu n'as pas validé la vente)">🛒 Envoyer en vente</button>`}
-            <button class="btn-cta btn-sm" onclick="Paniers.quickPending()" title="Range le devis dans « Paniers en attente » et repart à vide">💾 Mettre en attente</button>
+            <button class="btn-cta btn-sm" onclick="Paniers.quickPending()" title="Range le devis dans « Paniers en attente » et repart à vide">💾 Mettre en attente</button>`}
           </div>` : ''}
         </div>
-        ${this.basket.length ? `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px;"><div class="pan-bal">${this._balBox()}</div><span class="badge info" id="pan_dvno" title="N° de devis (définitif à la copie ou à la mise en attente)">Devis n° ${U.esc(this._shareData().no)}</span></div>` : ''}
+        ${this.basket.length && !this._wooLink ? `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px;"><div class="pan-bal">${this._balBox()}</div><span class="badge info" id="pan_dvno" title="N° de devis (définitif à la copie ou à la mise en attente)">Devis n° ${U.esc(this._shareData().no)}</span></div>` : ''}
 
         ${this._shortHTML()}
         <div class="kpi-row" id="pan_kpi" style="margin-bottom:16px;">

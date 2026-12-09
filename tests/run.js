@@ -924,7 +924,51 @@ eq('41b SKU mis à jour retiré de la liste', run(`Store.state.settings.wooStock
 run(`Store.sb = null; Store.session = null;`);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 43. COMMANDES DU SITE : PANIERS PERSONNALISÉS, PRODUITS ASSOCIÉS À LA MAIN, QUESTIONNAIRE (2026-12-09) ══════════ */
+function t43() {
+  reset();
+  sandbox.__stock = [sp('m', 'Museau', { price: 6 }), sp('o', 'Oreille', { price: 4 })]; sandbox.__stock[0].variants[0].sku = 'MUS-1';
+  run(`Store.state.stockM = __stock; Store.state.catalogA = []; Store.state.clients = []; Store.state.baskets = [];
+       Store.state.settings.wooPaniers = [{ id: 'pm', sku: 'PANIER-M', name: 'Panier M', budget: 40 }];`);
+  /* Panier M (SKU déclaré) payé 40 € + 1 museau + 1 « Bâton de Noël » sans SKU ; QCM sur la commande et sur la ligne du panier. */
+  sandbox.__o4 = { id: 801, number: '3001', status: 'processing', billing: { first_name: 'Zoé', last_name: 'Roux' }, shipping: {},
+    meta: [{ k: 'Allergies', v: 'poulet' }],
+    items: [{ name: 'Panier M', sku: 'panier-m', qty: 1, subtotal: 40, total: 40, meta: [{ k: 'Taille du chien', v: 'Moyen' }] },
+            { name: 'Museau', sku: 'MUS-1', qty: 1, subtotal: 6, total: 6 }, { name: 'Bâton de Noël', sku: '', qty: 2, subtotal: 10, total: 10 }] };
+  let r = run(`(() => { const w = WooCmd.toBasket(__o4); Store.state.baskets.push(w.rec); return w; })()`);
+  eq('43a panier du site reconnu par son SKU (pas « sans SKU »)', r.missing.map(l => l.name), ['Bâton de Noël']);
+  eq('43a panier à composer : budget du réglage, prix payé', run(`WooCmd.pendingPaniers(Store.state.baskets[0]).map(p => [p.label, p.budget, p.paid])`), [['Panier M', 40, 40]]);
+  eq('43a seuls les articles du stock sont dans la commande', r.rec.items.map(i => i.pId), ['m']);
+  eq('43a note : produit à associer + panier à composer', /sans SKU reconnu.*Bâton de Noël.*Panier\(s\) à composer : Panier M/.test(r.rec.note), true);
+  eq('43e réponses du questionnaire gardées', [r.rec.woo.meta, r.rec.woo.lines[0].meta], [[{ k: 'Allergies', v: 'poulet' }], [{ k: 'Taille du chien', v: 'Moyen' }]]);
+  /* Association manuelle : « Bâton de Noël » → Oreille. La commande ouverte est complétée, l'avertissement disparaît, et la suivante est rangée toute seule. */
+  run(`WooCmd.link(Store.state.baskets[0].woo.lines[2], 'M|o|ov')`);
+  const b0 = run(`Store.state.baskets[0]`);
+  eq('43b commande ouverte complétée (2 × prix payé 5 €)', b0.items.map(i => [i.pId, i.qty, i.price]), [['m', 1, 6], ['o', 2, 5]]);
+  eq('43b plus d\'avertissement « sans SKU »', [/sans SKU/.test(b0.note), /Panier\(s\) à composer/.test(b0.note)], [false, true]);
+  eq('43b association mémorisée par nom', run(`WooCmd.links()['nom:baton de noel']`), 'M|o|ov');
+  const r2 = run(`WooCmd.toBasket(Object.assign({}, __o4, { id: 802, number: '3002', items: [{ name: 'Bâton  de noël', sku: '', qty: 1, subtotal: 5, total: 5 }] }))`);
+  eq('43c commande suivante rangée toute seule', [r2.missing.length, r2.rec.items.map(i => i.pId)], [0, ['o']]);
+  /* Panier composé (2 museaux 6 € + 7 oreilles 4 € = 40 € ; puis 41 € → ramené à 40 € payés) rattaché à la commande. */
+  const pid = run(`Store.state.baskets[0].woo.paniers[0].id`);
+  sandbox.__bk = [{ kind: 'M', pId: 'm', vId: 'v1', name: 'Museau', price: 6, qty: 2 }, { kind: 'M', pId: 'o', vId: 'v1', name: 'Oreille', price: 4, qty: 7 }, { kind: 'M', pId: 'o', vId: 'v2', name: 'Oreille', price: 1, qty: 1 }];
+  const ci = run(`WooCmd.composedItems(__bk, 40, '${pid}')`);
+  eq('43d prix ramenés au montant payé (41 € → 40 €)', Math.round(ci.reduce((a, i) => a + i.price * i.qty, 0) * 100) / 100, 40);
+  eq('43d prix du stock gardés pour recomposer', ci.map(i => i.price0), [6, 4, 1]);
+  run(`App.current = 'woo'; Paniers.render = function () {}; Paniers._wooLink = { recId: Store.state.baskets[0].id, pid: '${pid}', prev: { kind: 'vente', budget: 30 }, budget: 40 }; Paniers.basket = __bk.slice(0, 2);`);
+  run(`WooCmd.attachComposed()`);
+  const b1 = run(`Store.state.baskets[0]`);
+  eq('43d panier rattaché : articles ajoutés à la commande', b1.items.filter(i => i.wooPanier === pid).map(i => [i.pId, i.qty, i.price]), [['m', 2, 6], ['o', 7, 4]]);
+  eq('43d plus de panier à composer, note à jour', [run(`WooCmd.pendingPaniers(Store.state.baskets[0]).length`), /Panier\(s\) à composer/.test(b1.note)], [0, false]);
+  eq('43d générateur remis comme avant', run(`[Paniers._wooLink, Paniers.kind, Paniers.budget, Paniers.basket.length]`), [null, 'vente', 30, 0]);
+  /* Ancienne commande (importée avant cette version, sans v: 2) : une ligne au SKU connu y est déjà, on ne la rajoute pas. */
+  run(`Store.state.baskets = [{ id: 'old', items: [{ kind: 'M', pId: 'm', vId: 'v1', qty: 1, price: 6 }], note: '⚠️ Article(s) sans SKU reconnu dans le stock, à ajouter à la main : 1× Bâton de Noël (sans SKU). Livraison : Colissimo.',
+       woo: { id: 900, number: '900', lines: [{ name: 'Museau', sku: 'MUS-1', qty: 1, total: 6 }, { name: 'Bâton de Noël', sku: '', qty: 1, total: 5 }] } }]; WooCmd.applyAll();`);
+  eq('43f ancienne commande : SKU connu pas doublé, association appliquée', run(`Store.state.baskets[0].items.map(i => i.pId)`), ['m', 'o']);
+  eq('43f ancienne note nettoyée, livraison gardée', run(`Store.state.baskets[0].note`), 'Livraison : Colissimo.');
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

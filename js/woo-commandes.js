@@ -107,40 +107,298 @@ const WooCmd = {
     } catch (e) { console.warn('WooCmd import', row.id, e); await this._release(row.id); return null; }
   },
 
-  /* Commande (forme de l'Edge Function) → { rec (panier en attente), client, missing (lignes sans SKU reconnu) }. Pur calcul + fiche client. */
+  /* Commande (forme de l'Edge Function) → { rec (panier en attente), client, missing (lignes sans SKU reconnu) }. Pur calcul + fiche client.
+     Chaque ligne du site est rangée (2026-12-09) : article du stock (par SKU, sinon par l'association mémorisée — voir link()), panier personnalisé
+     à composer (SKU déclaré dans les réglages — voir paniersCfg()), ou « sans SKU reconnu » (à associer d'un clic dans le détail). */
   toBasket(o) {
     const b = o.billing || {}, s = o.shipping || {};
     const first = String(b.first_name || s.first_name || '').trim(), last = String(b.last_name || s.last_name || '').trim();
     const fullName = (first + ' ' + last).trim() || String(b.email || '').trim() || 'Client site n° ' + (o.number || o.id);
     const client = this._client(fullName, o);
-    const units = Ventes.units(), bySku = new Map();
-    units.forEach(u => { const k = String(u.sku || '').trim().toUpperCase(); if (k && !bySku.has(k)) bySku.set(k, u); });
-    const items = [], missing = [];
-    (o.items || []).forEach(l => {
-      const qty = U.num(l.qty); if (qty <= 0) return;
-      const price = Math.round(U.num(l.subtotal || l.total) / qty * 100) / 100;   // prix TTC payé, AVANT code promo (la réduction est appliquée à part)
-      const u = bySku.get(String(l.sku || '').trim().toUpperCase());
-      if (!u) { missing.push(l); return; }
-      items.push(u.kind === 'A'
-        ? { kind: 'A', pId: u.pId, vId: '', lotId: '', sku: u.sku, name: u.name, variant: u.label || '', price, qty, coeff: 0, meat: '' }
-        : { kind: 'M', pId: u.pId, vId: u.vId, lotId: '', sku: u.sku, name: u.name, variant: u.label || '', price, qty, dluo: '', coeff: 0, meat: u.type || '' });
-    });
     const sub = (o.items || []).reduce((a, l) => a + U.num(l.subtotal || l.total), 0);
     const reduction = sub > 0 && U.num(o.discount_total) > 0 ? Math.round(U.num(o.discount_total) / sub * 10000) / 100 : 0;
     const shipLine = (o.shipping_lines || [])[0], pickup = shipLine && /retrait|click|collect|sur place/i.test(shipLine.method || '');
-    const notes = [];
-    if (missing.length) notes.push('⚠️ Article(s) sans SKU reconnu dans le stock, à ajouter à la main : ' + missing.map(l => `${U.qty(l.qty)}× ${l.name}${l.sku ? ' (SKU ' + l.sku + ')' : ' (sans SKU)'}`).join(', ') + '.');
-    if (shipLine && shipLine.method) notes.push('Livraison : ' + shipLine.method + '.');
-    if (o.note) notes.push('Note du client : ' + o.note);
     const now = Date.now();
     const rec = {
       id: U.uid(), ts: now, updated: now, dv: Devis.blank(), name: client ? client.name : fullName,
-      label: 'Commande site n° ' + (o.number || o.id), note: notes.join(' '), validUntil: '', mode: pickup ? 'clickcollect' : 'livraison', balOn: false,
-      items, budget: Math.round(sub * 100) / 100, livraison: Math.round(U.num(o.shipping_total) * 100) / 100, reduction, reductionCode: this._code(o.coupons),
+      label: 'Commande site n° ' + (o.number || o.id), note: '', validUntil: '', mode: pickup ? 'clickcollect' : 'livraison', balOn: false,
+      items: [], budget: Math.round(sub * 100) / 100, livraison: Math.round(U.num(o.shipping_total) * 100) / 100, reduction, reductionCode: this._code(o.coupons),
       nbChiens: 1, dropped: [], qtyCap: {},
-      woo: { id: o.id, number: String(o.number || o.id), date: o.date || '', total: U.num(o.total), payment: o.payment || '', status: o.status || '', ...this._detailOf(o) }
+      woo: { id: o.id, number: String(o.number || o.id), date: o.date || '', total: U.num(o.total), payment: o.payment || '', status: o.status || '', v: 2, ...this._detailOf(o) }
     };
-    return { rec, client, missing };
+    this.applyLines(rec);
+    const notes = [this._missingNote(rec), this._panierNote(rec)].filter(Boolean);
+    if (shipLine && shipLine.method) notes.push('Livraison : ' + shipLine.method + '.');
+    if (o.note) notes.push('Note du client : ' + o.note);
+    rec.note = notes.join(' ');
+    return { rec, client, missing: this.missingLines(rec).map(i => (o.items || [])[i]) };
+  },
+
+  /* ---------- Lignes de la commande : stock, panier personnalisé, ou à associer (Antho 2026-12-09) ---------- */
+  _nk(s) { return U.normSearch(String(s || '')).replace(/[^a-z0-9]+/g, ' ').trim(); },
+  _skuKey(v) { return String(v || '').trim().toUpperCase(); },
+  _unitsBy() {
+    const units = Ventes.units(), bySku = new Map(), byKey = new Map();
+    units.forEach(u => { const k = this._skuKey(u.sku); if (k && !bySku.has(k)) bySku.set(k, u); byKey.set(u.key, u); });
+    return { bySku, byKey };
+  },
+  /* Associations mémorisées : { 'sku:ABC' | 'nom:panier de noel' : clé d'article du stock ('M|pId|vId' ou 'A|pId') } */
+  links() { const S = Store.state.settings || {}; return S.wooLinks && typeof S.wooLinks === 'object' ? S.wooLinks : {}; },
+  _linkKeys(l) { const k = [], sku = this._skuKey(l.sku), nk = this._nk(l.name); if (sku) k.push('sku:' + sku); if (nk) k.push('nom:' + nk); return k; },
+  /* Article du stock d'une ligne du site : par son SKU, sinon par une association mémorisée (SKU du site d'abord, puis nom) */
+  unitOf(l, by) {
+    by = by || this._unitsBy();
+    const u = by.bySku.get(this._skuKey(l.sku)); if (u) return u;
+    const L = this.links();
+    for (const k of this._linkKeys(l)) if (L[k] && by.byKey.get(L[k])) return by.byKey.get(L[k]);
+    return null;
+  },
+  /* Paniers personnalisés vendus sur le site : [{ id, sku, name, budget }] (SKU fixe sur WooCommerce, contenu composé à la main) */
+  paniersCfg() { const S = Store.state.settings || {}; return Array.isArray(S.wooPaniers) ? S.wooPaniers : []; },
+  panierCfgOf(l) { const k = this._skuKey(l.sku); return k ? this.paniersCfg().find(c => this._skuKey(c.sku) === k) || null : null; },
+  _item(u, price, qty) {
+    return u.kind === 'A'
+      ? { kind: 'A', pId: u.pId, vId: '', lotId: '', sku: u.sku, name: u.name, variant: u.label || '', price, qty, coeff: 0, meat: '' }
+      : { kind: 'M', pId: u.pId, vId: u.vId, lotId: '', sku: u.sku, name: u.name, variant: u.label || '', price, qty, dluo: '', coeff: 0, meat: u.type || '' };
+  },
+  _unitPrice(l) { const q = U.num(l.qty); return q > 0 ? Math.round(U.num(l.subtotal || l.total) / q * 100) / 100 : 0; },   // prix TTC payé, AVANT code promo (la réduction est appliquée à part)
+  /* Range chaque ligne pas encore traitée de la commande : article du stock → ajouté au panier ; panier personnalisé → « à composer ».
+     Commandes importées avant 2026-12-09 (sans v: 2) : une ligne dont le SKU est connu y est déjà. Renvoie le nombre de lignes rangées. */
+  applyLines(rec, by) {
+    const w = rec.woo; if (!w || !Array.isArray(w.lines)) return 0;
+    by = by || this._unitsBy();
+    let n = 0;
+    w.lines.forEach((l, i) => {
+      if (l.ok || l.linked || l.panier || U.num(l.qty) <= 0) return;
+      if (w.v !== 2 && by.bySku.has(this._skuKey(l.sku))) { l.ok = true; return; }
+      const cfg = this.panierCfgOf(l);
+      if (cfg) {
+        l.panier = true; w.paniers = w.paniers || [];
+        for (let k = 0; k < U.num(l.qty); k++) w.paniers.push({ id: U.uid(), line: i, label: cfg.name || l.name, sku: cfg.sku, budget: U.num(cfg.budget) || this._unitPrice(l), paid: this._unitPrice(l), done: null });
+        n++; return;
+      }
+      const u = this.unitOf(l, by); if (!u) return;
+      rec.items.push(Object.assign(this._item(u, this._unitPrice(l), U.num(l.qty)), { wooLine: i }));
+      if (by.bySku.has(this._skuKey(l.sku)) && by.bySku.get(this._skuKey(l.sku)) === u) l.ok = true; else l.linked = u.key;
+      n++;
+    });
+    return n;
+  },
+  missingLines(rec) { const w = rec.woo || {}; return (w.lines || []).map((l, i) => (!l.ok && !l.linked && !l.panier && U.num(l.qty) > 0 ? i : -1)).filter(i => i >= 0); },
+  pendingPaniers(rec) { return ((rec.woo || {}).paniers || []).filter(p => !p.done); },
+  _missingNote(rec) {
+    const m = this.missingLines(rec).map(i => rec.woo.lines[i]);
+    return m.length ? '⚠️ Article(s) sans SKU reconnu dans le stock, à ajouter à la main : ' + m.map(l => `${U.qty(l.qty)}× ${l.name}${l.sku ? ' (SKU ' + l.sku + ')' : ' (sans SKU)'}`).join(', ') + '.' : '';
+  },
+  _panierNote(rec) {
+    const p = this.pendingPaniers(rec);
+    return p.length ? '🧺 Panier(s) à composer : ' + p.map(x => `${x.label} (${U.eur(x.budget)})`).join(', ') + '.' : '';
+  },
+  /* Remet à jour les deux avertissements en tête de la note (le reste — livraison, note du client — est gardé tel quel) */
+  _refreshNote(rec) {
+    const rest = String(rec.note || '').replace(/(⚠️ Article\(s\) sans SKU reconnu[^:]*|🧺 Panier\(s\) à composer) : .*?\.(?=\s(?:⚠️ Article|🧺 Panier|Livraison :|Note du client :)|\s*$)/g, '').replace(/\s+/g, ' ').trim();
+    rec.note = [this._missingNote(rec), this._panierNote(rec), rest].filter(Boolean).join(' ');
+  },
+  /* Range les lignes de toutes les commandes du site ouvertes (après une association ou un nouveau panier déclaré). Renvoie les paniers touchés. */
+  applyAll() {
+    const by = this._unitsBy(), hit = [];
+    (Store.state.baskets || []).forEach(rec => {
+      if (!rec.woo || rec.woo.cancelled) return;
+      if (this.applyLines(rec, by)) { this._refreshNote(rec); rec.updated = Date.now(); hit.push(rec); }
+    });
+    return hit;
+  },
+
+  /* 🔗 Associer une ligne « sans SKU » à un article du stock : chercher un article ou taper un SKU. Mémorisé pour les prochaines commandes. */
+  _pk: null,
+  linkLine(recId, i) {
+    const rec = (Store.state.baskets || []).find(b => b.id === recId && b.woo), l = rec && rec.woo.lines && rec.woo.lines[i];
+    if (!l) return;
+    if (App.isTeam || App.isViewer) { U.toast('Seul le compte administrateur peut associer un produit du site.', true); return; }
+    this._pk = { recId, i, q: '' };
+    const body = `
+      <p style="margin:0 0 10px;">Produit du site : <b>${U.esc(l.name)}</b>${l.sku ? ` <span class="badge warn">SKU ${U.esc(l.sku)}</span>` : ' <span class="badge warn">sans SKU</span>'}</p>
+      <div class="fg"><label>Chercher l'article du stock (nom, variante ou SKU)</label>
+        <input id="wl_q" type="text" autocomplete="off" placeholder="ex. oreille de boeuf, MUS-1…" oninput="WooCmd._pkSearch(this.value)"></div>
+      <div id="wl_res" class="wl-res"></div>
+      <p class="muted help mb0" style="margin-top:10px;">L'association est retenue : les prochaines commandes avec ce produit${l.sku ? ' (même SKU ou même nom)' : ' (même nom)'} seront rangées toutes seules. Tu peux la retirer dans <b>Synchro → Réglages des commandes du site</b>.</p>`;
+    U.modal({ title: U.icon('link') + ' Associer à un article du stock', body, hideOk: true, onCancel: () => setTimeout(() => this.detail(recId), 50) });
+    this._pkSearch('');
+    setTimeout(() => { const q = document.getElementById('wl_q'); if (q) q.focus(); }, 30);
+  },
+  _pkSearch(q) {
+    if (!this._pk) return;
+    this._pk.q = q = String(q || '').trim();
+    const box = document.getElementById('wl_res'); if (!box) return;
+    const units = Ventes.units(), skuHit = q && units.find(u => this._skuKey(u.sku) === this._skuKey(q));
+    const list = q ? U.rank(units, q, u => u.name + ' ' + (u.label || '') + ' ' + (u.sku || '')).slice(0, 30) : [];
+    if (skuHit && !list.includes(skuHit)) list.unshift(skuHit);
+    box.innerHTML = !q ? '<p class="muted" style="margin:6px 2px;">Tape quelques lettres du nom, ou le SKU exact.</p>'
+      : list.length ? list.map(u => `<button type="button" class="wl-row" onclick="WooCmd._pkPick('${U.esc(u.key)}')"><span><b>${U.esc(u.name)}</b> <span class="muted">${U.esc(u.label || '')}</span></span><span class="muted num">${u.sku ? U.esc(u.sku) + ' · ' : ''}stock ${U.qty(U.num(u.availG) + U.num(u.availE))}</span></button>`).join('')
+      : '<p class="muted" style="margin:6px 2px;">Aucun article ne correspond.</p>';
+  },
+  _pkPick(key) {
+    const pk = this._pk; if (!pk) return;
+    const rec = (Store.state.baskets || []).find(b => b.id === pk.recId && b.woo), l = rec && rec.woo.lines[pk.i];
+    const u = Ventes.units().find(x => x.key === key); if (!l || !u) return;
+    const r = this.link(l, key);
+    this._pk = null; U.closeModal();
+    U.toast(`${U.icon('link')} « ${l.name} » associé à ${u.name}${u.label ? ' ' + u.label : ''}${r.length > 1 ? ` — ${r.length} commandes mises à jour` : ''}. Retenu pour les prochaines commandes.`.replace(/<[^>]*>/g, '').trim(), false, r.entry && r.entry.id);
+    if (App.current === 'paniers') App.rerender();
+    setTimeout(() => this.detail(rec.id), 50);
+  },
+  /* Mémorise l'association (réglages) et range aussitôt cette ligne dans toutes les commandes ouvertes. Renvoie les paniers touchés (+ .entry du journal). */
+  link(l, unitKey) {
+    const S = Store.state.settings, L = Object.assign({}, this.links());
+    this._linkKeys(l).forEach(k => { L[k] = unitKey; });
+    S.wooLinks = L;
+    const hit = this.applyAll();
+    const u = this._unitsBy().byKey.get(unitKey);
+    const entry = Store.log('panier', `Produit du site « ${l.name} » associé à ${u ? u.name + (u.label ? ' ' + u.label : '') : unitKey}${hit.length ? ` (${hit.length} commande${hit.length > 1 ? 's' : ''} du site mise${hit.length > 1 ? 's' : ''} à jour)` : ''}`);
+    Store.save('settings', 'baskets', 'journal');
+    hit.entry = entry;
+    return hit;
+  },
+  unlink(k) {
+    const L = Object.assign({}, this.links()); if (!(k in L)) return;
+    delete L[k]; Store.state.settings.wooLinks = L; Store.save('settings');
+    this._cfgRender();
+  },
+
+  /* ---------- 🧺 Panier personnalisé vendu sur le site → composé dans le générateur, puis rattaché à la commande ---------- */
+  compose(recId, pid) {
+    const rec = (Store.state.baskets || []).find(b => b.id === recId && b.woo), p = rec && (rec.woo.paniers || []).find(x => x.id === pid);
+    if (!p) return;
+    const go = () => {
+      U.closeModal();
+      if (App.current !== 'paniers') App.go('paniers');   // d'abord : la page recharge ses réglages et son brouillon, puis on prépare le panier
+      const prev = Paniers._wooLink ? Paniers._wooLink.prev : { kind: Paniers.kind, budget: Paniers.budget };
+      Paniers._wooLink = { recId, pid, prev, budget: U.num(p.budget) };
+      Paniers.resetWork();   // garde le type « Commande site » et le budget du panier (voir Paniers.resetWork)
+      const again = rec.items.filter(it => it.wooPanier === pid);
+      if (again.length) Paniers.basket = JSON.parse(JSON.stringify(again)).map(it => { it.price = U.num(it.price0 || it.price); delete it.price0; delete it.wooPanier; return it; });   // recomposer : on repart du panier déjà fait, aux prix du stock
+      Paniers.setClient(rec.name);   // fiche client : viandes évitées, allergies… (redessine la page)
+      // déjà payé sur le site : pas de réduction habituelle du client sur ce panier
+      if (Paniers.reduction) { Paniers.reduction = 0; Paniers.reductionCode = ''; Paniers._redAuto = false; Paniers.render(); }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      U.toast(again.length ? 'Panier rechargé : modifie-le puis « Valider pour la commande ».' : `Budget ${U.eur(p.budget)} prêt : « Générer le panier », puis « Valider pour la commande ».`);
+    };
+    if (Paniers.basket.length && !(Paniers._wooLink && Paniers._wooLink.pid === pid)) {
+      U.confirm('Le panier en cours de composition sera remplacé. Continuer ?', { okLabel: 'Remplacer' }).then(ok => { if (ok) go(); });
+    } else go();
+  },
+  /* Le panier composé est rattaché à la commande : ses articles rejoignent ceux de la commande (l'envoi en vente les sortira du stock).
+     Leurs prix sont ramenés au prorata pour que le panier vaille exactement ce que le client a payé (le ticket = le montant encaissé). */
+  composedItems(basket, paid, pid) {
+    const items = JSON.parse(JSON.stringify(basket || [])).filter(it => U.num(it.qty) > 0);
+    const tot = items.reduce((a, it) => a + U.num(it.price) * U.num(it.qty), 0);
+    const f = tot > 0 && U.num(paid) > 0 ? U.num(paid) / tot : 1;
+    items.forEach(it => { it.price0 = U.num(it.price); it.price = Math.round(U.num(it.price) * f * 100) / 100; it.wooPanier = pid; delete it.locked; });
+    // l'arrondi au centime peut laisser quelques centimes d'écart : corrigés sur une ligne de quantité 1 si possible
+    const diff = Math.round((U.num(paid) - items.reduce((a, it) => a + it.price * U.num(it.qty), 0)) * 100) / 100;
+    const one = items.find(it => U.num(it.qty) === 1);
+    if (f !== 1 && diff && one) one.price = Math.round((one.price + diff) * 100) / 100;
+    return items;
+  },
+  attachComposed() {
+    const lk = Paniers._wooLink; if (!lk) return;
+    const rec = (Store.state.baskets || []).find(b => b.id === lk.recId && b.woo), p = rec && (rec.woo.paniers || []).find(x => x.id === lk.pid);
+    if (!p) { U.toast('Cette commande du site n\'est plus en attente.', true); this.cancelCompose(); return; }
+    if (!Paniers.basket.length) { U.toast('Le panier est vide : génère-le ou ajoute des produits.', true); return; }
+    const snap = Store.snapshot('baskets', rec);
+    const items = this.composedItems(Paniers.basket, p.paid || p.budget, p.id);
+    rec.items = rec.items.filter(it => it.wooPanier !== p.id).concat(items);
+    p.done = { ts: Date.now(), n: items.reduce((a, it) => a + U.num(it.qty), 0) };
+    this._refreshNote(rec); rec.updated = Date.now(); delete rec.ready;
+    const entry = Store.log('panier', `Panier « ${p.label} » composé pour la commande site n° ${rec.woo.number} — ${rec.name} (${p.done.n} article${p.done.n > 1 ? 's' : ''})`, { type: 'restoreItem', data: snap });
+    Store.save('baskets', 'journal');
+    this._endCompose();
+    U.toast(`${U.icon('circle-check')} Panier rattaché à la commande n° ${rec.woo.number}. « Envoyer en vente » sortira ses articles du stock.`.replace(/<[^>]*>/g, '').trim(), false, entry.id);
+    setTimeout(() => this.detail(rec.id), 60);
+  },
+  cancelCompose() { this._endCompose(); },
+  _endCompose() {
+    const prev = Paniers._wooLink && Paniers._wooLink.prev;
+    Paniers.resetWork(); Paniers._wooLink = null;
+    if (prev) { Paniers.kind = prev.kind; Paniers.budget = prev.budget; }
+    Paniers._draft();
+    if (App.current === 'paniers') Paniers.render();
+  },
+  /* Bandeau en tête du générateur pendant la composition d'un panier du site */
+  composeBanner() {
+    const lk = Paniers._wooLink; if (!lk) return '';
+    const rec = (Store.state.baskets || []).find(b => b.id === lk.recId && b.woo), p = rec && (rec.woo.paniers || []).find(x => x.id === lk.pid);
+    if (!p) return '';
+    const l = (rec.woo.lines || [])[p.line] || {};
+    return `<div class="card woo-compose" style="margin-bottom:16px;">
+      <div class="woo-compose-head">
+        <span class="woo-ico">${U.icon('shopping-basket')}</span>
+        <div style="flex:1;min-width:200px;">
+          <h2 style="margin:0;">Panier pour la commande du site n° ${U.esc(rec.woo.number)}</h2>
+          <div class="muted">${U.esc(Clients.show(rec.name))} · <b>${U.esc(p.label)}</b> · payé <b class="num">${U.eur(p.paid || p.budget)}</b>${U.num(p.budget) !== U.num(p.paid) && p.paid ? ` · budget <b class="num">${U.eur(p.budget)}</b>` : ''}</div>
+        </div>
+        <div class="woo-compose-act">
+          <button class="btn-ghost btn-sm" onclick="WooCmd.cancelCompose()" title="Quitte la composition sans rien changer à la commande">Annuler</button>
+          <button class="btn-cta btn-sm" onclick="WooCmd.attachComposed()" ${Paniers.basket.length ? '' : 'disabled'} title="Ajoute ce panier aux articles de la commande ; « Envoyer en vente » les sortira du stock">${U.icon('circle-check')} Valider pour la commande</button>
+        </div>
+      </div>
+      ${this._qcmHTML(rec, [p.line], true)}
+    </div>`;
+  },
+  /* Réponses du questionnaire (champs de la commande + options des lignes). lines = indices des lignes à montrer (toutes si absent). */
+  _qcmHTML(rec, lines, compact) {
+    const w = rec.woo || {}, blocks = [];
+    if ((w.meta || []).length) blocks.push({ t: '', m: w.meta });
+    (w.lines || []).forEach((l, i) => { if ((!lines || lines.includes(i)) && (l.meta || []).length) blocks.push({ t: l.name, m: l.meta }); });
+    if (!blocks.length) return compact ? '' : '';
+    return `<div class="woo-qcm${compact ? ' mt' : ''}">
+      <div class="woo-qcm-h">${U.icon('clipboard-list')} Réponses du questionnaire</div>
+      ${blocks.map(b => `${b.t && blocks.length > 1 ? `<div class="muted" style="font-size:.8rem;font-weight:700;margin-top:6px;">${U.esc(b.t)}</div>` : ''}<dl>${b.m.map(x => `<dt>${U.esc(x.k)}</dt><dd>${U.esc(x.v)}</dd>`).join('')}</dl>`).join('')}
+    </div>`;
+  },
+
+  /* ---------- ⚙️ Réglages : paniers vendus sur le site + associations mémorisées ---------- */
+  _cfgDraft: null,
+  config() {
+    if (App.isTeam || App.isViewer) return;
+    this._cfgDraft = this.paniersCfg().map(c => ({ ...c }));
+    U.modal({ title: U.icon('settings') + ' Réglages des commandes du site', wide: true, okLabel: 'Enregistrer', body: '<div id="wcfg"></div>', onOk: () => this._cfgSave() });
+    this._cfgRender();
+  },
+  _cfgRender() {
+    const box = document.getElementById('wcfg'); if (!box || !this._cfgDraft) return;
+    const by = this._unitsBy(), L = this.links(), keys = Object.keys(L).sort(U.sortFr);
+    box.innerHTML = `
+      <h3 style="margin:0 0 4px;">${U.icon('shopping-basket')} Paniers personnalisés vendus sur le site</h3>
+      <p class="muted help" style="margin:0 0 8px;">Le SKU de chaque panier sur WooCommerce. Une commande qui en contient un affiche « Composer le panier » : le générateur s'ouvre avec ce budget et la fiche du client.</p>
+      <div class="table-wrap"><table><thead><tr><th>SKU sur le site</th><th>Nom du panier</th><th class="num">Budget TTC</th><th></th></tr></thead><tbody>
+        ${this._cfgDraft.map((c, i) => `<tr>
+          <td><input type="text" value="${U.esc(c.sku || '')}" placeholder="PANIER-M" onchange="WooCmd._cfgSet(${i},'sku',this.value)"></td>
+          <td><input type="text" value="${U.esc(c.name || '')}" placeholder="Panier M" onchange="WooCmd._cfgSet(${i},'name',this.value)"></td>
+          <td class="num"><input type="text" inputmode="decimal" style="max-width:110px;text-align:right;" value="${c.budget ? U.esc(String(c.budget).replace('.', ',')) : ''}" placeholder="prix payé" onchange="WooCmd._cfgSet(${i},'budget',this.value)"></td>
+          <td><button class="btn-icon" onclick="WooCmd._cfgDel(${i})" title="Retirer">${U.icon('trash-2')}</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucun panier déclaré.</td></tr>'}
+      </tbody></table></div>
+      <button class="btn-ghost btn-sm fit" style="margin-top:8px;" onclick="WooCmd._cfgAdd()">${U.icon('plus')} Ajouter un panier</button>
+      <p class="muted help" style="margin:6px 0 0;">Budget vide = le prix payé sur le site.</p>
+      <h3 style="margin:18px 0 4px;">${U.icon('link')} Produits du site associés au stock</h3>
+      <p class="muted help" style="margin:0 0 8px;">Créées avec « Associer » sur un produit sans SKU d'une commande. Retirer une association ne change pas les commandes déjà rangées.</p>
+      ${keys.length ? `<div class="table-wrap"><table><thead><tr><th>Produit du site</th><th>Article du stock</th><th></th></tr></thead><tbody>${keys.map(k => { const u = by.byKey.get(L[k]);
+        return `<tr><td>${k.startsWith('sku:') ? `<span class="badge info">SKU</span> ${U.esc(k.slice(4))}` : U.esc(k.slice(4))}</td><td>${u ? `<b>${U.esc(u.name)}</b> <span class="muted">${U.esc(u.label || '')}</span>` : '<span class="warn-txt">article supprimé</span>'}</td><td><button class="btn-icon" onclick="WooCmd.unlink(${U.esc(JSON.stringify(k))})" title="Retirer l'association">${U.icon('trash-2')}</button></td></tr>`; }).join('')}</tbody></table></div>`
+        : '<p class="muted mb0">Aucune association pour l\'instant.</p>'}`;
+  },
+  _cfgSet(i, k, v) { const c = this._cfgDraft[i]; if (!c) return; c[k] = k === 'budget' ? (U.num(String(v).replace(',', '.')) || '') : String(v || '').trim(); },
+  _cfgAdd() { this._cfgDraft.push({ id: U.uid(), sku: '', name: '', budget: '' }); this._cfgRender(); },
+  _cfgDel(i) { this._cfgDraft.splice(i, 1); this._cfgRender(); },
+  _cfgSave() {
+    const list = this._cfgDraft.filter(c => String(c.sku || '').trim()).map(c => ({ id: c.id || U.uid(), sku: String(c.sku).trim(), name: String(c.name || '').trim() || String(c.sku).trim(), budget: U.num(c.budget) || 0 }));
+    const dup = list.find((c, i) => list.findIndex(x => this._skuKey(x.sku) === this._skuKey(c.sku)) !== i);
+    if (dup) { U.toast(`Le SKU ${dup.sku} est déclaré deux fois.`, true); return false; }
+    Store.state.settings.wooPaniers = list;
+    const hit = this.applyAll();
+    Store.save('settings', 'baskets');
+    U.closeModal();
+    U.toast(`Réglages enregistrés${hit.length ? ` — ${hit.length} commande${hit.length > 1 ? 's' : ''} du site mise${hit.length > 1 ? 's' : ''} à jour` : ''}.`);
+    if (App.current === 'paniers' || App.current === 'woo') App.rerender();
   },
 
   /* Code promo à reprendre sur la vente : celui d'un PARTENAIRE s'il y en a un (il déclenche le reversement), sinon les codes tels quels */
@@ -153,30 +411,60 @@ const WooCmd = {
   _detailOf(o) {
     const b = o.billing || {}, s = o.shipping || {}, a = (s.address_1 || s.city) ? s : b;
     return {
-      lines: (o.items || []).map(l => ({ name: l.name || '', sku: l.sku || '', qty: U.num(l.qty), total: U.num(l.total), subtotal: U.num(l.subtotal) })),
+      lines: (o.items || []).map(l => ({ name: l.name || '', sku: l.sku || '', qty: U.num(l.qty), total: U.num(l.total), subtotal: U.num(l.subtotal), meta: this._meta(l.meta) })),
+      meta: this._meta(o.meta),   // réponses du questionnaire (allergies, préférences…) — Edge Function 2026-12-09
       email: b.email || '', phone: b.phone || s.phone || '',
       addr: { name: ((a.first_name || '') + ' ' + (a.last_name || '')).trim(), company: a.company || '', l1: a.address_1 || '', l2: a.address_2 || '', postcode: a.postcode || '', city: a.city || '', country: a.country || '' },
       method: ((o.shipping_lines || [])[0] || {}).method || '', ship: U.num(o.shipping_total), discount: U.num(o.discount_total), coupons: (o.coupons || []).slice(), note: o.note || ''
     };
   },
+  _meta(m) { return (Array.isArray(m) ? m : []).filter(x => x && x.k && String(x.v || '').trim()).map(x => ({ k: String(x.k), v: String(x.v) })); },
   /* 📋 Détail d'une commande du site, sans l'envoyer en vente (Antho 2026-12-09). Les commandes arrivées avant cette fenêtre
      n'ont pas gardé leurs lignes dans le panier : on les relit dans la table woo_commandes. */
+  _fresh: new Set(),   // commandes dont la fiche a été relue dans la table pendant cette session (réponses du questionnaire arrivées après coup)
   async detail(recId) {
     const rec = (Store.state.baskets || []).find(b => b.id === recId && b.woo); if (!rec) return;
     let w = rec.woo;
-    if (!w.lines && Store.sb) {
+    if (Store.sb && !this._fresh.has(rec.id)) {
       try {
         const { data } = await Store.sb.from('woo_commandes').select('data').eq('id', w.id).maybeSingle();
-        if (data && data.data) { Object.assign(rec.woo, this._detailOf(data.data)); w = rec.woo; Store.save('baskets'); }
+        if (data && data.data) {
+          const d = this._detailOf(data.data);
+          if (!w.lines) Object.assign(rec.woo, d);
+          else { rec.woo.meta = d.meta; d.lines.forEach((l, i) => { if (rec.woo.lines[i] && l.meta.length) rec.woo.lines[i].meta = l.meta; }); }
+          w = rec.woo;
+          if (this.applyLines(rec)) this._refreshNote(rec);
+          Store.save('baskets');
+        }
+        this._fresh.add(rec.id);
       } catch (e) { console.warn('WooCmd.detail', e); }
     }
-    const known = new Set(Ventes.units().map(u => String(u.sku || '').trim().toUpperCase()).filter(Boolean));
-    const lines = w.lines || (rec.items || []).map(i => ({ name: i.name + (i.variant ? ' — ' + i.variant : ''), sku: i.sku || '', qty: i.qty, total: U.num(i.price) * U.num(i.qty) }));
+    const admin = !App.isTeam && !App.isViewer;
+    const by = this._unitsBy();
+    const old = w.v !== 2;   // importée avant 2026-12-09 : une ligne au SKU connu est dans le panier
+    const lines = w.lines || (rec.items || []).map(i => ({ name: i.name + (i.variant ? ' — ' + i.variant : ''), sku: i.sku || '', qty: i.qty, total: U.num(i.price) * U.num(i.qty), ok: true }));
     const a = w.addr || {}, client = Clients.find ? Clients.find(rec.name) : null;
     const phone = w.phone || (client && client.phone) || '', email = w.email || (client && client.email) || '';
-    const rows = lines.map(l => { const ok = l.sku && known.has(String(l.sku).trim().toUpperCase());
-      return `<tr><td class="num"><b>${U.qty(l.qty)}×</b></td><td>${U.esc(l.name)}</td><td class="muted">${l.sku ? U.esc(l.sku) : '—'}</td><td>${ok ? '<span class="badge ok">dans le stock</span>' : `<span class="badge warn" title="Ce produit n'a pas de SKU connu de l'appli : il ne sera pas chargé dans la vente, ajoute-le à la main">${l.sku ? 'SKU inconnu' : 'sans SKU'}</span>`}</td><td class="num">${U.eur(l.total)}</td></tr>`; }).join('');
+    const paniers = w.paniers || [];
+    const status = (l, i) => {
+      if (l.panier) {
+        return paniers.filter(p => p.line === i).map(p => p.done
+          ? `<div class="woo-st"><span class="badge ok" title="${U.esc(rec.items.filter(it => it.wooPanier === p.id).map(it => U.qty(it.qty) + '× ' + it.name + (it.variant ? ' ' + it.variant : '')).join(', '))}">${U.icon('shopping-basket')} composé · ${p.done.n} art.</span>${w.cancelled ? '' : ` <button class="btn-ghost btn-sm" onclick="WooCmd.compose('${rec.id}','${p.id}')">Recomposer</button>`}</div>`
+          : `<div class="woo-st"><span class="badge warn">${U.icon('shopping-basket')} à composer</span>${w.cancelled ? '' : ` <button class="btn-cta btn-sm" onclick="WooCmd.compose('${rec.id}','${p.id}')" title="Ouvre le générateur avec le budget ${U.eur(p.budget)} et la fiche du client">Composer le panier</button>`}</div>`).join('');
+      }
+      if (l.ok || (old && by.bySku.has(this._skuKey(l.sku)))) return '<span class="badge ok">dans le stock</span>';
+      if (l.linked) { const u = by.byKey.get(l.linked); return `<span class="badge ok" title="Associé à la main">${U.icon('link')} ${U.esc(u ? u.name + (u.label ? ' ' + u.label : '') : 'associé')}</span>`; }
+      const lbl = l.sku ? 'SKU inconnu' : 'sans SKU';
+      return admin && w.lines && !w.cancelled
+        ? `<button type="button" class="badge warn woo-link" onclick="WooCmd.linkLine('${rec.id}',${i})" title="Associer ce produit à un article du stock (retenu pour les prochaines commandes)">${lbl} · ${U.icon('link')} Associer</button>`
+        : `<span class="badge warn" title="Ce produit n'a pas de SKU connu de l'appli : il ne sera pas chargé dans la vente">${lbl}</span>`;
+    };
+    const rows = lines.map((l, i) => {
+      const nameCell = !l.panier && !l.ok && !l.linked && admin && w.lines && !w.cancelled && !(old && by.bySku.has(this._skuKey(l.sku)))
+        ? `<a href="javascript:void 0" onclick="WooCmd.linkLine('${rec.id}',${i})" title="Associer à un article du stock">${U.esc(l.name)}</a>` : U.esc(l.name);
+      return `<tr><td class="num"><b>${U.qty(l.qty)}×</b></td><td>${nameCell}</td><td class="muted">${l.sku ? U.esc(l.sku) : '—'}</td><td>${status(l, i)}</td><td class="num" style="white-space:nowrap;">${U.eur(l.total)}</td></tr>`; }).join('');
     const addrTxt = [a.name, a.company, a.l1, a.l2, [a.postcode, a.city].filter(Boolean).join(' '), a.country && a.country !== 'FR' ? a.country : ''].filter(Boolean).map(U.esc).join('<br>');
+    const todo = this.pendingPaniers(rec).length;
     const body = `
       <div class="frow" style="gap:16px;flex-wrap:wrap;align-items:flex-start;">
         <div style="flex:1;min-width:220px;">
@@ -200,7 +488,9 @@ const WooCmd = {
         <div>Port : <b>${U.eur(U.num(w.ship ?? rec.livraison))}</b></div>
         <div style="font-size:1.15rem;">Total payé : <b>${U.eur(U.num(w.total))}</b></div>
       </div>
+      ${this._qcmHTML(rec)}
       ${w.note ? `<p class="mt" style="margin-bottom:0;">📝 <i>${U.esc(w.note)}</i></p>` : ''}
+      ${todo && !w.cancelled ? `<p class="warn-txt mt mb0">${U.icon('shopping-basket')} ${todo > 1 ? todo + ' paniers personnalisés sont' : 'Un panier personnalisé est'} encore à composer avant l'envoi en vente.</p>` : ''}
       ${w.cancelled ? `<p class="warn-txt mt mb0">⚠️ Commande ${w.cancelled === 'refunded' ? 'remboursée' : 'annulée'} sur le site.</p>` : ''}`;
     U.modal({ title: '🛍️ Commande du site n° ' + U.esc(w.number || ''), body, wide: true, okLabel: '🛒 Envoyer en vente', hideOk: !!w.cancelled || App.isTeam,
       onOk: () => { U.closeModal(); setTimeout(() => Paniers.sendToSale(rec.id), 50); } });
@@ -267,6 +557,7 @@ const WooCmd = {
       <div class="frow" style="gap:8px;flex-wrap:wrap;">
         <button class="btn-ghost btn-sm fit" onclick="WooCmd.sync().then(() => App.rerender())">↻ Vérifier maintenant</button>
         <button class="btn-ghost btn-sm fit" onclick="WooCmd.rattraper()" title="Relit les commandes des 30 derniers jours sur le site, au cas où une notification se serait perdue">⏮ Rattraper les 30 derniers jours</button>
+        <button class="btn-ghost btn-sm fit" onclick="WooCmd.config()" title="SKU des paniers personnalisés vendus sur le site, produits associés à la main">${U.icon('settings')} Réglages des commandes du site</button>
         <button class="btn-cta btn-sm fit" onclick="App.go('paniers')">Voir les paniers en attente</button>
       </div>
       <h2 style="margin-top:18px;">📦 Stock de l'appli → site</h2>

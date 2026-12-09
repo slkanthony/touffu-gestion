@@ -263,6 +263,12 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - En haut : `.dash-top` = carte **héros** bleu nuit (`.card.hero` : chiffre d'affaires en grand, marge brute, bénéfice net, nombre de ventes, courbe mois par mois, période en pilule) + carte **Commandes en ligne** (`.woo-card`).
 - La carte héros garde le même bleu nuit dans les deux thèmes : c'est le point d'ancrage visuel de l'appli.
 
+### Commandes du site : panier à composer, produit à associer, questionnaire (`js/woo-commandes.js`, 2026-12-09)
+- **Bandeau de composition** (`.card.woo-compose`) : en tête de Paniers pendant qu'on compose le panier d'une commande du site ; pastille d'icône ronde (`.woo-ico`), titre + client, actions à droite (`.woo-compose-act`, pleine largeur sur téléphone), bordure gauche caramel.
+- **Réponses du questionnaire** (`.woo-qcm`) : encart en creux (`--well`), libellés gris / réponses en texte courant sur deux colonnes (une seule sur téléphone).
+- **Badge d'action** : un statut qui s'ouvre au clic est un `button.badge.woo-link` (bordure pointillée, petit soulèvement au survol), pas un bouton à côté du badge.
+- **Liste de choix dans une fenêtre** (`.wl-row`) : rangées en verre de 44 px minimum, nom à gauche, SKU / stock à droite (empilés sur téléphone).
+
 ### Messages éphémères (`#toast`)
 - Pilule en verre en bas de l'écran, icône d'état à gauche, disparition automatique.
 
