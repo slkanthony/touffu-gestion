@@ -170,6 +170,8 @@ const Notif = {
       if (b.woo.cancelled) out.push({ key: 'woox:' + b.id, group: 'Commandes en ligne', ico: 'ban', cls: 'woo', title: 'Annulée sur le site : ' + (b.name || ''), sub: 'Commande n° ' + (b.woo.number || '') + ' · à retirer des paniers en attente', go: "Notif.goPaniers()" });
       else out.push({ key: 'woo:' + b.id, group: 'Commandes en ligne', ico: 'shopping-bag', cls: 'woo', title: b.name || 'Client du site', sub: 'Commande n° ' + (b.woo.number || '') + ' · ' + this._ago(b.ts) + (nb ? ' · ' + nb + ' article' + (nb > 1 ? 's' : '') : ''), right: U.eur(U.num(b.woo.total) || tot(b)), rightSub: 'à préparer', go: `App.go('paniers');WooCmd.detail('${b.id}')` });
     });
+    // 1 bis. Demandes d'étiquettes et tâches de l'équipe (equipe.js)
+    try { if (typeof Equipe !== 'undefined') out.push(...Equipe.notifItems()); } catch (e) { console.warn('Notif équipe', e); }
     // 2. Tâches d'agenda en retard ou à faire maintenant
     try {
       if (typeof Ag !== 'undefined' && typeof StoreAg !== 'undefined' && Ag.alertes) Ag.alertes().forEach(g => {
@@ -213,12 +215,13 @@ const Notif = {
     if (!this._can()) { b.style.display = 'none'; return; }
     const items = this.visible().list, seen = this._seen();
     const unseen = items.filter(i => !seen.has(i.key)).length;
-    const newWoo = items.filter(i => i.key.startsWith('woo:') && !seen.has(i.key)).map(i => i.key).join();
+    const newWoo = items.filter(i => /^(woo|lab|todo):/.test(i.key) && !seen.has(i.key)).map(i => i.key).join();
     b.innerHTML = U.icon('bell') + (unseen ? `<span class="notif-count">${unseen > 9 ? '9+' : unseen}</span>` : '');
     b.title = unseen ? unseen + ' notification' + (unseen > 1 ? 's' : '') + ' non lue' + (unseen > 1 ? 's' : '') : 'Notifications';
     if (newWoo && newWoo !== this._lastWoo) { b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); }
     this._lastWoo = newWoo;
     if (this.open) this.renderPanel();
+    try { if (typeof Equipe !== 'undefined') Equipe.announce(items); } catch (e) { console.error(e); }
   },
   toggle(force) {
     this.open = force === undefined ? !this.open : force;

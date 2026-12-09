@@ -138,6 +138,14 @@ Avec la clé *Lecture/Écriture* de l'étape 3, l'appli envoie le **stock** au s
 
 ---
 
+## 7 bis. Équipe : to-do list et demandes d'étiquettes (2026-12-09)
+
+**À faire une fois** : coller `supabase_equipe_2026-12-09.sql` dans Supabase → SQL Editor → Run. Sans ça, le profil équipe ne peut pas enregistrer ses tâches ni ses demandes d'étiquettes (l'admin, lui, peut déjà).
+
+- **Pastilles** : chaque compte apparaît tout seul dans la page **Équipe** à sa première connexion (prénom deviné depuis l'adresse). Clique sur ta pastille pour changer ton prénom, ta couleur ou mettre une photo. L'admin peut ajouter un membre sans compte, ou plusieurs membres sur un même compte partagé (chacun choisit alors « c'est moi » sur son appareil).
+- **Tâches** : libres ou liées à un produit / un lot, pour une personne, pour toute l'équipe ou pour soi. La cloche prévient quand quelqu'un d'autre te confie ou modifie une tâche.
+- **Étiquettes** : bouton étiquette en haut à droite → on tape le produit → on touche le lot → on met les quantités par conditionnement → « Envoyer ». L'admin reçoit la demande dans la cloche (et en alerte de l'ordinateur si elle est activée dans Équipe → Étiquettes). « Copier » donne le texte à coller dans le skill d'impression. « Étiquettes faites » peut entrer les quantités en stock sur le lot (créé s'il n'existe pas, inscrit dans le tri de l'achat s'il vient d'un achat pas encore rangé) ; modifier ensuite les quantités ne corrige que la différence. Annulable avec « Annuler ».
+
 ## 8. Prévu pour plus tard (déjà anticipé dans la structure)
 
 - **Codes-barres / scan** : chaque accessoire et variante peut recevoir une référence (`SKU`) ; la génération d'étiquettes A4 avec codes-barres et le scan en vente pourront être ajoutés sans refonte.

@@ -28,7 +28,7 @@ const sandbox = {
 sandbox.document.readyState = 'complete';
 sandbox.window = sandbox; sandbox.globalThis = sandbox;
 const ctx = vm.createContext(sandbox);
-const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app'];
+const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe'];
 FILES.forEach(f => { const p = path.join(root, 'js', f + '.js'); vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: 'js/' + f + '.js' }); });
 const run = code => vm.runInContext(code, ctx);
 run(`Store.__save = Store.save;`);   // le vrai enregistrement, remis en place pour les cas « deux appareils »
@@ -58,6 +58,40 @@ const prod = over => Object.assign({
 }, over || {});
 function calcAll(p) { sandbox.__p = p; return run(`Pricing._calcAllM(__p, !!Store.state.settings.priceBaseHT)`); }
 function saleProfit(s) { sandbox.__s = s; return run(`Pricing.saleProfit(__s)`); }
+
+/* ══════════ 0. ÉTIQUETTES FAITES → STOCK (equipe.js, 2026-12-09) ══════════
+   Produit avec 100G (lot 338126 : 5 en stock) et 250G (pas encore ce lot). Demande : 24 × 100G + 12 × 250G, lot 338126.
+   Étiquettes faites + entrée en stock : 100G → 5 + 24 = 29 sur le lot existant ; 250G → lot 338126 créé avec 12 (DLUO de la demande).
+   Puis correction à 20 × 100G (4 étiquettes ratées) : seule la différence part du stock → 29 − 4 = 25 ; 250G inchangé.
+   Puis suppression de la demande (stock retiré) : 100G → 25 − 20 = 5 (le stock d'avant) ; 250G → 0. */
+reset();
+run(`Store.state.stockM = [{ id: 'sp', name: 'Spratt', variants: [
+  { id: 'v100', mode: 'gram', value: 100, costUnit: 0.8, lots: [{ id: 'L1', lotNumber: '338126', dluo: '2027-05-12', qtyGeneral: 5, qtyEvent: 2 }] },
+  { id: 'v250', mode: 'gram', value: 250, costUnit: 1.9, lots: [] }] }];
+  __r = { id: 'r1', productId: 'sp', productName: 'Spratt', lot: '338126', dluo: '2027-05-12', lines: [{ vId: 'v100', label: '100G', qty: 24 }, { vId: 'v250', label: '250G', qty: 12 }], status: 'todo' };
+  Store.state.labels = [__r];`);
+eq('0a plan : +24 sur le lot existant, +12 sur un lot à créer', run(`Etiq.stockPlan(__r, __r.lines).map(x => [x.vId, x.delta, x.newLot])`), [['v100', 24, false], ['v250', 12, true]]);
+eq('0a deux lignes appliquées', run(`Etiq.applyStock(__r, __r.lines)`), 2);
+eq('0a 100G : 5 + 24 = 29 sur le lot 338126 (stock événement intact)', run(`(() => { const l = Store.state.stockM[0].variants[0].lots[0]; return [l.qtyGeneral, l.qtyEvent]; })()`), [29, 2]);
+eq('0a 250G : lot 338126 créé avec 12, DLUO et coût de la variante', run(`(() => { const l = Store.state.stockM[0].variants[1].lots[0]; return [l.lotNumber, l.qtyGeneral, l.dluo, l.costUnit]; })()`), ['338126', 12, '2027-05-12', 1.9]);
+eq('0a ré-appliquer la même demande ne change rien', run(`Etiq.applyStock(__r, __r.lines)`), 0);
+run(`__r.lines[0].qty = 20;`);
+eq('0b correction 24 → 20 : seule la différence (−4)', run(`Etiq.stockPlan(__r, __r.lines).map(x => [x.vId, x.delta])`), [['v100', -4]]);
+run(`Etiq.applyStock(__r, __r.lines)`);
+eq('0b 100G : 29 − 4 = 25', run(`Store.state.stockM[0].variants[0].lots[0].qtyGeneral`), 25);
+eq('0b 250G inchangé', run(`Store.state.stockM[0].variants[1].lots[0].qtyGeneral`), 12);
+run(`Etiq.applyStock(__r, [])`);
+eq('0c tout retiré : 100G revient à 5, 250G à 0, plus rien d’appliqué', run(`[Store.state.stockM[0].variants[0].lots[0].qtyGeneral, Store.state.stockM[0].variants[1].lots[0].qtyGeneral, !!__r.applied]`), [5, 0, false]);
+/* Retrait plus grand que le lot (stock vendu entre-temps) : jamais sous 0. */
+run(`__r.applied = { v100: { lotId: 'L1', qty: 20 } }; Store.state.stockM[0].variants[0].lots[0].qtyGeneral = 3; Etiq.applyStock(__r, []);`);
+eq('0d jamais de stock négatif', run(`Store.state.stockM[0].variants[0].lots[0].qtyGeneral`), 0);
+/* Lots proposés : en stock (toutes tailles, même n°) regroupés ; texte à copier pour le skill d'impression. */
+eq('0e lots regroupés par n°', run(`Etiq.lotsFor(Store.state.stockM[0]).map(l => [l.lot, l.inStock])`), [['338126', true]]);
+eq('0f texte à copier', run(`Etiq.copyTxt({ productId: 'sp', lot: '338126', dluo: '2027-05-12', lines: [{ label: '100G', qty: 24 }, { label: '250G', qty: 12 }] })`), 'Spratt — lot 338126 — DLUO 12/05/2027 : 24 × 100G, 12 × 250G');
+/* Tâches : « personne » = la personne qui l'a créée ; une tâche pour toute l'équipe concerne tout le monde. */
+eq('0g tâche sans destinataire = pour son auteur', run(`Todo.to({ by: 'a@x.fr', to: '' })`), 'a@x.fr');
+eq('0g tâche pour toute l’équipe concerne chacun', run(`Todo.concerns({ by: 'a@x.fr', to: '*' }, 'c@x.fr')`), true);
+eq('0g prénom deviné depuis l’adresse', run(`Team.guessName('clemence.dupont@exemple.fr')`), 'Clemence');
 
 /* ══════════ 1. PRIX D'UNE VARIANTE (mastication) ══════════ */
 /* Achat 10 € HT/kg, TVA d'achat 10 %, non assujetti → coût réel 11 €/kg. Variante 100 g + sachet 0,10 + étiquette 0,05.
