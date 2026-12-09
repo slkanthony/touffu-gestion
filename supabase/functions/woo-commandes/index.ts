@@ -7,6 +7,7 @@
 //    relit les commandes récentes via l'API REST du site (au cas où un webhook se serait perdu) et les range de la même façon.
 // 3) POST { action: "stock", items: [{ sku, stock }] } envoyé PAR L'APPLI (admin ou équipe) :
 //    retrouve chaque produit / variation du site par son UGS (SKU) et met son stock à jour (gestion du stock activée).
+// 4) POST { action: "terminer", id } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
 //
 // Secrets à définir dans Supabase (Edge Functions → Secrets) :
 //   WOO_WEBHOOK_SECRET  : le « Secret » saisi dans WooCommerce → Réglages → Avancé → Webhooks
@@ -178,6 +179,26 @@ async function envoyerStock(req: Request, items: unknown) {
   return json({ ok: true, updated, unchanged, notFound, errors });
 }
 
+// Commande du site vendue dans l'appli → « Terminée » sur WooCommerce (seulement depuis « En cours » ou « En attente »)
+async function terminer(req: Request, id: unknown) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) return json({ ok: false, error: "numéro de commande invalide" }, 400);
+  const H = { Authorization: api.auth, "Content-Type": "application/json" };
+  const g = await fetch(`${api.base}/orders/${n}`, { headers: H });
+  if (!g.ok) return json({ ok: false, error: `WooCommerce a répondu ${g.status} (lecture de la commande)` }, 502);
+  const cur = await g.json();
+  if (cur.status === "completed") return json({ ok: true, status: "completed", already: true });
+  if (!["processing", "on-hold"].includes(cur.status)) return json({ ok: false, error: `commande au statut « ${cur.status} » : non modifiée` }, 409);
+  const r = await fetch(`${api.base}/orders/${n}`, { method: "PUT", headers: H, body: JSON.stringify({ status: "completed" }) });
+  if (!r.ok) return json({ ok: false, error: `WooCommerce a répondu ${r.status}` }, 502);
+  const o = await r.json();
+  await store(o);
+  return json({ ok: true, status: o.status });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ ok: true, info: "woo-commandes" });
@@ -197,6 +218,7 @@ Deno.serve(async (req) => {
     const body = raw ? JSON.parse(raw) : {};
     if (body.action === "rattraper") return await rattraper(req, Number(body.jours) || 30);
     if (body.action === "stock") return await envoyerStock(req, body.items);
+    if (body.action === "terminer") return await terminer(req, body.id);
     return json({ ok: false, error: "requête non reconnue" }, 400);
   } catch (e) {
     console.error("woo-commandes", e);

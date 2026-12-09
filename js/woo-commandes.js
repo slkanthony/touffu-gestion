@@ -210,6 +210,26 @@ const WooCmd = {
     } catch (e) { U.toast('Rattrapage impossible : ' + (e.message || e), true); }
   },
 
+  /* Vente d'une commande du site validée dans l'appli → proposer de la passer « Terminée » sur WooCommerce (Antho 2026-12-09).
+     Toujours une question : WooCommerce envoie au client l'email « commande terminée ». Attend qu'aucune autre fenêtre ne soit ouverte. */
+  askComplete(id, number) {
+    if (!this._can()) return;
+    const tryAsk = async () => {
+      if (document.getElementById('askBg') || document.getElementById('modalBg')) { setTimeout(tryAsk, 700); return; }
+      const ok = await U.ask({ title: '🌐 Commande terminée sur le site ?', okLabel: 'Oui, passer en « Terminée »', cancelLabel: 'Non, laisser',
+        html: `<p style="margin:0 0 8px;">Passer la commande <b>n° ${U.esc(number || id)}</b> en <b>Terminée</b> sur WooCommerce ?</p><p class="muted" style="margin:0;font-size:.85rem;">WooCommerce envoie alors au client son email « commande terminée ». Tu peux aussi le faire plus tard depuis le site.</p>` });
+      if (ok) this.complete(id, number);
+    };
+    setTimeout(tryAsk, 400);
+  },
+  async complete(id, number) {
+    try {
+      const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'terminer', id } });
+      if (error || !data || !data.ok) throw new Error((data && data.error) || (error && error.message) || 'erreur inconnue');
+      U.toast(data.already ? `Commande n° ${number || id} déjà terminée sur le site.` : `✓ Commande n° ${number || id} passée en « Terminée » sur le site.`);
+    } catch (e) { U.toast(`Commande n° ${number || id} non modifiée sur le site : ${e.message || e}`, true); }
+  },
+
   /* Petit encart pour la page Synchro */
   card() {
     if (!Store.sb) return '';
