@@ -193,8 +193,8 @@ const Todo = {
         <div class="fg"><label>Description (facultatif)</label><textarea id="tdDesc" rows="3">${U.esc(v.desc)}</textarea></div>
         <div class="fg"><label>Pour qui ?</label><div class="todo-assign" id="tdTo">${opts.map(o => `<button type="button" class="team-chip${o.id === v.to ? ' on' : ''}" data-to="${U.esc(o.id)}" onclick="Todo._pickTo(this)">${Team.dot(o.id)}<span><b>${U.esc(o.name)}</b></span></button>`).join('')}</div></div>
         <div class="frow">
-          <div class="fg" style="flex:2 1 220px"><label>Produit lié (facultatif)</label><input id="tdProd" list="tdProdList" value="${U.esc(p ? p.name : '')}" placeholder="Rechercher un produit du stock" autocomplete="off" onchange="document.getElementById('tdLotList').innerHTML=Todo.lotOptions(Todo._pid(this.value))"><datalist id="tdProdList">${this.productOptions()}</datalist></div>
-          <div class="fg" style="flex:1 1 140px"><label>N° de lot (facultatif)</label><input id="tdLot" list="tdLotList" value="${U.esc(v.lot)}" autocomplete="off"><datalist id="tdLotList">${this.lotOptions(v.productId)}</datalist></div>
+          <div class="fg" style="flex:2 1 220px"><label>Produit lié (facultatif)</label><input id="tdProd" data-clcombo="dl:tdProdList" value="${U.esc(p ? p.name : '')}" placeholder="Rechercher un produit du stock" autocomplete="off" onchange="document.getElementById('tdLotList').innerHTML=Todo.lotOptions(Todo._pid(this.value))"><datalist id="tdProdList">${this.productOptions()}</datalist></div>
+          <div class="fg" style="flex:1 1 140px"><label>N° de lot (facultatif)</label><input id="tdLot" data-clcombo="dl:tdLotList" placeholder="Choisir ou taper un lot" value="${U.esc(v.lot)}" autocomplete="off"><datalist id="tdLotList">${this.lotOptions(v.productId)}</datalist></div>
         </div>
         <div class="frow">
           <div class="fg" style="flex:1 1 160px"><label>Date butoir (facultatif)</label><input id="tdDue" type="date" value="${U.esc(v.due)}"></div>
