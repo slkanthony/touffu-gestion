@@ -66,12 +66,12 @@ Object.assign(Caisse, {
     const v = Caisse._v, P = Caisse.partage;
     Caisse.chargerPartage();
     if (!StoreAg.sb || !StoreAg.user) {
-      v.innerHTML = '<a class="muted" href="#/agenda">← Agenda</a><h1 class="view-title" style="margin-top:6px">Partager</h1><div class="card"><div class="empty">Le partage demande la synchronisation : connecte-toi avec ton compte.</div></div>';
+      v.innerHTML = _agSubnav('partages') + '<h1 class="view-title">Partager</h1><div class="card"><div class="empty">Le partage demande la synchronisation : connecte-toi avec ton compte.</div></div>';
       return;
     }
     const t = U.today(), ym = t.slice(0, 7);
     const finMois = (y, m) => { const d = new Date(y, m, 0); return d.getFullYear() + '-' + Ag.pad(d.getMonth() + 1) + '-' + Ag.pad(d.getDate()); };
-    let h = '<a class="muted" href="#/agenda">← Agenda</a><h1 class="view-title" style="margin-top:6px">Partager mon calendrier</h1>' +
+    let h = _agSubnav('partages') + '<h1 class="view-title">Partager mon calendrier</h1>' +
       '<p class="muted" style="margin-bottom:12px">Un lien privé par partenaire : il voit seulement la période que tu choisis et, si tu l\'autorises, il peut te proposer des dates bloquées.</p>';
     if (P.err) h += '<div class="banner">' + U.esc(P.err) + '</div>';
     h += Ag.demandesHtml();

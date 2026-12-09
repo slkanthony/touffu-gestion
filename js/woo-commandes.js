@@ -1,0 +1,164 @@
+/* ═══════════ Commandes du site WooCommerce → « Paniers en attente » (2026-12-09) ═══════════
+   Le site envoie chaque commande à l'Edge Function Supabase « woo-commandes » (webhook), qui la range dans la table woo_commandes
+   (voir supabase_woo_commandes_2026-12-09.sql et GUIDE_INSTALLATION.md §7). Ici, l'appli (compte ADMIN, mode nuage) :
+   - lit les commandes pas encore traitées, au démarrage et en temps réel ;
+   - « réserve » chaque commande (traite = true seulement si elle ne l'était pas : deux appareils ouverts ne créent jamais deux paniers) ;
+   - crée la fiche client (ou complète son adresse / téléphone / email) et un panier en attente « Commande site » :
+     articles retrouvés par SKU dans le stock, prix payés, frais de port, code promo → réduction en %.
+   Commande annulée / remboursée sur le site : le panier en attente correspondant est marqué « annulée » (jamais supprimé tout seul).
+   Rien n'est déduit du stock ici : Antho vérifie puis fait « 🛒 Envoyer en vente » comme pour tout panier. */
+const WooCmd = {
+  OK_STATUS: ['processing', 'on-hold', 'completed'],
+  KO_STATUS: ['cancelled', 'refunded', 'failed', 'trash'],
+  _busy: false, _started: false, lastRun: 0, lastErr: '',
+
+  _can() { return !!(Store.sb && Store.session && typeof App !== 'undefined' && !App.isViewer && !App.isTeam); },
+
+  start() {
+    if (this._started || !this._can()) return;
+    this._started = true;
+    this.sync();
+    try {
+      Store.sb.channel('woo-commandes').on('postgres_changes', { event: '*', schema: 'public', table: 'woo_commandes' }, () => this.sync()).subscribe();
+    } catch (e) { console.warn('WooCmd realtime', e); }
+  },
+
+  /* Lit les commandes non traitées et les transforme en paniers en attente */
+  async sync() {
+    if (this._busy || !this._can()) return;
+    this._busy = true;
+    try {
+      const { data, error } = await Store.sb.from('woo_commandes').select('id,status,data').eq('traite', false).order('id');
+      if (error) { this.lastErr = /does not exist|schema cache/i.test(error.message || '') ? 'table woo_commandes absente (script SQL à lancer)' : error.message; return; }
+      this.lastErr = '';
+      const added = [], cancelled = [];
+      for (const row of data || []) {
+        const r = await this._handle(row);
+        if (r === 'added') added.push(row); else if (r === 'cancelled') cancelled.push(row);
+      }
+      this.lastRun = Date.now();
+      if (added.length || cancelled.length) {
+        Store.save('baskets', 'clients', 'journal');
+        if (App.current === 'paniers' || App.current === 'woo') App.rerender();
+        if (typeof Notif !== 'undefined' && Notif.refresh) try { Notif.refresh(); } catch (e) {}   // cloche de notifications (design verre, PR #3)
+        if (added.length) U.toast(`🌐 ${added.length} commande${added.length > 1 ? 's' : ''} du site reçue${added.length > 1 ? 's' : ''} (Paniers → Commandes du site).`);
+        if (cancelled.length) setTimeout(() => U.toast(`🌐 ${cancelled.length} commande${cancelled.length > 1 ? 's' : ''} annulée${cancelled.length > 1 ? 's' : ''} sur le site : panier marqué « annulée ».`, true), added.length ? 2800 : 0);
+      }
+    } catch (e) { this.lastErr = String(e && e.message || e); console.warn('WooCmd.sync', e); }
+    finally { this._busy = false; }
+  },
+
+  /* Réserve la commande (traite: false → true). Renvoie true si CET appareil l'a eue. */
+  async _claim(id) {
+    const { data, error } = await Store.sb.from('woo_commandes').update({ traite: true, traite_at: new Date().toISOString() }).eq('id', id).eq('traite', false).select('id');
+    return !error && data && data.length === 1;
+  },
+  async _release(id) { try { await Store.sb.from('woo_commandes').update({ traite: false, traite_at: null }).eq('id', id); } catch (e) {} },
+
+  _recOf(id) { return (Store.state.baskets || []).find(b => b.woo && String(b.woo.id) === String(id)); },
+
+  async _handle(row) {
+    const o = row.data || {}, st = row.status || o.status || '';
+    const rec = this._recOf(row.id);
+    if (this.KO_STATUS.includes(st)) {
+      if (!await this._claim(row.id)) return null;
+      if (rec && !rec.woo.cancelled) {
+        rec.woo.cancelled = st; rec.updated = Date.now();
+        rec.note = ('⚠️ Commande ' + (st === 'refunded' ? 'remboursée' : 'annulée') + ' sur le site. ' + (rec.note || '')).trim();
+        Store.log('panier', `Commande site n° ${o.number || row.id} ${st === 'refunded' ? 'remboursée' : 'annulée'} — ${rec.name}`);
+        return 'cancelled';
+      }
+      return null;
+    }
+    if (!this.OK_STATUS.includes(st)) return null;   // en attente de paiement, brouillon… : on attend sa mise à jour
+    if (!await this._claim(row.id)) return null;
+    if (rec) return null;                             // déjà importée (commande mise à jour après coup)
+    try {
+      const made = this.toBasket(o);
+      (Store.state.baskets || (Store.state.baskets = [])).push(made.rec);
+      Store.log('panier', `Commande site n° ${o.number || row.id} — ${made.rec.name} (${made.rec.items.length} article${made.rec.items.length > 1 ? 's' : ''}${made.missing.length ? ', ' + made.missing.length + ' sans SKU reconnu' : ''})`, { type: 'deleteCreated', data: { domain: 'baskets', id: made.rec.id } });
+      return 'added';
+    } catch (e) { console.warn('WooCmd import', row.id, e); await this._release(row.id); return null; }
+  },
+
+  /* Commande (forme de l'Edge Function) → { rec (panier en attente), client, missing (lignes sans SKU reconnu) }. Pur calcul + fiche client. */
+  toBasket(o) {
+    const b = o.billing || {}, s = o.shipping || {};
+    const first = String(b.first_name || s.first_name || '').trim(), last = String(b.last_name || s.last_name || '').trim();
+    const fullName = (first + ' ' + last).trim() || String(b.email || '').trim() || 'Client site n° ' + (o.number || o.id);
+    const client = this._client(fullName, o);
+    const units = Ventes.units(), bySku = new Map();
+    units.forEach(u => { const k = String(u.sku || '').trim().toUpperCase(); if (k && !bySku.has(k)) bySku.set(k, u); });
+    const items = [], missing = [];
+    (o.items || []).forEach(l => {
+      const qty = U.num(l.qty); if (qty <= 0) return;
+      const price = Math.round(U.num(l.subtotal || l.total) / qty * 100) / 100;   // prix TTC payé, AVANT code promo (la réduction est appliquée à part)
+      const u = bySku.get(String(l.sku || '').trim().toUpperCase());
+      if (!u) { missing.push(l); return; }
+      items.push(u.kind === 'A'
+        ? { kind: 'A', pId: u.pId, vId: '', lotId: '', name: u.name, variant: u.label || '', price, qty, coeff: 0, meat: '' }
+        : { kind: 'M', pId: u.pId, vId: u.vId, lotId: '', name: u.name, variant: u.label || '', price, qty, dluo: '', coeff: 0, meat: u.type || '' });
+    });
+    const sub = (o.items || []).reduce((a, l) => a + U.num(l.subtotal || l.total), 0);
+    const reduction = sub > 0 && U.num(o.discount_total) > 0 ? Math.round(U.num(o.discount_total) / sub * 10000) / 100 : 0;
+    const shipLine = (o.shipping_lines || [])[0], pickup = shipLine && /retrait|click|collect|sur place/i.test(shipLine.method || '');
+    const notes = [];
+    if (missing.length) notes.push('⚠️ Article(s) sans SKU reconnu dans le stock, à ajouter à la main : ' + missing.map(l => `${U.qty(l.qty)}× ${l.name}${l.sku ? ' (SKU ' + l.sku + ')' : ' (sans SKU)'}`).join(', ') + '.');
+    if (shipLine && shipLine.method) notes.push('Livraison : ' + shipLine.method + '.');
+    if (o.note) notes.push('Note du client : ' + o.note);
+    const now = Date.now();
+    const rec = {
+      id: U.uid(), ts: now, updated: now, dv: Devis.blank(), name: client ? client.name : fullName,
+      label: 'Commande site n° ' + (o.number || o.id), note: notes.join(' '), validUntil: '', mode: pickup ? 'clickcollect' : 'livraison', balOn: false,
+      items, budget: Math.round(sub * 100) / 100, livraison: Math.round(U.num(o.shipping_total) * 100) / 100, reduction, reductionCode: (o.coupons || []).join(', '),
+      nbChiens: 1, dropped: [], qtyCap: {},
+      woo: { id: o.id, number: String(o.number || o.id), date: o.date || '', total: U.num(o.total), payment: o.payment || '', status: o.status || '' }
+    };
+    return { rec, client, missing };
+  },
+
+  /* Fiche client : retrouvée par email, puis téléphone, puis nom ; créée sinon. Adresse / téléphone / email complétés s'ils sont vides (jamais écrasés). */
+  _client(name, o) {
+    const b = o.billing || {}, s = o.shipping || {};
+    const email = String(b.email || '').trim().toLowerCase(), phone = this._tel(b.phone || s.phone);
+    const list = Clients.list();
+    let c = (email && list.find(x => String(x.email || '').trim().toLowerCase() === email))
+      || (phone && list.find(x => this._tel(x.phone) === phone))
+      || Clients.find(name);
+    if (!c) { c = Clients._new(name); list.push(c); }
+    const a = (s.address_1 || s.city) ? s : b;   // adresse de LIVRAISON d'abord
+    const fill = (k, v) => { v = String(v || '').trim(); if (v && !String(c[k] || '').trim()) c[k] = v; };
+    fill('email', b.email); fill('phone', b.phone || s.phone);
+    fill('address', [a.address_1, a.address_2].filter(x => String(x || '').trim()).join(', '));
+    fill('postcode', a.postcode); fill('city', a.city); fill('country', a.country && a.country !== 'FR' ? a.country : '');
+    return c;
+  },
+  _tel(v) { let d = String(v || '').replace(/\D/g, ''); if (d.startsWith('33') && d.length === 11) d = '0' + d.slice(2); return d.length >= 9 ? d : ''; },
+
+  /* Bouton « Rattraper » : relit les commandes des 30 derniers jours sur le site (l'Edge Function utilise la clé API en lecture) */
+  async rattraper() {
+    if (!this._can()) { U.toast('Disponible en mode nuage, compte administrateur.', true); return; }
+    U.toast('Lecture des commandes du site…');
+    try {
+      const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'rattraper', jours: 30 } });
+      if (error || !data || !data.ok) { U.toast('Rattrapage impossible : ' + ((data && data.error) || (error && error.message) || 'erreur inconnue'), true); return; }
+      await this.sync();
+      U.toast(`Site relu : ${data.n} commande${data.n > 1 ? 's' : ''} des 30 derniers jours vérifiée${data.n > 1 ? 's' : ''}.`);
+    } catch (e) { U.toast('Rattrapage impossible : ' + (e.message || e), true); }
+  },
+
+  /* Petit encart pour la page Synchro */
+  card() {
+    if (!Store.sb) return '';
+    const n = (Store.state.baskets || []).filter(b => b.woo && !b.woo.cancelled).length;
+    return `<div class="card" style="margin-bottom:16px;">
+      <h2>🛍️ Commandes du site → paniers en attente</h2>
+      <p class="muted" style="margin-top:0;">Chaque commande payée sur le site arrive toute seule dans <b>Paniers → Commandes du site</b> (client, adresse, articles par SKU, port, code promo). ${n ? `<b>${n}</b> en attente actuellement.` : ''}</p>
+      ${this.lastErr ? `<p class="warn-txt">⚠️ Liaison indisponible : ${U.esc(this.lastErr)}.</p>` : this.lastRun ? `<p class="muted">Dernière vérification : ${U.frDateTime(this.lastRun)}.</p>` : ''}
+      <div class="frow" style="gap:8px;flex-wrap:wrap;">
+        <button class="btn-ghost btn-sm fit" onclick="WooCmd.sync().then(() => App.rerender())">↻ Vérifier maintenant</button>
+        <button class="btn-ghost btn-sm fit" onclick="WooCmd.rattraper()" title="Relit les commandes des 30 derniers jours sur le site, au cas où une notification se serait perdue">⏮ Rattraper les 30 derniers jours</button>
+        <button class="btn-cta btn-sm fit" onclick="App.go('paniers')">Voir les paniers en attente</button>
+      </div></div>`;
+  }
+};

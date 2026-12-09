@@ -462,6 +462,8 @@ const Ventes = {
     this.source = lines.some(l => l.src === 'event') ? 'event' : 'general'; this.kind = 'M';
     this.cart = lines.map(({ u, qty, price, src, lotId, det }) => { const lot = lotId && !u.vLots ? (u.lots || []).find(l => l.id === lotId && this.lotQtyS(l, src) > 0) : null; return ({ key: u.key, kind: u.kind || 'M', pId: u.pId, vId: u.vId, lotId: lot ? lot.id : '', lotLabel: lot ? (lot.lotNumber || 'sans n°') + (lot.dluo ? ' · ' + U.frDate(lot.dluo) : '') : (u.vLots ? 'pris sur la variante principale' : ''), name: u.name, label: u.label, sku: u.sku, price, qty, src, needLot: u.kind !== 'A' && !u.vLots, ...(u.vLots ? { vLots: u.vLots } : {}), ...(det && det.length ? { det } : {}) }); });
     this._basketOthers = rec.others || []; this._fromComposer = !!rec.fromComposer;
+    this._woo = rec.woo && !rec.woo.cancelled ? { number: rec.woo.number, ship: U.num(rec.livraison), delivery: rec.mode === 'clickcollect' ? 'clickcollect' : 'livraison',
+      pay: /virement|bacs|transfer/i.test(rec.woo.payment || '') ? 'virement' : /esp[eè]ces|cash|cod/i.test(rec.woo.payment || '') ? 'cash' : 'stripe' } : null;   // commande du site (2026-12-09) : port réellement payé + n° de commande
     this.customerName = rec.name; this._basketId = rec.id; this._pro = rec.kind === 'pro'; this.balOn = rec.balOn !== false; this._devisNo = Devis.no(rec.dv);
     const rp = U.num(rec.reduction); this.discOn = rp > 0; if (rp > 0) this.discPct = rp; this.discCode = rec.reductionCode || ''; this._discAuto = false; this._discFor = Clients.key(rec.name);   // réduction (+ code) du panier → réduction du ticket
     this.retourOpen = false; this.todoOpen = false; this.editTicketId = '';
@@ -534,7 +536,7 @@ const Ventes = {
       ${(() => { const co = this._thanksConso(); return co ? `<label class="mt" style="display:flex;align-items:center;gap:8px;cursor:pointer;max-width:420px;padding:8px 10px;border:1px solid var(--card-border);border-radius:8px;"><input type="checkbox" ${this.thanksOn ? 'checked' : ''} onchange="Ventes.thanksOn=this.checked"> 💌 Carte de remerciement incluse <span class="muted">(coût ${U.eur(U.num(co.costUnit) * Pricing.vatK())})</span></label>` : '<p class="muted mt" style="font-size:.82rem;">💌 Pour compter ta carte de remerciement dans chaque commande, relie-la à un consommable : Paramètres → Réglages financiers → Consommables.</p>'; })()}
       <div class="frow mt">
         <button class="btn-ok" onclick="Ventes.validate()">✅ Valider la sortie de stock</button>
-        <button class="btn-ghost" onclick="Ventes.cart=[];Ventes.discOn=false;Ventes.discCode='';Ventes._discFor='';Ventes._discAuto=false;Ventes._basketId=null;Ventes._basketOthers=[];Ventes._fromComposer=false;Ventes._pro=false;Ventes._devisNo='';Ventes.render()">Vider le ticket</button>
+        <button class="btn-ghost" onclick="Ventes.cart=[];Ventes.discOn=false;Ventes.discCode='';Ventes._discFor='';Ventes._discAuto=false;Ventes._basketId=null;Ventes._woo=null;Ventes._basketOthers=[];Ventes._fromComposer=false;Ventes._pro=false;Ventes._devisNo='';Ventes.render()">Vider le ticket</button>
       </div>
     </div>`;
   },
@@ -543,6 +545,8 @@ const Ventes = {
     if (!this.cart.length) return;
     const miss = this.cart.filter(c => c.needLot && !c.lotId);
     if (miss.length) { U.alert('Choisis le lot de chaque ligne avant de valider :\n• ' + miss.map(c => c.name + (c.label ? ' ' + c.label : '')).join('\n• '), '⚠️ Lot manquant'); return; }
+    // Commande du site (2026-12-09) : origine, mode de remise et paiement viennent de la commande → aucune question
+    if (this._woo) { this._finalizeSale('online', this._woo.pay, this._woo.delivery); return; }
     U.modal({
       title: '🧾 Origine de la vente',
       hideOk: true,
@@ -606,7 +610,11 @@ const Ventes = {
     Partners.stamp(sale);   // code partenaire reconnu → lien et % de reversement figés sur la vente
     const ba = this._balApplied(sale.total);
     if (ba) { sale.balanceApplied = ba; Clients.adjustBalance(sale.customerName, -ba, (ba > 0 ? 'Avoir utilisé' : 'Solde réglé') + ' — vente du ' + U.frDate(U.today())); }
-    if (delivery === 'livraison') {
+    if (this._woo) sale.wooOrder = this._woo.number;
+    if (delivery === 'livraison' && this._woo) {   // commande du site : le port vient de la commande, pas du forfait des réglages
+      sale.shippingChargedToCustomer = this._woo.ship > 0;
+      sale.shippingFeeCollected = this._woo.ship;
+    } else if (delivery === 'livraison') {
       const S = Store.state.settings;
       sale.shippingChargedToCustomer = sale.total < U.num(S.freeShippingThreshold ?? 69);
       sale.shippingFeeCollected = sale.shippingChargedToCustomer ? U.num(S.shippingCost ?? 6.8) : 0;
@@ -622,7 +630,7 @@ const Ventes = {
     const gone = new Set([this._basketId, ...(this._basketOthers || [])].filter(Boolean)), fromComposer = this._fromComposer;
     if (gone.size) { Store.state.baskets = (Store.state.baskets || []).filter(x => !gone.has(x.id)); Store.save('baskets'); }
     if (typeof Paniers !== 'undefined' && (fromComposer && !Paniers._pendId || gone.has(Paniers._pendId))) Paniers.resetWork();
-    this._basketId = null; this._basketOthers = []; this._fromComposer = false;
+    this._basketId = null; this._basketOthers = []; this._fromComposer = false; this._woo = null;
     this.render();
     U.toast(`Sortie enregistrée : ${U.eur(sale.total)} · stock à jour.`, false, entry.id);
     if (shortfalls.length) this._alertShortfalls(shortfalls);
@@ -1060,11 +1068,19 @@ const Ventes = {
       if (a.list.length && this.retourOpen) this.render();
     }).catch(() => { a.busy = false; a.list = []; });
   },
+  /* Événements connus à proposer (2026-12-09) : d'abord l'agenda FUSIONNÉ dans Gestion (StoreAg, même appli depuis le 2026-12-04),
+     puis l'ancien Touffu Agenda (Edge Function, pour les événements qui n'y auraient pas été recopiés). Même date + même nom = une seule fois. */
+  _agendaEvents() {
+    const loc = (typeof StoreAg !== 'undefined' ? StoreAg.actifs() : []).filter(e => (!e.kind || e.kind === 'evenement') && e.date && e.nom)
+      .map(e => ({ date: e.date, nom: String(e.nom).trim(), partenaire: e.partenaire || '' }));
+    const seen = new Set(loc.map(e => e.date + '|' + e.nom.toLowerCase()));
+    return loc.concat((this._agenda.list || []).filter(e => e && e.nom && !seen.has(e.date + '|' + String(e.nom).trim().toLowerCase())));
+  },
   _agendaHint(key) {
     this._loadAgenda();
     const cur = ((this.retourData && this.retourData.eventNames) || {})[key] || '';
-    const l = (this._agenda.list || []).filter(e => e.date === key && e.nom && e.nom !== cur);
-    return l.map(e => `<button class="btn-ghost btn-sm fit" title="Événement trouvé dans Touffu Agenda à cette date${e.partenaire ? ' (partenaire : ' + U.esc(e.partenaire) + ')' : ''}" onclick="Ventes.useAgendaName('${key}','${encodeURIComponent(e.nom)}')">📅 Agenda : ${U.esc(e.nom)} — utiliser</button>`).join('');
+    const l = this._agendaEvents().filter(e => e.date === key && e.nom && e.nom !== cur);
+    return l.map(e => `<button class="btn-ghost btn-sm fit" title="Événement trouvé dans l\'agenda à cette date${e.partenaire ? ' (partenaire : ' + U.esc(e.partenaire) + ')' : ''}" onclick="Ventes.useAgendaName('${key}','${encodeURIComponent(e.nom)}')">📅 Agenda : ${U.esc(e.nom)} — utiliser</button>`).join('');
   },
   useAgendaName(key, enc) {
     const name = decodeURIComponent(enc);

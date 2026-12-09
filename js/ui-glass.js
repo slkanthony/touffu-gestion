@@ -188,7 +188,7 @@ const Notif = {
   },
   goPaniers() {
     App.go('paniers');
-    setTimeout(() => document.getElementById('paniersAttente')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+    setTimeout(() => (document.getElementById('paniersCommandesSite') || document.getElementById('paniersAttente'))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
   },
   start() {
     if (this._started) return; this._started = true;

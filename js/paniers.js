@@ -1569,9 +1569,10 @@ const Paniers = {
     const d = Math.floor((Date.now() - (rec.updated || rec.ts)) / 86400000);
     return { d, txt: d <= 0 ? 'aujourd\'hui' : d === 1 ? 'depuis 1 jour' : `depuis ${d} jours` };
   },
-  _pendingCard() {
+  /* woo = true : bloc « Commandes du site » (paniers venus de WooCommerce, r.woo) ; sinon « Paniers en attente » = les devis faits ici (Antho 2026-12-09 : à ne pas mélanger). */
+  _pendingCard(woo) {
     // les devis pro (kind:'pro') sont gérés par la page Revente pro. Un devis et ses variantes (-V1, -V2…) sont rangés ensemble : famille la plus récente d'abord, devis d'origine puis variantes.
-    const all = this._pending().filter(r => r.kind !== 'pro'), fam = r => (r.dv && r.dv.base) || r.id, last = {};
+    const all = this._pending().filter(r => r.kind !== 'pro' && !!r.woo === !!woo), fam = r => (r.dv && r.dv.base) || r.id, last = {};
     all.forEach(r => { last[fam(r)] = Math.max(last[fam(r)] || 0, r.updated || r.ts || 0); });
     const list = all.sort((a, b) => (last[fam(b)] - last[fam(a)]) || U.sortFr(fam(a), fam(b)) || (a.dv && a.dv.v ? 1 : 0) - (b.dv && b.dv.v ? 1 : 0) || U.sortFr((a.dv && a.dv.par) || '', (b.dv && b.dv.par) || '') || ((a.dv && a.dv.v) || 0) - ((b.dv && b.dv.v) || 0));
     if (!list.length) return '';
@@ -1583,19 +1584,24 @@ const Paniers = {
       const dogs = this._dogsOf(r.name).map(d => d.name + (d.breed ? ' (' + d.breed + ')' : '')).join(', ');
       const exp = r.validUntil && r.validUntil < today;
       return `<tr${this._pendId === r.id ? ' style="background:var(--th-bg);"' : ''}>
-        <td class="col-name"${r.dv && r.dv.v ? ' style="padding-left:26px;"' : ''}>${r.dv && r.dv.v ? '<span class="muted">↳ </span>' : ''}<b>${U.esc(Clients.show(r.name))}</b>${r.ready ? ` <span class="badge ok" title="Validé par ${U.esc(r.ready.by)} le ${U.frDateTime(r.ready.ts)}">✅ Prêt à traiter</span>` : ''}${r.dv && r.dv.base ? ` <span class="badge info" title="N° de devis">${Devis.no(r.dv)}</span>` : ''}${r.label ? ` <span class="badge info">${U.esc(r.label)}</span>` : ''}${dogs ? `<div class="muted" style="font-size:.8rem;">🐕 ${U.esc(dogs)}</div>` : ''}${r.note ? `<div class="muted" style="font-size:.8rem;font-style:italic;">📝 ${U.esc(r.note)}</div>` : ''}</td>
+        <td class="col-name"${r.dv && r.dv.v ? ' style="padding-left:26px;"' : ''}>${r.dv && r.dv.v ? '<span class="muted">↳ </span>' : ''}<b>${U.esc(Clients.show(r.name))}</b>${r.woo ? ` <span class="badge ${r.woo.cancelled ? 'warn' : 'info'}" title="Commande arrivée du site${r.woo.date ? ' le ' + U.frDateTime(new Date(r.woo.date).getTime()) : ''}${r.woo.payment ? ' · ' + U.esc(r.woo.payment) : ''}">🌐 Site${r.woo.cancelled ? ' — annulée' : ''}</span>` : ''}${r.ready ? ` <span class="badge ok" title="Validé par ${U.esc(r.ready.by)} le ${U.frDateTime(r.ready.ts)}">✅ Prêt à traiter</span>` : ''}${r.dv && r.dv.base ? ` <span class="badge info" title="N° de devis">${Devis.no(r.dv)}</span>` : ''}${r.label ? ` <span class="badge info">${U.esc(r.label)}</span>` : ''}${dogs ? `<div class="muted" style="font-size:.8rem;">🐕 ${U.esc(dogs)}</div>` : ''}${r.note ? `<div class="muted" style="font-size:.8rem;font-style:italic;">📝 ${U.esc(r.note)}</div>` : ''}</td>
         <td><span class="badge ${age.d >= 7 ? 'warn' : ''}">⏳ ${age.txt}</span>${r.validUntil ? `<div class="${exp ? 'warn-txt' : 'muted'}" style="font-size:.8rem;">${exp ? '⚠ expiré le ' : 'valable jusqu\'au '}${U.frDate(r.validUntil)}</div>` : ''}</td>
         <td class="num" style="white-space:nowrap;">${nb} art.<br><b>${U.eur(tot)}</b></td>
         <td style="white-space:nowrap;text-align:right;">
           <button class="btn-ghost btn-sm" onclick="Paniers.resume('${r.id}')" title="Recharger ce panier pour le modifier">✏️ Reprendre</button>
-          <button class="btn-ghost btn-sm" onclick="Paniers.makeVariant('${r.id}')" title="Garde ce devis tel quel et crée une variante (n° du devis + -V1, -V2…) pour changer un ou deux produits">🔀 Variante</button>
-          <button class="btn-ghost btn-sm" onclick="Paniers.sharePending('${r.id}')" title="Ouvre la fenêtre « Partager » de ce devis : copier l'image ou le texte, enregistrer l'image">📤 Partager</button>
+          ${r.woo ? '' : `<button class="btn-ghost btn-sm" onclick="Paniers.makeVariant('${r.id}')" title="Garde ce devis tel quel et crée une variante (n° du devis + -V1, -V2…) pour changer un ou deux produits">🔀 Variante</button>
+          <button class="btn-ghost btn-sm" onclick="Paniers.sharePending('${r.id}')" title="Ouvre la fenêtre « Partager » de ce devis : copier l'image ou le texte, enregistrer l'image">📤 Partager</button>`}
           ${App.isTeam
             ? `<button class="${r.ready ? 'btn-ghost' : 'btn-cta'} btn-sm" onclick="Paniers.toggleReady('${r.id}')" title="${r.ready ? 'Retirer la validation (le panier n\'est plus « prêt à traiter »)' : 'La cliente est d\'accord : Antho verra ce panier « prêt à traiter » et fera la sortie de stock'}">${r.ready ? '↩ Retirer la validation' : '✅ Valider pour la vente'}</button>`
             : `<button class="btn-cta btn-sm" onclick="Paniers.sendToSale('${r.id}')" title="La cliente est d'accord : charge les produits dans le ticket de la page Ventes">🛒 Envoyer en vente</button>`}
           <button class="btn-icon" onclick="Paniers.delPending('${r.id}')" title="Supprimer">🗑️</button>
         </td></tr>`;
     }).join('');
+    if (woo) return `<div class="card" id="paniersCommandesSite" style="margin-bottom:16px;border-left:4px solid var(--ok);">
+      <h2>🛍️ Commandes du site (${list.length})${list.some(r => r.woo.cancelled) ? ` <span class="badge warn" style="font-size:.75rem;vertical-align:middle;">${list.filter(r => r.woo.cancelled).length} annulée${list.filter(r => r.woo.cancelled).length > 1 ? 's' : ''}</span>` : ''}</h2>
+      <p class="muted" style="margin:0 0 10px;">Commandes payées sur le site, arrivées toutes seules. Vérifie puis « 🛒 Envoyer en vente » : origine, livraison et paiement sont repris de la commande.</p>
+      <div class="table-wrap"><table><thead><tr><th class="col-name">Client</th><th>Reçue</th><th class="num">Commande</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    </div>`;
     return `<div class="card" id="paniersAttente" style="margin-bottom:16px;border-left:4px solid var(--caramel);">
       <h2>⏳ Paniers en attente (${list.length})${list.some(r => r.ready) ? ` <span class="badge ok" style="font-size:.75rem;vertical-align:middle;">✅ ${list.filter(r => r.ready).length} prêt${list.filter(r => r.ready).length > 1 ? 's' : ''} à traiter</span>` : ''}</h2>
       <div class="table-wrap"><table><thead><tr><th class="col-name">Cliente</th><th>En attente</th><th class="num">Panier</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -2269,7 +2275,7 @@ const Paniers = {
     App.mount(`
       <div class="view-title"><h1>🧺 Paniers personnalisés</h1><span class="sub">Compose un panier mixte de mastication en fonction du budget, des préférences du chien et de la rentabilité.</span></div>
 
-      ${this._pendingCard()}
+      ${this._pendingCard(true)}${this._pendingCard()}
       <div class="paniers-layout">
 
       <div class="card" id="pan_cfg">

@@ -1,5 +1,5 @@
 /* ═══════════ Clients & chiens (2026-09-30) ═══════════
-   Store.state.clients = [{id, name, phone, email, note, dogs:[{id, name, breed, birth, gabarit, chew, meats:{<viande>:'like'|'avoid'},
+   Store.state.clients = [{id, name, phone, email, address, postcode, city, country, note, dogs:[{id, name, breed, birth, gabarit, chew, meats:{<viande>:'like'|'avoid'},
    allergies, health, food, hair, odor, fat, liked, note, tried:[{id, name, event, verdict:'like'|'avoid'|''}]}]}]
    Le lien avec les ventes se fait par le NOM (sale.customerName, casse/espaces ignorés) : renommer un client met à jour ses ventes.
    Affiché dans Statistiques → 👤 Clients (admin seulement : données personnelles). */
@@ -483,6 +483,7 @@ const Clients = {
     const pcs = (typeof Partners !== 'undefined' ? Partners.list() : []).flatMap(p => (p.codes || []).filter(k => k.code).map(k => ({ id: k.id, label: `${k.code} · ${p.name}${U.num(k.discPct) ? ' (−' + U.qty(k.discPct) + ' %)' : ''}` })));
     return `<tr class="cl-fiche" id="clf_${c.id}"><td colspan="6"><div class="cl-body">
       ${this.ro() ? '' : `<div class="cl-id">${inp('firstName', 'Prénom', '')}${inp('lastName', 'Nom', '')}${inp('phone', 'Téléphone', '', 'tel')}${inp('email', 'Email', '', 'email')}${inp('note', 'Note', 'ex : rencontré au marché de…')}</div>
+      <div class="cl-id mt">${inp('address', 'Adresse', 'n° et rue (remplie toute seule par les commandes du site)')}${inp('postcode', 'Code postal', '')}${inp('city', 'Ville', '')}</div>
       <div class="cl-id mt">
         <div class="fg"><label>Commandes en ligne (stock général)</label><select onchange="Clients.setField('${c.id}','delivery',this.value)">${[['', '— ?'], ['clickcollect', '🏬 Click & Collect'], ['livraison', '📦 Livraison']].map(o => `<option value="${o[0]}" ${(c.delivery || '') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>
         ${c.delivery === 'livraison' ? `<div class="fg" style="grid-column:span 2;"><label>Point Mondial Relay habituel</label><input value="${U.esc(c.relay || '')}" placeholder="nom du relais, ville, n° du point…" onchange="Clients.setField('${c.id}','relay',this.value)"></div>` : ''}

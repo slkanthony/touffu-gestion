@@ -155,8 +155,8 @@ const StoreAg = {
   start() {
     this.sb = Store.sb;
     this.user = Store.session && Store.session.user;
+    this.load();   // 2026-12-09 : AVANT le test de connexion — en mode local, l'agenda repartait vide à chaque rechargement (et le 1er enregistrement écrasait l'ancien)
     if (!this.sb || !this.user) return;
-    this.load();
     this.loadRemote();
     // Realtime : re-sync quand un autre appareil modifie un événement ou un réglage
     this.sb.channel('ag-evenements').on('postgres_changes', { event: '*', schema: 'public', table: 'evenements' }, () => {

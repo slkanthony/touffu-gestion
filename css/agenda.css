@@ -132,3 +132,6 @@ td.neg { color: var(--alerte); }
 
 /* Notes */
 .notes { white-space: pre-wrap; margin-top: 6px; color: var(--gris); font-size: .92rem; }
+
+/* Liens présentés en boutons (Agenda / Caisse) : jamais soulignés, comme les vrais boutons (2026-12-09) */
+a.btn, a.btn:hover { text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }

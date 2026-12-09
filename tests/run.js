@@ -28,7 +28,7 @@ const sandbox = {
 sandbox.document.readyState = 'complete';
 sandbox.window = sandbox; sandbox.globalThis = sandbox;
 const ctx = vm.createContext(sandbox);
-const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup'];
+const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app'];
 FILES.forEach(f => { const p = path.join(root, 'js', f + '.js'); vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: 'js/' + f + '.js' }); });
 const run = code => vm.runInContext(code, ctx);
 run(`Store.__save = Store.save;`);   // le vrai enregistrement, remis en place pour les cas « deux appareils »
@@ -800,6 +800,51 @@ async function twoDevices() {
   eq('6h coffre du journal envoyé sans contrôle', db.log.puts[0].split(',')[0], 'journalAdmin@null');
   eq('6h journal en base sans la copie d\'achat', db.rows.journal.data[0].undo.type, 'vault');
 }
+
+/* ══════════ 38. COMMANDES DU SITE → PANIER EN ATTENTE (2026-12-09) ══════════ */
+reset();
+sandbox.__stock = [sp('m', 'Museau', { price: 6 })]; sandbox.__stock[0].variants[0].sku = 'MUS-1';
+run(`Store.state.stockM = __stock; Store.state.catalogA = [{ id: 'acc', name: 'Longe', category: 'Longe', sku: 'LONGE-5M', bom: [], stockGeneral: 2, stockEvent: 0 }];
+     Store.state.clients = [{ id: 'c1', name: 'Julie Martin', phone: '06 12 34 56 78', email: '', note: '', dogs: [] }];`);
+/* 2 museaux à 6 € TTC + 1 longe à 25 € = 37 € ; code ZOOM −3,70 € = 10 % ; port 5,90 € ; 1 article sans SKU connu. Téléphone au format +33 → retrouve la fiche existante. */
+sandbox.__o = { id: 501, number: '1042', status: 'processing', total: 39.2, shipping_total: 5.9, discount_total: 3.7, coupons: ['ZOOM'], payment: 'Carte (Stripe)', note: 'Merci !',
+  billing: { first_name: 'Julie', last_name: 'Martin', email: 'julie@exemple.test', phone: '+33612345678', address_1: '', city: '' },
+  shipping: { first_name: 'Julie', last_name: 'Martin', address_1: '3 rue des Lilas', address_2: 'Bât B', postcode: '69001', city: 'Lyon', country: 'FR' },
+  shipping_lines: [{ method: 'Mondial Relay', total: 5.9 }],
+  items: [{ name: 'Museau', sku: 'mus-1', qty: 2, subtotal: 12, total: 10.8 }, { name: 'Longe 5 m', sku: 'LONGE-5M', qty: 1, subtotal: 25, total: 22.5 }, { name: 'Bandana', sku: 'BAND', qty: 1, subtotal: 0, total: 0 }] };
+let wb = run(`WooCmd.toBasket(__o)`);
+eq('38a client retrouvé par téléphone (+33 = 06)', wb.rec.name, 'Julie Martin');
+eq('38a pas de doublon de fiche', run(`Store.state.clients.length`), 1);
+eq('38a adresse de livraison reprise', run(`[Store.state.clients[0].address, Store.state.clients[0].postcode, Store.state.clients[0].city]`), ['3 rue des Lilas, Bât B', '69001', 'Lyon']);
+eq('38a email complété, téléphone existant gardé', run(`[Store.state.clients[0].email, Store.state.clients[0].phone]`), ['julie@exemple.test', '06 12 34 56 78']);
+eq('38b articles retrouvés par SKU (casse ignorée)', wb.rec.items.map(i => [i.kind, i.pId, i.qty, i.price]), [['M', 'm', 2, 6], ['A', 'acc', 1, 25]]);
+eq('38b article sans SKU reconnu signalé', wb.missing.length, 1);
+eq('38c réduction du code promo en % (3,70 / 37)', wb.rec.reduction, 10);
+eq('38c code promo et port repris', [wb.rec.reductionCode, wb.rec.livraison, wb.rec.mode], ['ZOOM', 5.9, 'livraison']);
+eq('38c n° de commande gardé', wb.rec.woo.number, '1042');
+/* Nouveau client sans fiche : créé avec son nom. */
+sandbox.__o2 = { id: 502, number: '1043', status: 'processing', billing: { first_name: 'Léa', last_name: 'Petit', email: 'lea@exemple.test', phone: '' }, shipping: {}, items: [] };
+eq('38d nouveau client créé', run(`WooCmd.toBasket(__o2).rec.name`), 'Léa Petit');
+eq('38d fiche ajoutée', run(`Store.state.clients.length`), 2);
+
+/* ══════════ 39. ACHATS : ajouter un taux de TVA (2026-12-09) ══════════ */
+reset();
+run(`Achats.render = function () {}; Achats._touch = function () {}; Achats._d = { taxMode: 'ht', vat: [{ rate: 20, amount: 4, auto: true }], lines: [] };`);
+run(`Achats.addVat()`);
+eq('39 deuxième taux ajouté (10 %, 20 déjà pris)', run(`Achats._d.vat.map(v => v.rate)`), [20, 10]);
+eq('39 le premier montant n\'est plus recalculé tout seul', run(`Achats._d.vat[0].auto`), false);
+
+/* ══════════ 40. AGENDA : ventes d'événement de Gestion par jour (2026-12-09) ══════════ */
+reset();
+run(`Store.state.sales = [
+  { id: 'e1', ts: new Date(2026, 5, 6, 10).getTime(), source: 'event', eventName: 'Marché de Noël', payment: 'cash', items: [{ kind: 'M', price: 30, qty: 1, cost: 10 }] },
+  { id: 'e2', ts: new Date(2026, 5, 6, 15).getTime(), source: 'event', eventName: 'Marché de Noël', payment: 'sumup', items: [{ kind: 'M', price: 20, qty: 1, cost: 0 }] },
+  { id: 'x', ts: new Date(2026, 5, 6, 16).getTime(), source: 'event', eventName: 'Marché de Noël', cancelled: true, payment: 'cash', items: [{ kind: 'M', price: 99, qty: 1, cost: 1 }] }];`);
+run(`Caisse.chargerGestion()`);
+const gj = run(`Caisse.gestion.jours`);
+eq('40 un jour, annulée ignorée', gj.length, 1);
+eq('40 CA, espèces, coût, sans coût', [gj[0].date, gj[0].ca, gj[0].especes, gj[0].cout, gj[0].sans_cout, gj[0].nom], ['2026-06-06', 50, 30, 10, 1, 'Marché de Noël']);
+eq('40 frais de carte (1,75 % de 20)', gj[0].frais_carte, 0.35, 0.0001);
 
 twoDevices().catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */

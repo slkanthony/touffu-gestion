@@ -138,6 +138,7 @@ const App = {
     this._syncVisitEye();
     this.buildNav();
     if (typeof StoreAg !== 'undefined') StoreAg.start();
+    if (typeof WooCmd !== 'undefined') WooCmd.start();   // commandes du site → paniers en attente (2026-12-09)
     if (typeof Notif !== 'undefined') Notif.start();   // cloche des notifications (2026-12-09)
     // Molette → défilement horizontal sur TOUT bloc qui a une barre coulissante
     // (menu, tables `.table-wrap`, tout conteneur en overflow-x auto/scroll). Comme la
