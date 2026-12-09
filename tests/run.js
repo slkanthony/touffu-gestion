@@ -872,6 +872,17 @@ async function t41() {
 await run(`Woo.pushPending()`);
 eq('41b action stock envoyée avec les SKU en attente non exclus', run(`__sent`), { action: 'stock', items: [{ sku: 'LONGE-5M', stock: 3 }] });
 eq('41b SKU mis à jour retiré de la liste', run(`Store.state.settings.wooStockPending`), ['COL-1']);
+  /* 42. Commandes TERMINÉES sur le site : jamais importées (rattrapage de 30 jours), et le panier d'une commande passée « Terminée » est retiré. */
+  run(`Store.state.baskets = [WooCmd.toBasket(Object.assign({}, __o3, { id: 700, number: '700' })).rec];
+       __rows = [{ id: 701, status: 'completed', traite: false, data: Object.assign({}, __o3, { id: 701, number: '701', status: 'completed' }) }, { id: 700, status: 'completed', traite: true, data: {} }];
+       const q = () => { const f = {}, ins = {}; const o = { select() { return o; }, eq(k, v) { f[k] = v; return o; }, in(k, v) { ins[k] = v; return o; },
+         order() { return Promise.resolve({ data: __rows.filter(r => Object.keys(f).every(k => r[k] === f[k])), error: null }); },
+         then(res) { return res({ data: __rows.filter(r => Object.keys(ins).every(k => ins[k].includes(r[k]))).map(r => ({ id: r.id })), error: null }); },
+         update(vals) { const g = {}; const u = { eq(k, v) { g[k] = v; return u; }, select() { const m = __rows.filter(r => Object.keys(g).every(k => r[k] === g[k])); m.forEach(r => Object.assign(r, vals)); return Promise.resolve({ data: m.map(r => ({ id: r.id })), error: null }); } }; return u; } }; return o; };
+       Store.sb = { from: q }; Store.session = { user: {} }; App.isViewer = false; App.isTeam = false;`);
+  await run(`WooCmd.sync()`);
+  eq('42 commande terminée : pas importée, panier existant retiré', run(`Store.state.baskets.length`), 0);
+  eq('42 commande terminée marquée traitée (plus relue)', run(`__rows[0].traite`), true);
 run(`Store.sb = null; Store.session = null;`);
 }
 
