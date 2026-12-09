@@ -110,13 +110,19 @@ const WooCmd = {
     const rec = {
       id: U.uid(), ts: now, updated: now, dv: Devis.blank(), name: client ? client.name : fullName,
       label: 'Commande site n° ' + (o.number || o.id), note: notes.join(' '), validUntil: '', mode: pickup ? 'clickcollect' : 'livraison', balOn: false,
-      items, budget: Math.round(sub * 100) / 100, livraison: Math.round(U.num(o.shipping_total) * 100) / 100, reduction, reductionCode: (o.coupons || []).join(', '),
+      items, budget: Math.round(sub * 100) / 100, livraison: Math.round(U.num(o.shipping_total) * 100) / 100, reduction, reductionCode: this._code(o.coupons),
       nbChiens: 1, dropped: [], qtyCap: {},
       woo: { id: o.id, number: String(o.number || o.id), date: o.date || '', total: U.num(o.total), payment: o.payment || '', status: o.status || '', ...this._detailOf(o) }
     };
     return { rec, client, missing };
   },
 
+  /* Code promo à reprendre sur la vente : celui d'un PARTENAIRE s'il y en a un (il déclenche le reversement), sinon les codes tels quels */
+  _code(coupons) {
+    const list = (coupons || []).filter(Boolean);
+    const part = typeof Partners !== 'undefined' ? list.find(c => Partners.byCode(c)) : null;
+    return part || list.join(', ');
+  },
   /* Ce que la fenêtre « Détail » affiche : la commande telle que passée sur le site (articles avec ou sans SKU reconnu, adresse, livraison) */
   _detailOf(o) {
     const b = o.billing || {}, s = o.shipping || {}, a = (s.address_1 || s.city) ? s : b;

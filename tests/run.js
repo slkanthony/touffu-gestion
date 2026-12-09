@@ -863,6 +863,10 @@ run(`App.isViewer = false; Store.session = { user: {} }; Store.state.settings.wo
      Woo.render = function () {};`);
 eq('41c après une vente : question par défaut', run(`Woo.stockMode()`), 'ask');
 eq('41d détail de commande gardé (article sans SKU, adresse)', run(`(() => { const w = WooCmd.toBasket(Object.assign({}, __o3, { items: [{ name: 'Bâton', sku: '', qty: 1, total: 57 }], shipping: { first_name: 'Ana', address_1: '1 rue', postcode: '75001', city: 'Paris' } })).rec.woo; return [w.lines.length, w.lines[0].name, w.addr.city]; })()`), [1, 'Bâton', 'Paris']);
+/* Code promo d'un partenaire utilisé sur le site → repris sur la vente, partenaire et % de reversement reconnus. */
+run(`Store.state.settings.partners = [{ id: 'pz', name: 'Zoomies', codes: [{ id: 'c1', code: 'ZOOMIES10', discPct: 10, affPct: 15 }], paid: {} }]`);
+eq('41e code partenaire choisi parmi plusieurs codes', run(`WooCmd.toBasket(Object.assign({}, __o3, { coupons: ['noel', 'zoomies10'], discount_total: 2.5 })).rec.reductionCode`), 'zoomies10');
+eq('41e partenaire reconnu par le code', run(`Partners.link({ discountCode: 'zoomies10', discountPct: 10 }).name`), 'Zoomies');
 sandbox.__sent = null;
 async function t41() {
 await run(`Woo.pushPending()`);
