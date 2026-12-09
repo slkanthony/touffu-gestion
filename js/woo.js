@@ -185,6 +185,7 @@ const Woo = {
     if (!S.wooStockPending) S.wooStockPending = [];
     skus.forEach(s => { if (!S.wooStockPending.includes(s)) S.wooStockPending.push(s); });
     Store.save('settings');
+    this._autoPush();
   },
   exportPending() {
     const pending = Store.state.settings.wooStockPending || [];
@@ -205,6 +206,84 @@ const Woo = {
     this.render();
     U.toast('Site marqué à jour — liste effacée.');
   },
+  /* ===== Envoi DIRECT du stock au site (API WooCommerce via l'Edge Function « woo-commandes », 2026-12-09) =====
+     Remplace l'import CSV pour le stock : le site retrouve chaque produit / variation par son SKU.
+     Le prix n'est PAS envoyé par cette voie (il reste dans l'export CSV, à vérifier à l'œil). */
+  _canPush() { return !!(Store.sb && Store.session && typeof App !== 'undefined' && !App.isViewer); },
+  autoStock() { return Store.state.settings.wooAutoStock !== false; },
+  setAutoStock(on) { Store.state.settings.wooAutoStock = !!on; Store.save('settings'); U.toast(on ? 'Stock envoyé au site après chaque vente directe.' : 'Envoi automatique coupé : passe par « Envoyer au site ».'); this.render(); },
+  /* Quantités déjà vendues sur le site mais pas encore validées dans l'appli (commandes du site en attente) :
+     le site les a déjà retirées de SON stock ; si on lui renvoyait le stock de l'appli tel quel, on les lui rendrait (risque de survente). */
+  _reservedBySku() {
+    const skuOf = new Map(Ventes.units().map(u => [u.kind + '|' + u.pId + '|' + (u.vId || ''), String(u.sku || '').trim().toUpperCase()]));
+    const out = new Map();
+    (Store.state.baskets || []).filter(b => b.woo && !b.woo.cancelled).forEach(b => (b.items || []).forEach(i => {
+      const k = String(i.sku || skuOf.get(i.kind + '|' + i.pId + '|' + (i.vId || '')) || '').trim().toUpperCase();
+      if (k) out.set(k, (out.get(k) || 0) + U.num(i.qty));
+    }));
+    return out;
+  },
+  /* Lignes { sku, stock } à envoyer : SKU connus de l'appli, avec un stock, jamais les produits exclus du site.
+     skus = liste de SKU (casse indifférente) ; null = tous. */
+  stockItems(skus) {
+    const want = skus ? new Set(skus.map(s => String(s).trim().toUpperCase())) : null;
+    const reserved = this._reservedBySku();
+    return this.lines()
+      .filter(l => l.sku && l.stock !== null && !this._isExcluded(l.sku) && (!want || want.has(l.sku.toUpperCase())))
+      .map(l => ({ sku: l.sku, stock: Math.max(0, Math.floor(U.num(l.stock)) - (reserved.get(l.sku.toUpperCase()) || 0)) }));
+  },
+  /* Envoie le stock ; retire de la liste « à mettre à jour » les SKU que le site a bien reçus (ou qui étaient déjà justes). */
+  async pushStock(skus, opts = {}) {
+    if (!this._canPush()) { if (!opts.auto) U.toast('Disponible en mode nuage, compte connecté.', true); return null; }
+    const items = this.stockItems(skus);
+    if (!items.length) { if (!opts.auto) U.toast('Aucun produit avec SKU et stock à envoyer.', true); return null; }
+    if (this._pushing) { this._pushAgain = true; return null; }
+    this._pushing = true;
+    if (!opts.auto) U.toast(`Envoi du stock de ${items.length} produit${items.length > 1 ? 's' : ''} au site…`);
+    try {
+      const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'stock', items } });
+      if (error || !data || !data.ok) throw new Error((data && data.error) || (error && error.message) || 'erreur inconnue');
+      const done = new Set([...data.updated, ...data.unchanged].map(s => String(s).toUpperCase()));
+      const S = Store.state.settings;
+      // Seuls les SKU envoyés ET pris en compte quittent la liste (une vente faite pendant l'envoi reste dedans)
+      if ((S.wooStockPending || []).some(s => done.has(s.toUpperCase()))) { S.wooStockPending = S.wooStockPending.filter(s => !done.has(s.toUpperCase())); Store.save('settings'); }
+      this.lastPush = { at: Date.now(), ...data, err: '' };
+      const pb = [];
+      if (data.notFound.length) pb.push(`${data.notFound.length} SKU introuvable${data.notFound.length > 1 ? 's' : ''} sur le site (${data.notFound.slice(0, 4).join(', ')}${data.notFound.length > 4 ? '…' : ''})`);
+      if (data.errors.length) pb.push(`${data.errors.length} refusé${data.errors.length > 1 ? 's' : ''} (${data.errors.slice(0, 2).map(e => e.sku + ' : ' + e.error).join(' ; ')})`);
+      if (!opts.auto || pb.length) U.toast(`Site mis à jour : ${data.updated.length} stock${data.updated.length > 1 ? 's' : ''} modifié${data.updated.length > 1 ? 's' : ''}${data.unchanged.length ? `, ${data.unchanged.length} déjà juste${data.unchanged.length > 1 ? 's' : ''}` : ''}.${pb.length ? ' ⚠️ ' + pb.join(' · ') : ''}`, !!pb.length);
+      return data;
+    } catch (e) {
+      this.lastPush = { at: Date.now(), err: String(e.message || e) };
+      U.toast('Stock non envoyé au site : ' + this.lastPush.err + (opts.auto ? ' — les produits restent dans la liste « à mettre à jour ».' : ''), true);
+      return null;
+    } finally {
+      this._pushing = false;
+      if (App.current === 'woo') this.render();
+      if (this._pushAgain) { this._pushAgain = false; this._autoPush(); }
+    }
+  },
+  pushPending(opts) {
+    const pending = Store.state.settings.wooStockPending || [];
+    if (!pending.length) return null;
+    return this.pushStock(pending, opts);
+  },
+  /* Bouton « Envoyer le stock au site » : la sélection si elle existe, sinon toute la catégorie affichée */
+  async pushAll() {
+    const inScope = this.lines().filter(l => l.sku && this._inCat(this._k(l)) && !this._isExcluded(l.sku));
+    const chosen = this._selCount(inScope) > 0 ? inScope.filter(l => this._sel[l.sku]) : inScope;
+    const skus = chosen.filter(l => l.stock !== null).map(l => l.sku);
+    if (!skus.length) { U.toast('Aucun produit avec stock à envoyer.', true); return; }
+    if (!await U.confirm(`Mettre à jour le stock de ${skus.length} produit${skus.length > 1 ? 's' : ''} directement sur le site ? Les prix, descriptions et images ne sont pas touchés.`, { title: 'Envoyer le stock au site', okLabel: 'Envoyer' })) return;
+    return this.pushStock(skus);
+  },
+  /* Après une vente directe : envoi groupé quelques secondes plus tard (plusieurs ventes d'affilée = un seul envoi) */
+  _autoPush() {
+    if (!this.autoStock() || !this._canPush()) return;
+    clearTimeout(this._autoT);
+    this._autoT = setTimeout(() => this.pushPending({ auto: true }), 4000);
+  },
+
   addSaleToSync(saleId) {
     const sale = Store.state.sales.find(x => x.id === saleId);
     if (!sale || !sale.items) return;
@@ -1410,7 +1489,7 @@ const Woo = {
             <b>${pendingWoo.length} produit${pendingWoo.length > 1 ? 's' : ''} à mettre à jour sur le site</b>
             <div class="muted" style="font-size:.85rem;margin-top:3px;">${U.esc(pendingWoo.slice(0, 5).join(', ') + (pendingWoo.length > 5 ? '…' : ''))}</div>
           </div>
-          <button class="btn-cta btn-sm fit" onclick="Woo.exportPending()">⬇ Exporter ces ${pendingWoo.length}</button>
+          ${this._canPush() ? `<button class="btn-cta btn-sm fit" onclick="Woo.pushPending()">🌐 Envoyer au site</button><button class="btn-ghost btn-sm fit" onclick="Woo.exportPending()">⬇ CSV</button>` : `<button class="btn-cta btn-sm fit" onclick="Woo.exportPending()">⬇ Exporter ces ${pendingWoo.length}</button>`}
           <button class="btn-ghost btn-sm fit" onclick="Woo.clearPending()">✓ Synchronisé</button>
         </div>
       </div>` : ''}
@@ -1432,7 +1511,7 @@ const Woo = {
           ${excludedCount > 0 ? `<span class="tag" style="border-color:var(--alerte);">🚫 ${excludedCount} exclu(s) du site</span>` : ''}
           ${selCount > 0 ? `<button class="btn-ghost btn-sm" style="flex:0;" onclick="Woo.clearSel()">Vider la sélection</button>` : ''}
         </div>
-        <div class="frow mt" style="gap:10px;align-items:center;flex-wrap:wrap;"><button id="woo_export_btn" class="btn-cta fit" onclick="Woo.exportCsv()">${exportLabel}</button><button class="btn-ghost btn-sm fit" onclick="Woo.showGuide()">📖 Guide d'import</button></div>
+        <div class="frow mt" style="gap:10px;align-items:center;flex-wrap:wrap;"><button id="woo_export_btn" class="btn-cta fit" onclick="Woo.exportCsv()">${exportLabel}</button>${this._canPush() ? `<button class="btn-ghost fit" onclick="Woo.pushAll()" title="Met à jour le stock directement sur le site, sans fichier (les prix restent à passer par le CSV)">🌐 Envoyer le stock au site</button>` : ''}<button class="btn-ghost btn-sm fit" onclick="Woo.showGuide()">📖 Guide d'import</button></div>
         <p class="muted help mt">Sur ton site : menu <b>Produits</b> (l'entrée à part, <u>pas</u> le menu WooCommerce) → <b>Tous les produits</b> → bouton <b>Importer</b> en haut de la page → choisir le fichier → cocher <b>« Mettre à jour les produits existants »</b>. WooCommerce retrouve chaque produit par son SKU.</p>
         <p class="pos mb0" style="margin-top:4px;">✓ Le fichier ne contient que <b>SKU + prix + stock</b> : tes <b>descriptions, catégories, étiquettes et images</b> sur le site ne sont <b>jamais touchées</b>.</p>
         <p class="muted help mb0" style="margin-top:4px;">Les colonnes sont au <b>format français de ton site</b> (UGS, Tarif régulier, Stock, En stock ?) → WooCommerce les reconnaît sans mapping manuel. <b>Fais un essai sur 2-3 produits d'abord</b> et vérifie que le prix affiché est bien le bon (ni ×100, ni ÷100).</p>

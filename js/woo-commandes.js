@@ -96,8 +96,8 @@ const WooCmd = {
       const u = bySku.get(String(l.sku || '').trim().toUpperCase());
       if (!u) { missing.push(l); return; }
       items.push(u.kind === 'A'
-        ? { kind: 'A', pId: u.pId, vId: '', lotId: '', name: u.name, variant: u.label || '', price, qty, coeff: 0, meat: '' }
-        : { kind: 'M', pId: u.pId, vId: u.vId, lotId: '', name: u.name, variant: u.label || '', price, qty, dluo: '', coeff: 0, meat: u.type || '' });
+        ? { kind: 'A', pId: u.pId, vId: '', lotId: '', sku: u.sku, name: u.name, variant: u.label || '', price, qty, coeff: 0, meat: '' }
+        : { kind: 'M', pId: u.pId, vId: u.vId, lotId: '', sku: u.sku, name: u.name, variant: u.label || '', price, qty, dluo: '', coeff: 0, meat: u.type || '' });
     });
     const sub = (o.items || []).reduce((a, l) => a + U.num(l.subtotal || l.total), 0);
     const reduction = sub > 0 && U.num(o.discount_total) > 0 ? Math.round(U.num(o.discount_total) / sub * 10000) / 100 : 0;
@@ -159,6 +159,11 @@ const WooCmd = {
         <button class="btn-ghost btn-sm fit" onclick="WooCmd.sync().then(() => App.rerender())">↻ Vérifier maintenant</button>
         <button class="btn-ghost btn-sm fit" onclick="WooCmd.rattraper()" title="Relit les commandes des 30 derniers jours sur le site, au cas où une notification se serait perdue">⏮ Rattraper les 30 derniers jours</button>
         <button class="btn-cta btn-sm fit" onclick="App.go('paniers')">Voir les paniers en attente</button>
-      </div></div>`;
+      </div>
+      <h2 style="margin-top:18px;">📦 Stock de l'appli → site</h2>
+      <label class="opt-check"><input type="checkbox" ${Woo.autoStock() ? 'checked' : ''} onchange="Woo.setAutoStock(this.checked)"> Envoyer le stock au site automatiquement après chaque vente directe (salon, boutique, en main propre)</label>
+      <p class="muted help mb0" style="margin-top:4px;">Le site retrouve chaque produit par son <b>SKU</b> et reçoit le stock de l'appli, moins les articles des commandes du site pas encore validées. Les ventes en ligne n'envoient rien : le site a déjà retiré son stock. Bouton <b>« 🌐 Envoyer le stock au site »</b> plus bas pour tout renvoyer d'un coup.</p>
+      ${Woo.lastPush ? (Woo.lastPush.err ? `<p class="warn-txt mb0">⚠️ Dernier envoi échoué (${U.frDateTime(Woo.lastPush.at)}) : ${U.esc(Woo.lastPush.err)}.</p>` : `<p class="muted mb0">Dernier envoi : ${U.frDateTime(Woo.lastPush.at)} — ${Woo.lastPush.updated.length} modifié(s), ${Woo.lastPush.unchanged.length} déjà juste(s)${Woo.lastPush.notFound.length ? `, ${Woo.lastPush.notFound.length} SKU introuvable(s) : ${U.esc(Woo.lastPush.notFound.join(', '))}` : ''}.</p>`) : ''}
+      </div>`;
   }
 };

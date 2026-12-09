@@ -120,7 +120,7 @@ Le site ne parle pas directement à l'appli (les clés du site seraient visibles
 2. **Edge Function** — Supabase → Edge Functions → *Deploy a new function* → *Via Editor* → nom **`woo-commandes`** → colle le contenu de `supabase/functions/woo-commandes/index.ts` → *Deploy*. Puis dans les réglages de la fonction, **désactive « Verify JWT »** (WooCommerce n'a pas de compte Supabase : c'est la signature du webhook qui protège la fonction).
 3. **Secrets** — Supabase → Edge Functions → *Secrets* :
    - `WOO_WEBHOOK_SECRET` : une longue phrase secrète de ton choix (la même qu'à l'étape 4) ;
-   - pour le bouton « Rattraper » (facultatif) : `WOO_URL` = `https://touffu-shop.com`, `WOO_CK` et `WOO_CS` = clé client et secret d'une clé **en lecture** (WooCommerce → Réglages → Avancé → API REST → Ajouter une clé → Droits : *Lecture*).
+   - pour « Rattraper » et l'**envoi du stock** : `WOO_URL` = `https://touffu-shop.com`, `WOO_CK` et `WOO_CS` = clé client et secret d'une clé **en lecture/écriture** (WooCommerce → Réglages → Avancé → API REST → Ajouter une clé → Droits : *Lecture/Écriture*).
 4. **Webhooks** — WooCommerce → Réglages → Avancé → Webhooks → *Ajouter un webhook*, deux fois :
    - Nom `Touffu Gestion — commande créée`, État *Actif*, Sujet **Commande créée** ;
    - Nom `Touffu Gestion — commande mise à jour`, État *Actif*, Sujet **Commande mise à jour** ;
@@ -129,8 +129,12 @@ Le site ne parle pas directement à l'appli (les clés du site seraient visibles
 
 Seul le compte **administrateur** importe les commandes (l'équipe et le compte visite ne voient pas ces données clients). Rien n'est déduit du stock avant ton « Envoyer en vente ».
 
-**Synchronisation du stock vers le site (plus tard)**
-La même Edge Function pourra pousser prix et stock vers le site (`PUT /wp-json/wc/v3/products/<id>`) à la place de l'export CSV. En attendant, l'export CSV fait le travail.
+**Stock de l'appli → site, sans fichier (2026-12-09)**
+Avec la clé *Lecture/Écriture* de l'étape 3, l'appli envoie le **stock** au site par la même Edge Function : le site retrouve chaque produit ou variation par son **SKU** et active sa gestion de stock.
+- **Automatique** : après chaque vente directe (salon, boutique, en main propre), les produits vendus partent au site quelques secondes plus tard. Case à cocher dans **Synchro → encart « Stock de l'appli → site »**. Les ventes en ligne n'envoient rien : le site a déjà retiré son stock.
+- **À la main** : bouton **🌐 Envoyer le stock au site** (la sélection, sinon toute la catégorie affichée) et **🌐 Envoyer au site** dans le bandeau « produits à mettre à jour ».
+- Le stock envoyé = général + événement, **moins les articles des commandes du site pas encore validées** (le site les a déjà retirés : on ne les lui rend pas). Les produits **exclus du site (🚫)** ne partent jamais. Un SKU introuvable sur le site est signalé et reste dans la liste.
+- Les **prix** ne passent pas par là : ils restent dans l'export CSV, pour que tu les vérifies avant import.
 
 ---
 
