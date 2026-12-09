@@ -1,0 +1,199 @@
+/* ═══════════ Habillage « verre » : graphiques animés, compteurs, cloche de notifications (2026-12-09) ═══════════
+   Voir DESIGN.md. Ce fichier ne calcule aucun chiffre métier : il lit l'état (Store, App, Ag) et l'affiche.
+   - Fx    : réglages communs de Chart.js (police, grilles discrètes, infobulles, courbes lissées en dégradé, animations)
+             + compteurs des cartes chiffres + cascade d'arrivée sur une page.
+   - Notif : la cloche de la barre du haut. Commandes du site en attente (paniers liés à WooCommerce), commandes annulées
+             sur le site, stock bas, DLUO proches, tâches d'agenda en retard. Une pastille compte ce qui n'a pas encore été vu. */
+const Fx = {
+  reduced() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); },
+
+  /* Réglages Chart.js communs : appelés au démarrage et à chaque changement de thème (App.rerender) */
+  chartDefaults() {
+    if (typeof Chart === 'undefined') return;
+    const dark = Theme.get() === 'dark', D = Chart.defaults;
+    D.font.family = "'Quicksand', sans-serif";
+    D.font.weight = 600;
+    D.color = dark ? '#b7c6cf' : '#5c6a78';
+    D.borderColor = dark ? 'rgba(255,255,255,.07)' : 'rgba(19,51,64,.08)';
+    D.animation.duration = this.reduced() ? 0 : 1000;
+    D.animation.easing = 'easeOutQuart';
+    D.elements.bar.borderRadius = 8;
+    D.elements.bar.borderSkipped = false;
+    D.elements.line.tension = 0.38;
+    D.elements.line.borderWidth = 3;
+    D.elements.point.radius = 0;
+    D.elements.point.hoverRadius = 6;
+    D.elements.point.hitRadius = 14;
+    D.elements.arc.borderRadius = 6;
+    D.interaction = { mode: 'index', intersect: false };
+    const t = D.plugins.tooltip;
+    t.backgroundColor = dark ? 'rgba(242,230,216,.96)' : 'rgba(19,51,64,.94)';
+    t.titleColor = t.bodyColor = dark ? '#133340' : '#fff';
+    t.padding = 10; t.cornerRadius = 14; t.boxPadding = 5; t.displayColors = true; t.usePointStyle = true;
+    t.titleFont = { weight: 700 }; t.bodyFont = { weight: 600 };
+    D.plugins.legend.labels.usePointStyle = true;
+    D.plugins.legend.labels.pointStyle = 'circle';
+    if (D.scale && D.scale.grid) { D.scale.grid.drawTicks = false; }
+    if (D.scale && D.scale.border) D.scale.border.display = false;
+    if (!this._plug) {
+      this._plug = true;
+      /* Courbe remplie : le remplissage devient un dégradé de la couleur de la courbe vers transparent (effet « verre ») */
+      Chart.register({
+        id: 'touffuGlow',
+        beforeDatasetsDraw(chart) {
+          const { ctx, chartArea } = chart; if (!chartArea) return;
+          chart.data.datasets.forEach((ds, i) => {
+            if (chart.getDatasetMeta(i).type !== 'line' || !ds.fill || ds._glowOff) return;
+            const col = typeof ds.borderColor === 'string' ? ds.borderColor : null; if (!col) return;
+            const g = ctx.createLinearGradient(0, chartArea.top, 0, chartArea.bottom);
+            g.addColorStop(0, Fx.alpha(col, .42)); g.addColorStop(1, Fx.alpha(col, 0));
+            chart.getDatasetMeta(i).dataset.options.backgroundColor = g;
+          });
+        }
+      });
+    }
+  },
+  /* '#a67153' ou 'rgb(…)' -> rgba avec opacité */
+  alpha(c, a) {
+    if (/^#([0-9a-f]{6})$/i.test(c)) { const n = parseInt(c.slice(1), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; }
+    const m = c.match(/rgba?\(([^)]+)\)/); if (m) { const p = m[1].split(',').slice(0, 3).join(','); return `rgba(${p},${a})`; }
+    return c;
+  },
+
+  /* Arrivée sur une page : cascade des blocs + compteurs des cartes chiffres. Une seule fois par changement de page. */
+  enter() {
+    const m = document.getElementById('main'); if (!m || this.reduced()) return;
+    m.classList.remove('enter'); void m.offsetWidth; m.classList.add('enter');
+    clearTimeout(this._enterT); this._enterT = setTimeout(() => m.classList.remove('enter'), 1100);
+    this.countUp(m);
+  },
+  /* « 1 234,56 € » compte de 0 jusqu'à sa valeur (≈ 0,8 s). Seuls les chiffres simples sont animés ; le texte final est remis tel quel. */
+  countUp(root) {
+    if (this.reduced()) return;
+    root.querySelectorAll('.kpi .v, .hero-big, .hero-mini b, [data-count]').forEach(el => {
+      if (el.children.length && !el.matches('[data-count]')) return;
+      const txt = el.textContent, m = txt.match(/^(\s*[−-]?\s*)([\d\s  .]*\d)(,(\d+))?(.*)$/);
+      if (!m) return;
+      const whole = m[2].replace(/[\s  .]/g, ''), dec = m[4] || '';
+      const to = Number(whole + (dec ? '.' + dec : '')); if (!isFinite(to) || to === 0) return;
+      const nf = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: dec.length, maximumFractionDigits: dec.length });
+      const t0 = performance.now(), dur = 800;
+      const step = now => {
+        if (!el.isConnected) return;
+        const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+        el.textContent = k < 1 ? m[1] + nf.format(to * e) + m[5] : txt;
+        if (k < 1) requestAnimationFrame(step);
+      };
+      el.textContent = m[1] + nf.format(0) + m[5];
+      requestAnimationFrame(step);
+    });
+  }
+};
+
+const Notif = {
+  SEEN_KEY: 'touffu_notifSeen',
+  open: false,
+  _seen() { try { return new Set(JSON.parse(localStorage.getItem(this.SEEN_KEY) || '[]')); } catch (e) { return new Set(); } },
+  _saveSeen(set) { try { localStorage.setItem(this.SEEN_KEY, JSON.stringify([...set].slice(-300))); } catch (e) {} },
+  _can() { return typeof App !== 'undefined' && !App.isViewer; },
+
+  /* Liste des notifications, la plus importante d'abord : [{key, group, ico, cls, title, sub, right, rightSub, go}] */
+  items() {
+    if (!this._can() || !Store.state) return [];
+    const out = [], st = Store.state, S = st.settings || {};
+    const tot = r => (r.items || []).reduce((a, b) => a + U.num(b.price) * U.num(b.qty), 0) * (1 - Math.min(99, U.num(r.reduction)) / 100) + (U.num(r.livraison) > 0 ? U.num(r.livraison) : 0);
+    // 1. Commandes du site (paniers en attente créés depuis WooCommerce)
+    (st.baskets || []).filter(b => b.woo).sort((a, b) => (b.ts || 0) - (a.ts || 0)).forEach(b => {
+      const nb = (b.items || []).reduce((a, i) => a + U.num(i.qty), 0);
+      if (b.woo.cancelled) out.push({ key: 'woox:' + b.id, group: 'Commandes en ligne', ico: 'ban', cls: 'woo', title: 'Annulée sur le site : ' + (b.name || ''), sub: 'Commande n° ' + (b.woo.number || '') + ' · à retirer des paniers en attente', go: "Notif.goPaniers()" });
+      else out.push({ key: 'woo:' + b.id, group: 'Commandes en ligne', ico: 'shopping-bag', cls: 'woo', title: b.name || 'Client du site', sub: 'Commande n° ' + (b.woo.number || '') + ' · ' + this._ago(b.ts) + (nb ? ' · ' + nb + ' article' + (nb > 1 ? 's' : '') : ''), right: U.eur(U.num(b.woo.total) || tot(b)), rightSub: 'à préparer', go: "Notif.goPaniers()" });
+    });
+    // 2. Tâches d'agenda en retard ou à faire maintenant
+    try {
+      if (typeof Ag !== 'undefined' && typeof StoreAg !== 'undefined' && Ag.alertes) Ag.alertes().forEach(g => {
+        const n = Math.max(1, g.lignes.length);
+        out.push({ key: 'ag:' + g.ev.id + ':' + n + (g.retard ? 'r' : ''), group: 'Agenda', ico: g.retard ? 'triangle-alert' : 'clipboard-list', title: g.ev.nom || 'Événement', sub: (g.retard ? 'En retard · ' : '') + n + ' tâche' + (n > 1 ? 's' : '') + ' à faire · ' + Ag.jour(g.ev.date), go: `location.hash='#/evenement/${g.ev.id}'` });
+      });
+    } catch (e) { /* agenda pas encore chargé */ }
+    // 3. Stock bas et DLUO proches
+    try {
+      let low = 0;
+      App.inventoryRows().forEach(r => r.vars.forEach(v => { if (v.low > 0 && v.qGen <= v.low) low++; }));
+      (st.materials || []).forEach(m => { if (U.num(m.low) > 0 && U.num(m.qty) <= U.num(m.low)) low++; });
+      (st.consumables || []).forEach(c => { if (U.num(c.low) > 0 && U.num(c.qty) <= U.num(c.low)) low++; });
+      App.accessoryRows().forEach(r => { if (r.low > 0 && r.total <= r.low) low++; });
+      if (low) out.push({ key: 'low:' + low, group: 'Stock', ico: 'package', title: low + ' produit' + (low > 1 ? 's' : '') + ' sous le seuil d\'alerte', sub: 'À réapprovisionner', go: "Stock.tab='faible';App.go('stock')" });
+      let dl = 0, worst = null;
+      (st.stockM || []).forEach(p => (p.variants || []).forEach(v => (v.lots || []).forEach(l => {
+        const q = U.num(l.qtyGeneral) + U.num(l.qtyEvent), d = U.daysTo(l.dluo);
+        if (q > 0 && l.dluo && d !== null && d <= U.num(S.dluoAlertDays || 30)) { dl++; if (!worst || d < worst.d) worst = { d, name: p.name }; }
+      })));
+      if (dl) out.push({ key: 'dluo:' + dl, group: 'Stock', ico: 'hourglass', title: dl + ' lot' + (dl > 1 ? 's' : '') + ' à DLUO proche', sub: worst ? worst.name + (worst.d < 0 ? ' · dépassée' : ' · dans ' + worst.d + ' j') : '', go: "Stock.tab='peremptions';App.go('stock')" });
+    } catch (e) { console.warn('Notif stock', e); }
+    return out;
+  },
+  _ago(ts) {
+    const m = Math.round((Date.now() - (ts || 0)) / 60000);
+    return m < 1 ? 'à l\'instant' : m < 60 ? 'il y a ' + m + ' min' : m < 1440 ? 'il y a ' + Math.round(m / 60) + ' h' : 'il y a ' + Math.round(m / 1440) + ' j';
+  },
+
+  /* Bouton cloche (posé par App.buildNav) */
+  button() {
+    const b = document.createElement('button');
+    b.className = 'notif-btn'; b.id = 'notifBtn'; b.type = 'button';
+    b.setAttribute('aria-label', 'Notifications'); b.title = 'Notifications';
+    b.onclick = (e) => { e.stopPropagation(); this.toggle(); };
+    return b;
+  },
+  /* Met à jour la pastille. Fait sonner la cloche quand une NOUVELLE commande du site arrive. */
+  refresh() {
+    const b = document.getElementById('notifBtn'); if (!b) return;
+    if (!this._can()) { b.style.display = 'none'; return; }
+    const items = this.items(), seen = this._seen();
+    const unseen = items.filter(i => !seen.has(i.key)).length;
+    const newWoo = items.filter(i => i.key.startsWith('woo:') && !seen.has(i.key)).map(i => i.key).join();
+    b.innerHTML = U.icon('bell') + (unseen ? `<span class="notif-count">${unseen > 9 ? '9+' : unseen}</span>` : '');
+    b.title = unseen ? unseen + ' notification' + (unseen > 1 ? 's' : '') + ' non lue' + (unseen > 1 ? 's' : '') : 'Notifications';
+    if (newWoo && newWoo !== this._lastWoo) { b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring'); }
+    this._lastWoo = newWoo;
+    if (this.open) this.renderPanel(items);
+  },
+  toggle(force) {
+    this.open = force === undefined ? !this.open : force;
+    let p = document.getElementById('notifPanel');
+    if (!this.open) { if (p) p.remove(); this._openSeen = null; return; }
+    this._openSeen = this._seen();   // ce qui était déjà vu AVANT l'ouverture : le reste reste surligné tant que le panneau est ouvert
+    if (!p) { p = document.createElement('div'); p.id = 'notifPanel'; p.className = 'notif-panel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Notifications'); document.body.appendChild(p); }
+    const items = this.items();
+    this.renderPanel(items);
+    // ouvrir = tout voir : la pastille retombe à zéro (les clés vues restent mémorisées sur cet appareil)
+    const seen = this._seen(); items.forEach(i => seen.add(i.key)); this._saveSeen(seen);
+    const b = document.getElementById('notifBtn'); if (b) { const c = b.querySelector('.notif-count'); if (c) c.remove(); b.classList.remove('ring'); }
+  },
+  renderPanel(items) {
+    const p = document.getElementById('notifPanel'); if (!p) return;
+    const seen = this._openSeen || this._seen();
+    let h = `<h3>${U.icon('bell')} Notifications <button class="btn-ghost btn-sm" onclick="Notif.toggle(false)" aria-label="Fermer">${U.icon('x')}</button></h3>`;
+    if (!items.length) h += `<div class="notif-empty">${U.icon('circle-check', { tone: 'ok', size: 1.6 })}<p>Tout est à jour.</p></div>`;
+    let g = '';
+    items.forEach(i => {
+      if (i.group !== g) { g = i.group; h += `<div class="ng">${U.esc(g)}</div>`; }
+      h += `<a class="notif-item ${i.cls || ''} ${seen.has(i.key) ? '' : 'new'}" href="javascript:void 0" onclick="Notif.toggle(false);${i.go}">
+        <span class="ni-ico">${U.icon(i.ico)}</span>
+        <span class="ni-t"><b>${U.esc(i.title)}</b>${i.sub ? `<span>${U.esc(i.sub)}</span>` : ''}</span>
+        ${i.right ? `<span class="ni-r sensitive">${U.esc(i.right)}${i.rightSub ? `<span>${U.esc(i.rightSub)}</span>` : ''}</span>` : ''}</a>`;
+    });
+    if (!items.some(i => i.group === 'Commandes en ligne')) h += `<div class="ng">Commandes en ligne</div><p class="muted" style="margin:2px 8px 4px;font-size:.84rem;">Les commandes payées sur le site arriveront ici dès que la liaison WooCommerce sera active, avec le nom, l'adresse et le téléphone du client.</p>`;
+    p.innerHTML = h;
+  },
+  goPaniers() {
+    App.go('paniers');
+    setTimeout(() => document.getElementById('paniersAttente')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+  },
+  start() {
+    if (this._started) return; this._started = true;
+    document.addEventListener('click', e => { if (this.open && !e.target.closest('#notifPanel,#notifBtn')) this.toggle(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && this.open) this.toggle(false); });
+    setInterval(() => this.refresh(), 60000);   // l'heure « il y a … » et les DLUO changent même sans action
+  }
+};

@@ -3,8 +3,10 @@
 > **À lire avant toute modification visuelle, tout nouvel écran ou toute nouvelle fonctionnalité qui touche l'interface.**
 > Ce document est la référence unique du style de l'application. Si une page existante ne le respecte pas, on la rapproche de ce brief quand on y touche ; on n'invente pas un nouveau style à côté.
 
-Statut : **direction validée** (glassmorphism / effet glossy, bords arrondis, barre de navigation en haut).
-**Encore ouvert** : la typographie de texte courant et la forme exacte des composants seront confirmées par Antho après la maquette de proposition. Tant que ce n'est pas tranché, on garde les polices actuelles (voir §3).
+Statut : **validé par Antho le 2026-12-09** sur la maquette « Prototype verre » (« j'adore ! »), puis appliqué à toute l'appli.
+- L'habillage vit dans **`css/glass.css`** (chargé après `style.css` et `agenda.css`) et **`js/ui-glass.js`** (graphiques, compteurs, cloche). Une nouvelle page n'a rien à ajouter : elle hérite de tout en utilisant les classes existantes (`.card`, `.kpi`, `.seg`, `.btn-*`, tableaux…).
+- Ne jamais refaire une couleur, un rayon ou une ombre dans une page : si un réglage manque, il s'ajoute dans `css/glass.css`.
+- Typographie : Quicksand partout (texte **et** titres de page), Berkshire Swash réservé au logo. La maquette proposait aussi Outfit et Plus Jakarta Sans : Antho n'a pas demandé à changer, on reste sur Quicksand.
 
 ---
 
@@ -63,12 +65,13 @@ Polices hébergées dans `fonts/` (aucun appel à Google, à conserver ainsi).
 
 | Usage | Police | Règle |
 |---|---|---|
-| Logo « Touffu » | **Berkshire Swash** | Uniquement le logo et le titre principal de page (`h1.view-title`, ~1.9rem) |
+| Logo « Touffu » | **Berkshire Swash** | Uniquement le logo de la barre du haut et de l'écran de connexion |
+| Titres de page | **Quicksand 700**, 1.9 à 2.6rem, interlettrage −0.02em | Variable `--font-title` dans `css/glass.css` (validé avec la maquette) |
 | Tout le reste | **Quicksand** (400 à 700) | Texte, boutons, tableaux, libellés, chiffres |
 
 Règles :
 - **Une seule police de texte** dans toute l'appli. `Questrial` est encore cité dans `css/agenda.css` mais n'est pas chargé : c'est une incohérence à supprimer (remplacer par Quicksand) lors de la passe design de l'Agenda.
-- Hiérarchie : titre de page (Berkshire Swash) → titre de carte `h2` (Quicksand 600, ~1.05rem) → libellé (Quicksand 600–700, petit, gris) → texte (Quicksand 400–500, 15px).
+- Hiérarchie : titre de page (Quicksand 700, grand) → titre de carte `h2` (Quicksand 600, ~1.05rem) → libellé (Quicksand 600–700, petit, gris) → texte (Quicksand 400–500, 15px).
 - **Chiffres** (prix, quantités, KPI, tableaux) : toujours `font-variant-numeric: tabular-nums` (classe `.num`) pour que les colonnes s'alignent.
 - Grands chiffres clés (KPI) : gros, gras, une seule ligne ; les décimales et le « € » peuvent être plus petits et plus pâles (comme dans les inspirations : **84 250**`,80 €`).
 - Pas de texte en majuscules sur plus de 3 mots ; les majuscules sont réservées aux petits libellés (en-têtes de tableau, sur-titres).
@@ -83,7 +86,7 @@ Règles :
 - Le fond est fixe (`background-attachment: fixed`) : ce sont les panneaux qui défilent par-dessus.
 
 ### Surfaces en verre (cartes, barre du haut, modales, menus déroulants)
-Recette de base, à centraliser dans des variables CSS (ne pas recopier les valeurs dans chaque page) :
+Recette de base (les valeurs en vigueur sont dans `css/glass.css`, qui fait foi ; ne jamais les recopier dans une page) :
 
 ```css
 :root {
@@ -137,11 +140,13 @@ Règles :
 - **La barre de navigation reste en haut** (choix ferme d'Antho). Pas de barre latérale.
 - Barre du haut en verre, collée en haut (`position: sticky`), contenant de gauche à droite :
   1. le logo **Touffu** + « GESTION » (clic = mode visite, à conserver) ;
-  2. les onglets sous forme de **pastilles « pilule »** dans un conteneur arrondi ; l'onglet actif est une pilule caramel pleine ;
-  3. à droite : état de synchro, bascule clair/sombre, raccourcis éventuels, dans des boutons ronds.
+  2. les onglets sous forme de **pastilles « pilule »** dans un conteneur arrondi ; l'onglet actif est une pilule **pleine bleu nuit (thème clair) / beige (thème sombre)** (`--solid`) ;
+  3. à droite, dans des boutons ronds : la **cloche des notifications** (`Notif`, `js/ui-glass.js`), l'état de synchro, la bascule clair/sombre.
+- La barre flotte (marge autour, entièrement arrondie). Si les onglets ne tiennent pas, `App.fitNav` passe en icône au-dessus du libellé, puis serré, puis icônes seules ; sur téléphone les onglets passent sur une 2e ligne qui coulisse.
+- Le module Agenda / Caisse / Calculette a **une seule entrée « Agenda »** dans la barre ; elle reste allumée sur toutes ses pages.
 - Sur téléphone : la barre défile horizontalement (comportement actuel à garder) ; l'onglet actif est ramené dans la zone visible.
 - **Sous-navigation d'un module** (ex. Agenda : Accueil, Agenda, Caisse, Calculette, Historique, Partager) : **un seul composant**, le sélecteur segmenté `.seg` en pilule, placé sous le titre de page. On n'utilise plus d'onglets soulignés (`.ag-subnav`) à côté.
-- En-tête de page standard : titre (Berkshire Swash) + sous-titre gris à gauche, actions principales à droite (bouton caramel pour l'action n°1, boutons secondaires en verre).
+- En-tête de page standard : titre (Quicksand 700) + sous-titre gris à gauche, actions principales à droite (bouton caramel pour l'action n°1, boutons secondaires en verre).
 - Grille de contenu : cartes en grille responsive (`.grid.c2/.c3/.c4`), espacement régulier de 16–20px. Largeur max 1760px, centrée.
 
 ---
@@ -159,7 +164,7 @@ Objectif : une appli **vivante**, sans être agitée.
 
 ### Graphiques (Chart.js 4, `js/vendor/chart-4.6.1.js`)
 - **Animés à l'apparition** : courbes qui se tracent de gauche à droite, barres qui montent depuis zéro, anneaux qui se remplissent dans le sens horaire.
-- Réglages communs à centraliser une fois (ex. `U.chartDefaults()` ou `Chart.defaults` au démarrage), jamais recopiés dans chaque `new Chart(...)` :
+- Réglages communs centralisés dans **`Fx.chartDefaults()`** (`js/ui-glass.js`, appelé à chaque rendu, suit le thème) : ne pas les recopier dans un `new Chart(...)`. Une courbe avec `fill: true` reçoit automatiquement un dégradé de sa couleur (greffon `touffuGlow`) :
   - police Quicksand, couleur de texte du thème ;
   - grilles très discrètes (pointillées ou absentes), pas de bordure d'axe ;
   - infobulles en verre (fond translucide, coins arrondis, chiffre en gras) ;
@@ -172,7 +177,7 @@ Objectif : une appli **vivante**, sans être agitée.
 - Détruire le graphique précédent avant d'en recréer un (`this._charts[id]?.destroy()`), comme aujourd'hui.
 
 ### Chiffres
-- Les grands chiffres des KPI **comptent** de 0 jusqu'à leur valeur à l'apparition (≈ 700 ms), puis restent fixes (pas de recomptage à chaque rafraîchissement de données).
+- Les grands chiffres des KPI (`.kpi .v`, `.hero-big`, `.hero-mini b`, ou tout élément `[data-count]`) **comptent** de 0 jusqu'à leur valeur à l'arrivée sur la page (`Fx.enter()`, ≈ 800 ms), puis restent fixes (pas de recomptage à chaque rafraîchissement de données).
 - Variation affichée dans une petite pastille : `↗ +8 %` en vert (`--ok`) ou `↘ −5 %` en rouge (`--alerte`).
 
 ---
@@ -236,7 +241,17 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Panneau en verre plus opaque, rayon 20–24px, fond de page flouté derrière, apparition en fondu + léger zoom (≈ 200 ms).
 - Actions en bas à droite : secondaire puis principal.
 
-### Notifications (`#toast`)
+### Cloche des notifications (`Notif`, `js/ui-glass.js`)
+- Bouton rond dans la barre du haut ; pastille caramel = nombre d'éléments pas encore vus sur cet appareil (mémorisés dans `localStorage`, clé `touffu_notifSeen`).
+- Contenu, dans cet ordre : **commandes du site** (paniers en attente qui portent `woo`, créés par l'import WooCommerce ; annulées sur le site signalées à part), **tâches d'agenda** à faire ou en retard (`Ag.alertes()`), **stock bas** et **DLUO proches**.
+- Une nouvelle commande du site fait sonner la cloche (petite oscillation, une fois). Clic sur une commande → Paniers, liste « en attente » (`#paniersAttente`).
+- Pour ajouter un type de notification : une entrée de plus dans `Notif.items()`, avec une `key` qui change quand l'information change.
+
+### Tableau de bord : bloc héros et commandes en ligne
+- En haut : `.dash-top` = carte **héros** bleu nuit (`.card.hero` : chiffre d'affaires en grand, marge brute, bénéfice net, nombre de ventes, courbe mois par mois, période en pilule) + carte **Commandes en ligne** (`.woo-card`).
+- La carte héros garde le même bleu nuit dans les deux thèmes : c'est le point d'ancrage visuel de l'appli.
+
+### Messages éphémères (`#toast`)
 - Pilule en verre en bas de l'écran, icône d'état à gauche, disparition automatique.
 
 ---
@@ -257,7 +272,7 @@ Checklist à cocher avant de considérer le travail terminé :
 
 - [ ] J'ai relu ce `DESIGN.md`.
 - [ ] La page utilise la barre de navigation du haut existante ; pas de nouveau menu latéral.
-- [ ] En-tête standard : titre Berkshire Swash + sous-titre + actions à droite.
+- [ ] En-tête standard : titre (Quicksand 700) + sous-titre + actions à droite.
 - [ ] Sous-navigation éventuelle avec `.seg` (pilule), pas d'onglets soulignés.
 - [ ] Tout le contenu est dans des cartes (`.card` / `.kpi`) avec les surfaces en verre et les arrondis du §4.
 - [ ] Aucune couleur, police, rayon ou ombre en dur : uniquement les variables CSS ; aucune nouvelle police.
@@ -276,9 +291,9 @@ Checklist à cocher avant de considérer le travail terminé :
 
 ## 10. Dette design connue (à résorber au fil de l'eau)
 
-- Agenda et Caisse ont un style à part (onglets soulignés `.ag-subnav`, police `Questrial` non chargée dans `css/agenda.css`) : à aligner sur ce brief.
-- Cartes KPI avec barre de couleur à gauche : à faire évoluer vers la carte KPI du §7.
-- Graphiques Chart.js configurés un par un dans `js/app.js`, `js/stats.js`, `js/partners.js` : à faire passer par des réglages communs.
+- Réglé le 2026-12-09 par `css/glass.css` : Agenda / Caisse / Calculette (police, boutons soulignés, cases du calendrier), cartes KPI à barre gauche (remplacées par une pastille d'état), graphiques (réglages communs `Fx.chartDefaults`).
+- Restent des **bordures gauches de couleur écrites en dur** dans le HTML de certaines cartes (`style="border-left:4px solid …"`, une vingtaine dans `js/`) : à remplacer par une classe d'état quand on touche ces pages.
+- Restent des emojis dans des titres de cartes : ils sont convertis en icônes Lucide par `EMOJI_ICON`, mais le nouveau code doit utiliser `U.icon()`.
 - Nombreuses retouches empilées en fin de `css/style.css` (correctifs datés) : à regrouper par composant lors de la passe design.
 
 ---

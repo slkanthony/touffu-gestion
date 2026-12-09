@@ -4,6 +4,7 @@ const App = {
     { id: 'dashboard', ico: '🏠', label: 'Tableau de bord', group: '' },
     { id: 'stock', ico: '📦', label: 'Stock', group: 'Stock & ventes' },
     { id: 'ventes', ico: '🛒', label: 'Ventes', group: 'Stock & ventes' },
+    { id: 'accueil', ico: '📅', label: 'Agenda', group: 'Agenda' },   // entrée unique du module Agenda / Caisse dans la barre du haut (2026-12-09)
 
     { id: 'paniers', ico: '🧺', label: 'Paniers', group: 'Stock & ventes' },
     { id: 'achats', ico: '🧾', label: 'Achats', group: 'Stock & ventes', admin: true },
@@ -18,7 +19,6 @@ const App = {
     { id: 'compta', ico: '📒', label: 'Compta', group: 'Analyse & site', admin: true },
     { id: 'woo', ico: '🌐', label: 'Synchro', group: 'Analyse & site' },
     { id: 'params', ico: '⚙️', label: 'Paramètres', group: '' },
-    { id: 'accueil', ico: 'house', label: 'Accueil agenda', group: 'Agenda', hidden: true },
     { id: 'agenda', ico: 'calendar', label: 'Agenda', group: 'Agenda', hidden: true },
     { id: 'caisse', ico: 'euro', label: 'Caisse', group: 'Agenda', hidden: true },
     { id: 'calculette', ico: 'calculator', label: 'Calculette', group: 'Agenda', hidden: true },
@@ -138,6 +138,7 @@ const App = {
     this._syncVisitEye();
     this.buildNav();
     if (typeof StoreAg !== 'undefined') StoreAg.start();
+    if (typeof Notif !== 'undefined') Notif.start();   // cloche des notifications (2026-12-09)
     // Molette → défilement horizontal sur TOUT bloc qui a une barre coulissante
     // (menu, tables `.table-wrap`, tout conteneur en overflow-x auto/scroll). Comme la
     // barre de menu, mais généralisé à toute l'appli. On ne détourne la molette verticale
@@ -240,7 +241,7 @@ const App = {
 
   buildNav() {
     const inner = document.getElementById('topnavInner');
-    inner.querySelectorAll('.nav-items,.sync-state,.theme-toggle').forEach(n => n.remove());
+    inner.querySelectorAll('.nav-items,.sync-state,.theme-toggle,.notif-btn').forEach(n => n.remove());
     // Les onglets sont dans un conteneur qui occupe tout l'espace disponible entre le logo
     // et l'état de sync, et les répartit (space-evenly) → barre équilibrée sur grand écran,
     // défilement horizontal si l'écran est trop étroit (voir .nav-items dans le CSS).
@@ -259,6 +260,7 @@ const App = {
     });
     inner.appendChild(navWrap);
     // Le bouton thème clair/sombre a été déplacé dans Paramètres (réglage rare).
+    if (typeof Notif !== 'undefined') inner.appendChild(Notif.button());   // cloche : commandes du site, stock, DLUO, agenda (2026-12-09)
     const sync = document.createElement('div');
     sync.className = 'sync-state';
     sync.textContent = Store.remote ? '☁ Supabase' : '💾 mode local';
@@ -280,10 +282,14 @@ const App = {
   /* Menu sur ordinateur : si les entrées débordent, passage en « icône au-dessus du libellé » (classe nav-compact, voir style.css). Téléphone : rien (barre qui coulisse). */
   fitNav() {
     const nav = document.getElementById('sideNav'); if (!nav) return;
-    nav.classList.remove('nav-compact', 'nav-tight');
+    nav.classList.remove('nav-compact', 'nav-tight', 'nav-icons');
     if (window.innerWidth <= 860) return;
-    if (nav.scrollWidth > nav.clientWidth + 1) nav.classList.add('nav-compact');
-    if (nav.scrollWidth > nav.clientWidth + 1) nav.classList.add('nav-tight');   // toujours trop large : marges resserrées
+    const wrap = nav.querySelector('.nav-items') || nav;   // barre en verre : c'est le conteneur des onglets qui défile, plus la barre entière
+    if (wrap.scrollWidth > wrap.clientWidth + 1) nav.classList.add('nav-compact');
+    if (wrap.scrollWidth > wrap.clientWidth + 1) nav.classList.add('nav-tight');
+    if (wrap.scrollWidth > wrap.clientWidth + 1) nav.classList.add('nav-icons');   // toujours trop large : icônes seules (libellé au survol)
+    const on = wrap.querySelector('.nav-item.active');   // onglet actif toujours visible quand la barre défile (téléphone)
+    if (on && wrap.scrollWidth > wrap.clientWidth + 1) wrap.scrollLeft = on.offsetLeft - wrap.clientWidth / 2 + on.offsetWidth / 2;   // toujours trop large : marges resserrées
   },
 
   /* Navigation en <a href> plutôt qu'en <button onclick> : permet le
@@ -349,9 +355,12 @@ const App = {
     this._rendered = true;
     this.current = id;
     localStorage.setItem('touffu_lastView', id);
-    document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === id));
+    const agMod = (this.views.find(v => v.id === id) || {}).group === 'Agenda';   // Agenda, Caisse, Calculette… : l'onglet « Agenda » reste allumé
+    document.querySelectorAll('.nav-item').forEach(n => n.classList.toggle('active', n.dataset.view === id || (agMod && n.dataset.view === 'accueil')));
     this.rerender();
     window.scrollTo(0, 0);
+    if (typeof Fx !== 'undefined') Fx.enter();   // cascade d'arrivée + compteurs (une fois par changement de page)
+    if (window.innerWidth <= 860) this.fitNav();
     setTimeout(() => this.updateScrollFab(), 50);
   },
   _resetFolds() {
@@ -380,9 +389,11 @@ const App = {
       && (ae.id || (ae.getAttribute('oninput') || ae.getAttribute('onchange')))
       ? { id: ae.id, sig: sig(ae), v: ae.value, s: ae.selectionStart, e: ae.selectionEnd } : null;
     main.innerHTML = '';
+    if (typeof Fx !== 'undefined') Fx.chartDefaults();   // couleurs des graphiques selon le thème
     const r = this.renderers[this.current];
     if (r) r();
     if (y > 0) window.scrollTo(0, y);
+    if (typeof Notif !== 'undefined') Notif.refresh();
     if (keep) {
       let n = keep.id ? document.getElementById(keep.id) : null;
       if (!keep.id) { const c = [...main.querySelectorAll('input,textarea')].filter(x => sig(x) === keep.sig); n = c.length === 1 ? c[0] : null; }
@@ -632,6 +643,32 @@ const App = {
     const inRange = (a, b) => activeSales.filter(x => x.ts >= a && x.ts <= b);
     const R = finish(aggSales(inRange(P.from, P.to)), P.months, P.from, P.to);
     const C = P.cmp ? finish(aggSales(inRange(P.cmp.from, P.cmp.to)), P.months, P.cmp.from, P.cmp.to) : null;
+    // Bloc héros (2026-12-09, design verre) : courbe du chiffre d'affaires mois par mois + bénéfice net, cette année ou 12 derniers mois
+    const hp = this._heroPeriod === '12m' ? '12m' : 'year';
+    const hMonths = [];
+    for (let i = hp === 'year' ? d0.getMonth() : 11; i >= 0; i--) { const a = new Date(d0.getFullYear(), d0.getMonth() - i, 1); hMonths.push(a); }
+    const hRows = hMonths.map(a => { const from = a.getTime(), to = new Date(a.getFullYear(), a.getMonth() + 1, 0, 23, 59, 59).getTime(); return { a, r: aggSales(inRange(from, to)) }; });
+    const HP = periods[hp], HR = finish(aggSales(inRange(HP.from, HP.to)), HP.months, HP.from, HP.to);
+    const HC = HP.cmp ? aggSales(inRange(HP.cmp.from, HP.cmp.to)) : null;
+    const hDelta = HC && HC.ca ? Math.round((HR.ca - HC.ca) / Math.abs(HC.ca) * 100) : null;
+    this._heroData = { labels: hRows.map(x => x.a.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')), ca: hRows.map(x => Math.round(x.r.ca * 100) / 100), marge: hRows.map(x => Math.round((x.r.ca - x.r.cogs) * 100) / 100) };
+    const heroHTML = `<section class="card hero sensitive">
+        <div class="hero-head"><h2>${U.icon('trending-up')} Chiffre d'affaires</h2>
+          ${U.seg([{ l: 'Cette année', on: hp === 'year', js: "App._heroPeriod='year';App.renderDashboard()" }, { l: '12 derniers mois', on: hp === '12m', js: "App._heroPeriod='12m';App.renderDashboard()" }], { sm: true, label: 'Période de la courbe' })}</div>
+        <div class="hero-figs"><span class="hero-big">${U.eur(HR.ca)}</span>${hDelta !== null ? `<span class="delta ${hDelta >= 0 ? 'up' : 'down'}" title="Comparé à ${HP.cmp.label}">${hDelta >= 0 ? '↗ +' : '↘ '}${hDelta} %</span>` : ''}
+          <span class="hero-mini"><span>Marge brute</span><b>${U.eur(HR.marge)}</b></span><span class="hero-mini"><span>Bénéfice net</span><b>${U.eur(HR.net)}</b></span><span class="hero-mini"><span>Ventes</span><b>${HR.n}</b></span></div>
+        <div class="hero-chart"><canvas id="chartHero"></canvas></div>
+      </section>`;
+    // Commandes du site en attente (paniers créés depuis WooCommerce) : les plus récentes d'abord
+    const wooList = (st.baskets || []).filter(b => b.woo && !b.woo.cancelled).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    const wooTot = r => U.num(r.woo.total) || (r.items || []).reduce((a, b) => a + U.num(b.price) * U.num(b.qty), 0) * (1 - Math.min(99, U.num(r.reduction)) / 100) + (U.num(r.livraison) > 0 ? U.num(r.livraison) : 0);
+    const wooHTML = this.isViewer ? '' : `<section class="card woo-card">
+        <h2 style="display:flex;align-items:center;gap:8px;">${U.icon('shopping-bag')} Commandes en ligne <span class="chip-woo">WooCommerce</span></h2>
+        ${wooList.length ? `<div class="woo-note"><span class="pulse-dot"></span><span><b>${wooList.length} commande${wooList.length > 1 ? 's' : ''} à préparer.</b> Nom, adresse et téléphone du client sont déjà remplis.</span></div>
+          ${wooList.slice(0, 4).map(b => { const nb = (b.items || []).reduce((a, i) => a + U.num(i.qty), 0); const c = Clients.find ? Clients.find(b.name) : null; return `<a class="notif-item" href="javascript:void 0" onclick="Notif.goPaniers()"><span class="ni-ico"><b style="font-size:.8rem">${U.esc(String(b.name || '?').split(/\s+/).map(x => x[0] || '').join('').slice(0, 2).toUpperCase())}</b></span><span class="ni-t"><b>${U.esc(b.name || 'Client du site')}</b><span>n° ${U.esc(b.woo.number || '')}${c && c.city ? ' · ' + U.esc(c.city) : ''} · ${Notif._ago(b.ts)}</span></span><span class="ni-r sensitive">${U.eur(wooTot(b))}<span>${nb} article${nb > 1 ? 's' : ''}</span></span></a>`; }).join('')}`
+          : `<div class="woo-note"><span class="pulse-dot"></span><span>Aucune commande en attente.</span></div><p class="muted" style="font-size:.88rem;margin:6px 2px 0;">Chaque commande payée sur le site arrive ici et dans <b>Paniers en attente</b>, avec le nom, l'adresse et le téléphone du client. La cloche en haut te prévient.</p>`}
+        <button class="btn woo-go" onclick="Notif.goPaniers()">${U.icon('shopping-basket')} Voir les paniers en attente</button>
+      </section>`;
     const cmpTxt = (cur, prev, lowerIsGood) => {
       if (!C) return '';
       if (!prev) return cur ? '<span class="cmp muted">nouveau</span>' : '';
@@ -683,6 +720,7 @@ const App = {
       <div class="view-title"><h1>${this.role === 'team' ? "Bonjour l'équipe" : this.role === 'viewer' ? 'Bienvenue' : 'Bonjour Antho'}</h1><span class="sub">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
         <span class="dash-apps"><a class="btn btn-ghost fit" style="text-decoration:none" href="#/agenda">${U.icon('calendar')} Agenda</a><a class="btn btn-ghost fit" style="text-decoration:none" href="#/caisse">${U.icon('euro')} Caisse</a></span></div>
       ${Backup.dashAlert()}
+      <div class="dash-top">${heroHTML}${wooHTML}</div>
       <div class="grid c4">
         <div class="kpi sensitive" onclick="Stock.tab='mastication';App.go('stock')"><div class="v">${U.eur(valAchat)}</div><div class="l">Valeur stock (achat)</div></div>
         <div class="kpi good sensitive" onclick="Stock.tab='mastication';App.go('stock')"><div class="v">${U.eur(valVente)}</div><div class="l">Valeur stock (vente TTC)</div></div>
@@ -778,10 +816,32 @@ const App = {
 `);
 
     this.renderCharts(meatCounts, catCounts);
+    this.renderHeroChart();
   },
 
   /* ================= GRAPHIQUES (camemberts cliquables) ================= */
   _charts: {},
+  /* Courbe du bloc héros : chiffre d'affaires (caramel, rempli en dégradé) + marge brute (beige, fine) */
+  renderHeroChart() {
+    const cv = document.getElementById('chartHero'), d = this._heroData;
+    if (!cv || !d || typeof Chart === 'undefined') return;
+    this._charts.chartHero?.destroy();
+    this._charts.chartHero = new Chart(cv, {
+      type: 'line',
+      data: { labels: d.labels, datasets: [
+        { label: "Chiffre d'affaires", data: d.ca, borderColor: '#e0a67f', fill: true, pointBackgroundColor: '#fff' },
+        { label: 'Marge brute', data: d.marge, borderColor: 'rgba(242,230,216,.75)', borderWidth: 2, borderDash: [5, 5], fill: false, pointBackgroundColor: '#fff' }
+      ] },
+      options: {
+        maintainAspectRatio: false,
+        scales: {
+          x: { grid: { display: false }, ticks: { color: '#b9c9d2', maxRotation: 0, autoSkipPadding: 10 } },
+          y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,.08)' }, ticks: { color: '#b9c9d2', maxTicksLimit: 4, callback: v => U.eur(v) } }
+        },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.dataset.label} : ${U.eur(c.parsed.y)}` } } }
+      }
+    });
+  },
   renderCharts(meatCounts, catCounts) {
     if (typeof Chart === 'undefined') return; // CDN indisponible (hors-ligne) : pas bloquant
     const dark = Theme.get() === 'dark';

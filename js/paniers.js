@@ -1596,7 +1596,7 @@ const Paniers = {
           <button class="btn-icon" onclick="Paniers.delPending('${r.id}')" title="Supprimer">🗑️</button>
         </td></tr>`;
     }).join('');
-    return `<div class="card" style="margin-bottom:16px;border-left:4px solid var(--caramel);">
+    return `<div class="card" id="paniersAttente" style="margin-bottom:16px;border-left:4px solid var(--caramel);">
       <h2>⏳ Paniers en attente (${list.length})${list.some(r => r.ready) ? ` <span class="badge ok" style="font-size:.75rem;vertical-align:middle;">✅ ${list.filter(r => r.ready).length} prêt${list.filter(r => r.ready).length > 1 ? 's' : ''} à traiter</span>` : ''}</h2>
       <div class="table-wrap"><table><thead><tr><th class="col-name">Cliente</th><th>En attente</th><th class="num">Panier</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     </div>`;
