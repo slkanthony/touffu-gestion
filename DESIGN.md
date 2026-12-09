@@ -132,6 +132,7 @@ Règles :
 ### Icônes
 - Jeu unique : **Lucide** (`js/icons.js`, via `U.icon('nom')`). Plus de nouveaux emojis dans l'interface (les emojis historiques sont convertis par `EMOJI_ICON`).
 - Icône dans une pastille ronde translucide (36–40px) quand elle introduit une carte ou une ligne de liste.
+- **Info-bulle ⓘ** (`U.info(html)`) : pastille caramel **pleine** de 16px avec un « i » blanc (jamais transparente : elle disparaissait sur le verre). Sa bulle est un verre **quasi opaque** (97 %) + flou, bordure caramel fine : le texte de la page ne doit jamais se lire à travers (Antho 2026-12-09).
 
 ---
 
