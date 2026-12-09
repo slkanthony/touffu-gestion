@@ -7,6 +7,7 @@ const App = {
     { id: 'accueil', ico: '📅', label: 'Agenda', group: 'Agenda', hidden: true },   // Agenda / Caisse s'ouvrent depuis le Tableau de bord, PAS depuis la barre du haut (Antho 2026-12-09)
 
     { id: 'paniers', ico: '🧺', label: 'Paniers', group: 'Stock & ventes' },
+    { id: 'equipe', ico: '👥', label: 'Équipe', group: 'Stock & ventes', noViewer: true },   // to-do list + demandes d'étiquettes (equipe.js, 2026-12-09)
     { id: 'achats', ico: '🧾', label: 'Achats', group: 'Stock & ventes', admin: true },
     { id: 'reception', ico: '📥', label: 'Réception', group: 'Stock & ventes', teamOnly: true },   // profil équipe seulement : remplace Achats (checklist des commandes à recevoir, sans prix)
 
@@ -27,7 +28,7 @@ const App = {
   ],
   renderers: {
     dashboard: () => App.renderDashboard(), repertoire: () => Repertoire.render(), ventes: () => Ventes.render(), stock: () => Stock.render(),
-    paniers: () => Paniers.render(), achats: () => Achats.render(), reception: () => Achats.renderReception(), compta: () => Compta.render(),
+    paniers: () => Paniers.render(), equipe: () => Equipe.render(), achats: () => Achats.render(), reception: () => Achats.renderReception(), compta: () => Compta.render(),
     catalogue: () => Catalogue.render(), accessoires: () => Accessoires.render(),
     calc: () => Calc.render(),
     b2b: () => B2B.render(), stats: () => Stats.render(), woo: () => Woo.render(), params: () => Params.render(),
@@ -140,6 +141,7 @@ const App = {
     if (typeof StoreAg !== 'undefined') StoreAg.start();
     if (typeof WooCmd !== 'undefined') WooCmd.start();   // commandes du site → paniers en attente (2026-12-09)
     if (typeof Notif !== 'undefined') Notif.start();   // cloche des notifications (2026-12-09)
+    if (typeof Team !== 'undefined') setTimeout(() => { try { Team.ensureMe(); } catch (e) { console.error(e); } }, 1500);   // le compte connecté apparaît dans l'équipe (pastille)
     // Molette → défilement horizontal sur TOUT bloc qui a une barre coulissante
     // (menu, tables `.table-wrap`, tout conteneur en overflow-x auto/scroll). Comme la
     // barre de menu, mais généralisé à toute l'appli. On ne détourne la molette verticale
@@ -252,6 +254,7 @@ const App = {
       if (v.hidden) return;   // vues internes sans entrée dans la barre de nav
       if (v.admin && (this.isViewer || this.isTeam)) return;   // achats / compta : réservé à l'admin
       if (v.teamOnly && !this.isTeam) return;   // page propre au profil équipe
+      if (v.noViewer && this.isViewer) return;   // Équipe : pas pour le profil visite
       const b = document.createElement('a');
       b.className = 'nav-item'; b.dataset.view = v.id; b.title = v.label;
       b.href = '#/' + v.id;
@@ -275,6 +278,7 @@ const App = {
     }
     // Le bouton thème clair/sombre a été déplacé dans Paramètres (réglage rare).
     if (typeof Notif !== 'undefined') inner.appendChild(Notif.button());   // cloche : commandes du site, stock, DLUO, agenda (2026-12-09)
+    if (typeof Equipe !== 'undefined' && !this.isViewer) inner.insertBefore(Equipe.button(), inner.querySelector('.notif-btn'));   // bouton « Étiquettes » juste avant la cloche (2026-12-09)
     const sync = document.createElement('div');
     sync.className = 'sync-state';
     sync.textContent = Store.remote ? '☁ Supabase' : '💾 mode local';
@@ -340,6 +344,7 @@ const App = {
 
   routeFor(id) {
     if (id === 'stock') return `stock/${Stock.tab}`;
+    if (id === 'equipe') return `equipe/${Equipe.tab}`;
     return id;
   },
 
@@ -369,6 +374,7 @@ const App = {
     }
     // #/accessoires/<id> = ouvre et déplie cette fiche (lien ↗ depuis Ventes)
     if (id === 'accessoires') Accessoires.focusId = sub || null;
+    if (id === 'equipe') Equipe.tab = sub === 'etiquettes' ? 'etiquettes' : 'taches';
     if (id === 'woo') Woo.tab = ['site', 'sumup', 'sumupexp'].includes(sub) ? sub : 'export';
     if (id === 'catalogue') {
       if (sub === 'new') { Catalogue.mode = 'new'; Catalogue.editId = null; }

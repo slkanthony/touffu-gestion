@@ -487,6 +487,6 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   table.stk.lots-table td.l-tr { gap: 4px !important; }
   table.stk.lots-table td.l-g input, table.stk.lots-table td.l-e input { width: 100% !important; min-width: 0; max-width: none !important; }
 }
-@media (max-width: 380px) { :root[data-theme] .nav-menu-btn .nm-ico { display: none; } :root[data-theme] .nav-menu-btn { padding-left: 16px; } }
+@media (max-width: 430px) { :root[data-theme] .nav-menu-btn .nm-ico { display: none; } :root[data-theme] .nav-menu-btn { padding-left: 16px; } }
 @keyframes sheet-up { from { transform: translateY(30px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { :root[data-theme] .modal, :root[data-theme] .topnav.menu-open .nav-items { animation: none !important; } }

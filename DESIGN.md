@@ -141,7 +141,7 @@ Règles :
 - Barre du haut en verre, collée en haut (`position: sticky`), contenant de gauche à droite :
   1. le logo **Touffu** + « GESTION » (clic = mode visite, à conserver) ;
   2. les onglets sous forme de **pastilles « pilule »** dans un conteneur arrondi ; l'onglet actif est une pilule **pleine bleu nuit (thème clair) / beige (thème sombre)** (`--solid`) ;
-  3. à droite, dans des boutons ronds : la **cloche des notifications** (`Notif`, `js/ui-glass.js`), l'état de synchro, la bascule clair/sombre.
+  3. à droite, dans des boutons ronds : le bouton **Étiquettes** (icône étiquette caramel, `Equipe.button()` : ouvre directement la demande d'étiquettes, pensé pour les mains occupées), la **cloche des notifications** (`Notif`, `js/ui-glass.js`), l'état de synchro, la bascule clair/sombre.
 - La barre flotte (marge autour, entièrement arrondie). Les onglets **se partagent toute la largeur** (pas de vide à droite). « GESTION » à côté du logo reste **toujours visible**, même fenêtre réduite (Antho 2026-12-09).
 - **Le texte d'un bouton ne déborde jamais** : dans une rangée (`.frow`, `.toolbar`, filtres…), un bouton est au moins aussi large que son texte et c'est la rangée qui passe à la ligne (règle commune dans `css/glass.css`). Ne pas fixer de largeur minimale en px sur un bouton.
 - Petits champs encadrés (Coeff, Décote, Réduction…) : **pilule arrondie** (`.b2b-disc-badge`), jamais un cadre carré. Si les onglets ne tiennent pas, `App.fitNav` passe en icône au-dessus du libellé, puis serré, puis icônes seules (ordinateur).
@@ -247,9 +247,16 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 ### Cloche des notifications (`Notif`, `js/ui-glass.js`)
 - Chaque ligne a deux petites actions au survol (toujours visibles sur téléphone) : ☆ épingler en tête (groupe « Épinglées ») et × masquer ; pied du panneau : « Tout masquer » / « Réafficher les masquées ». Mémorisé sur l'appareil (`touffu_notifPinned`, `touffu_notifHidden`).
 - Bouton rond dans la barre du haut ; pastille caramel = nombre d'éléments pas encore vus sur cet appareil (mémorisés dans `localStorage`, clé `touffu_notifSeen`).
-- Contenu, dans cet ordre : **commandes du site** (paniers en attente qui portent `woo`, créés par l'import WooCommerce ; annulées sur le site signalées à part), **tâches d'agenda** à faire ou en retard (`Ag.alertes()`), **stock bas** et **DLUO proches**.
+- Contenu, dans cet ordre : **commandes du site** (paniers en attente qui portent `woo`, créés par l'import WooCommerce ; annulées sur le site signalées à part), **demandes d'étiquettes à faire** (admin) et **tâches** qui me sont confiées ou modifiées par quelqu'un d'autre (`Equipe.notifItems()`), **tâches d'agenda** à faire ou en retard (`Ag.alertes()`), **stock bas** et **DLUO proches**.
 - Une nouvelle commande du site fait sonner la cloche (petite oscillation, une fois). Clic sur une commande → Paniers, liste « en attente » (`#paniersAttente`).
 - Pour ajouter un type de notification : une entrée de plus dans `Notif.items()`, avec une `key` qui change quand l'information change.
+
+### Équipe : pastilles, tâches, demandes d'étiquettes (`js/equipe.js`, `css/equipe.css`, 2026-12-09)
+- **Pastille d'un membre** : `Team.dot(id, { size: 'sm' | 'lg' | 'xl' })`. Rond plein à la couleur choisie par le membre (`--pc`, une des 12 teintes de `U.CHART_COLORS` ou une couleur libre), initiale du prénom en blanc ; photo si le membre en a mis une ; `'*'` = toute l'équipe (icône groupe, contour caramel). À utiliser partout où il faut dire « qui » (auteur, destinataire), jamais un nom seul en couleur.
+- **Puce de membre** `.team-chip` : pilule de verre avec pastille + prénom, contour caramel quand elle est choisie (`.on`) ou que c'est « moi » (`.me`). Sert aussi de sélecteur « Pour qui ? ».
+- **To-do list** : trois colonnes (À faire / En cours / Terminé) en cartes ; une tâche = `.todo-card` (titre, « auteur › destinataire » en pastilles, produit/lot et date butoir en badges, « en retard » en rouge avec le mot). Une colonne sur téléphone.
+- **Demande d'étiquettes** : fenêtre à gros boutons (≥ 52 px) en trois étapes — recherche du produit, choix du lot (en stock ou achat pas encore rangé), quantités par conditionnement avec − / + ; bouton d'envoi caramel pleine largeur qui affiche le total.
+- Couleurs, rayons et ombres viennent des variables de `css/glass.css` ; `css/equipe.css` ne contient que la mise en page de ces composants.
 
 ### Tableau de bord : bloc héros et commandes en ligne
 - En haut : `.dash-top` = carte **héros** bleu nuit (`.card.hero` : chiffre d'affaires en grand, marge brute, bénéfice net, nombre de ventes, courbe mois par mois, période en pilule) + carte **Commandes en ligne** (`.woo-card`).
