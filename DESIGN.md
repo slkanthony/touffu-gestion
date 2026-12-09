@@ -1,0 +1,301 @@
+# DESIGN.md — Brief design permanent de Touffu Gestion
+
+> **À lire avant toute modification visuelle, tout nouvel écran ou toute nouvelle fonctionnalité qui touche l'interface.**
+> Ce document est la référence unique du style de l'application. Si une page existante ne le respecte pas, on la rapproche de ce brief quand on y touche ; on n'invente pas un nouveau style à côté.
+
+Statut : **validé par Antho le 2026-12-09** sur la maquette « Prototype verre » (« j'adore ! »), puis appliqué à toute l'appli.
+- L'habillage vit dans **`css/glass.css`** (chargé après `style.css` et `agenda.css`) et **`js/ui-glass.js`** (graphiques, compteurs, cloche). Une nouvelle page n'a rien à ajouter : elle hérite de tout en utilisant les classes existantes (`.card`, `.kpi`, `.seg`, `.btn-*`, tableaux…).
+- Ne jamais refaire une couleur, un rayon ou une ombre dans une page : si un réglage manque, il s'ajoute dans `css/glass.css`.
+- Typographie : Quicksand partout (texte **et** titres de page), Berkshire Swash réservé au logo. La maquette proposait aussi Outfit et Plus Jakarta Sans : Antho n'a pas demandé à changer, on reste sur Quicksand.
+
+---
+
+## 1. Intentions
+
+Touffu Gestion est l'outil de travail quotidien de Touffu Shop (stock, ventes, marchés, agenda, caisse, compta). Le design doit :
+
+1. **Être cohérent partout.** Agenda, Caisse, Calculette, Statistiques… doivent avoir l'air de la même application que le Tableau de bord. Aujourd'hui ce n'est pas le cas : c'est le premier chantier.
+2. **Être moderne et vivant.** Surfaces en verre dépoli (glassmorphism), reflets doux (effet glossy), coins bien arrondis, graphiques animés. Fini les widgets plats et les camemberts « Excel ».
+3. **Rester lisible et rapide sur un marché** : téléphone en plein soleil, gros doigts, réseau faible. La beauté ne doit jamais coûter la lisibilité d'un prix ou d'une quantité.
+4. **Respecter la marque Touffu** : bleu nuit, caramel, beige rosé.
+
+Inspirations fournies par Antho (déc. 2026) : tableaux de bord bancaires / e-commerce récents — cartes arrondies flottantes, pastilles de navigation « pilule » en haut, grands chiffres clés, graphiques épurés, fonds dégradés derrière des panneaux translucides.
+
+---
+
+## 2. Couleurs officielles de la marque
+
+Source : `css/style.css` (`:root`). **Ne jamais écrire une couleur en dur dans une page** : toujours passer par une variable CSS. Si une teinte manque, on l'ajoute dans `:root` (et dans le thème sombre) avec un nom clair.
+
+### Couleurs de marque
+
+| Variable | Valeur | Rôle |
+|---|---|---|
+| `--nuit` | `#133340` | Bleu nuit Touffu : barre du haut, titres, boutons principaux (clair) |
+| `--nuit-2` | `#0e2833` (sombre : `#060f13`) | Fond profond, fond de page du thème sombre |
+| `--caramel` | `#a67153` | Couleur d'accent : onglet actif, bouton d'action, sélection, focus |
+| `--caramel-2` | `#8a5a41` (sombre : `#d99a78`) | Caramel foncé / caramel lumineux en sombre (texte d'accent) |
+| `--beige` | `#f2e6d8` | Beige rosé : fond de page clair, texte sur bleu nuit |
+| `--creme` | `#fbf6ee` | Fond de modale (clair) |
+| `--blanc` | `#fffdf9` | Blanc cassé |
+| `--gris` | `#5c6a78` (sombre : `#8fa3b0`) | Texte secondaire, libellés (bleu gris de la charte : `#718096`) |
+| `--texte` | `#1c2b33` (sombre : `#eee3d3`) | Texte courant |
+
+### Couleurs d'état
+
+| Variable | Valeur | Rôle |
+|---|---|---|
+| `--ok` | `#4a7c59` | Positif : bénéfice, stock OK, payé |
+| `--warn` | `#b97a24` | Attention : DLUO proche, stock bas |
+| `--alerte` | `#c0564a` | Négatif : perte, rupture, retard, suppression |
+
+### Palette des graphiques
+
+`U.CHART_COLORS` (`js/utils.js`) : palette catégorielle partagée par **tous** les graphiques. Ne pas créer de palette locale dans une page. Pour une série unique, utiliser le caramel ; pour « cette période vs période précédente », caramel plein + bleu gris translucide.
+
+### Thème
+
+Le **thème sombre est le thème par défaut** (`Theme.get()` renvoie `dark`). Toute nouvelle page doit être vérifiée dans **les deux thèmes**. Le verre dépoli se règle par des variables (§4) qui ont une valeur claire et une valeur sombre.
+
+---
+
+## 3. Typographie
+
+Polices hébergées dans `fonts/` (aucun appel à Google, à conserver ainsi).
+
+| Usage | Police | Règle |
+|---|---|---|
+| Logo « Touffu » | **Berkshire Swash** | Uniquement le logo de la barre du haut et de l'écran de connexion |
+| Titres de page | **Quicksand 700**, 1.9 à 2.6rem, interlettrage −0.02em | Variable `--font-title` dans `css/glass.css` (validé avec la maquette) |
+| Tout le reste | **Quicksand** (400 à 700) | Texte, boutons, tableaux, libellés, chiffres |
+
+Règles :
+- **Une seule police de texte** dans toute l'appli. `Questrial` est encore cité dans `css/agenda.css` mais n'est pas chargé : c'est une incohérence à supprimer (remplacer par Quicksand) lors de la passe design de l'Agenda.
+- Hiérarchie : titre de page (Quicksand 700, grand) → titre de carte `h2` (Quicksand 600, ~1.05rem) → libellé (Quicksand 600–700, petit, gris) → texte (Quicksand 400–500, 15px).
+- **Chiffres** (prix, quantités, KPI, tableaux) : toujours `font-variant-numeric: tabular-nums` (classe `.num`) pour que les colonnes s'alignent.
+- Grands chiffres clés (KPI) : gros, gras, une seule ligne ; les décimales et le « € » peuvent être plus petits et plus pâles (comme dans les inspirations : **84 250**`,80 €`).
+- Pas de texte en majuscules sur plus de 3 mots ; les majuscules sont réservées aux petits libellés (en-têtes de tableau, sur-titres).
+- La typographie de texte courant reste à confirmer par Antho après la maquette : si elle change, on change **uniquement** les `@font-face` et la variable de police, jamais page par page.
+
+---
+
+## 4. Direction visuelle : verre dépoli, glossy, arrondis
+
+### Fond de page
+- Un fond **légèrement dégradé** aux couleurs de la marque, pas un aplat : en sombre, bleu nuit profond avec halos diffus bleu nuit / caramel ; en clair, beige rosé avec halos crème / caramel très pâle.
+- Le fond est fixe (`background-attachment: fixed`) : ce sont les panneaux qui défilent par-dessus.
+
+### Surfaces en verre (cartes, barre du haut, modales, menus déroulants)
+Recette de base (les valeurs en vigueur sont dans `css/glass.css`, qui fait foi ; ne jamais les recopier dans une page) :
+
+```css
+:root {
+  --glass-bg: rgba(255, 253, 249, 0.62);          /* clair */
+  --glass-border: rgba(255, 255, 255, 0.55);
+  --glass-blur: 18px;
+  --glass-shine: linear-gradient(135deg, rgba(255,255,255,.45), rgba(255,255,255,0) 45%);
+  --glass-shadow: 0 1px 0 rgba(255,255,255,.5) inset, 0 10px 30px rgba(19,51,64,.12);
+}
+:root[data-theme="dark"] {
+  --glass-bg: rgba(28, 56, 68, 0.55);
+  --glass-border: rgba(242, 230, 216, 0.10);
+  --glass-shine: linear-gradient(135deg, rgba(255,255,255,.08), rgba(255,255,255,0) 45%);
+  --glass-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 12px 34px rgba(0,0,0,.35);
+}
+.glass {
+  background: var(--glass-shine), var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+}
+```
+
+Règles :
+- **Lisibilité d'abord** : le texte posé sur du verre doit garder un contraste d'au moins 4.5:1 (AA). Si ce n'est pas le cas, on augmente l'opacité de `--glass-bg`, on ne fonce pas le texte au cas par cas.
+- Pas de verre sur verre sur verre : au maximum **deux niveaux** (carte en verre → zone intérieure un peu plus opaque).
+- Prévoir un repli si `backdrop-filter` n'est pas supporté : fond plus opaque (`@supports not (backdrop-filter: blur(1px))`).
+- Les tableaux longs et les formulaires de saisie (Caisse, Paniers) utilisent une surface **plus opaque** que les cartes de synthèse : on y lit des chiffres, pas une ambiance.
+
+### Arrondis
+| Élément | Rayon |
+|---|---|
+| Grandes cartes, modales | 20–24px (`--radius-lg`) |
+| Cartes KPI, panneaux internes | 16px (`--radius`, aujourd'hui 14px) |
+| Champs, boutons | 12px |
+| Pastilles, badges, onglets « pilule », sélecteurs segmentés | 999px (entièrement arrondi) |
+
+### Ombres et profondeur
+- Ombres larges et douces, jamais de trait noir dur. Les bordures sont fines et translucides.
+- Au survol d'un élément cliquable : léger soulèvement (`translateY(-2px)`) + ombre un peu plus marquée. Pas de changement de couleur brutal.
+
+### Icônes
+- Jeu unique : **Lucide** (`js/icons.js`, via `U.icon('nom')`). Plus de nouveaux emojis dans l'interface (les emojis historiques sont convertis par `EMOJI_ICON`).
+- Icône dans une pastille ronde translucide (36–40px) quand elle introduit une carte ou une ligne de liste.
+
+---
+
+## 5. Structure et navigation
+
+- **La barre de navigation reste en haut** (choix ferme d'Antho). Pas de barre latérale.
+- Barre du haut en verre, collée en haut (`position: sticky`), contenant de gauche à droite :
+  1. le logo **Touffu** + « GESTION » (clic = mode visite, à conserver) ;
+  2. les onglets sous forme de **pastilles « pilule »** dans un conteneur arrondi ; l'onglet actif est une pilule **pleine bleu nuit (thème clair) / beige (thème sombre)** (`--solid`) ;
+  3. à droite, dans des boutons ronds : la **cloche des notifications** (`Notif`, `js/ui-glass.js`), l'état de synchro, la bascule clair/sombre.
+- La barre flotte (marge autour, entièrement arrondie). Si les onglets ne tiennent pas, `App.fitNav` passe en icône au-dessus du libellé, puis serré, puis icônes seules ; sur téléphone les onglets passent sur une 2e ligne qui coulisse.
+- Le module Agenda / Caisse / Calculette a **une seule entrée « Agenda »** dans la barre ; elle reste allumée sur toutes ses pages.
+- Sur téléphone : la barre défile horizontalement (comportement actuel à garder) ; l'onglet actif est ramené dans la zone visible.
+- **Sous-navigation d'un module** (ex. Agenda : Accueil, Agenda, Caisse, Calculette, Historique, Partager) : **un seul composant**, le sélecteur segmenté `.seg` en pilule, placé sous le titre de page. On n'utilise plus d'onglets soulignés (`.ag-subnav`) à côté.
+- En-tête de page standard : titre (Quicksand 700) + sous-titre gris à gauche, actions principales à droite (bouton caramel pour l'action n°1, boutons secondaires en verre).
+- Grille de contenu : cartes en grille responsive (`.grid.c2/.c3/.c4`), espacement régulier de 16–20px. Largeur max 1760px, centrée.
+
+---
+
+## 6. Animations et graphiques
+
+Objectif : une appli **vivante**, sans être agitée.
+
+### Règles générales
+- Durées : 150–250 ms pour les interactions (survol, clic, ouverture), 600–900 ms pour l'apparition des graphiques et des chiffres.
+- Courbe : `cubic-bezier(.2, .8, .2, 1)` (sortie douce) par défaut.
+- Apparition des cartes à l'arrivée sur une page : fondu + montée de 8px, **en cascade** (40–60 ms de décalage entre cartes), une seule fois.
+- **Respecter `prefers-reduced-motion`** : dans ce cas, aucune animation de mouvement (règle déjà présente dans `style.css`, à étendre aux animations Chart.js et aux compteurs).
+- Pas d'animation qui retarde une saisie en Caisse ou en Paniers : la vente passe avant l'effet.
+
+### Graphiques (Chart.js 4, `js/vendor/chart-4.6.1.js`)
+- **Animés à l'apparition** : courbes qui se tracent de gauche à droite, barres qui montent depuis zéro, anneaux qui se remplissent dans le sens horaire.
+- Réglages communs centralisés dans **`Fx.chartDefaults()`** (`js/ui-glass.js`, appelé à chaque rendu, suit le thème) : ne pas les recopier dans un `new Chart(...)`. Une courbe avec `fill: true` reçoit automatiquement un dégradé de sa couleur (greffon `touffuGlow`) :
+  - police Quicksand, couleur de texte du thème ;
+  - grilles très discrètes (pointillées ou absentes), pas de bordure d'axe ;
+  - infobulles en verre (fond translucide, coins arrondis, chiffre en gras) ;
+  - barres aux coins arrondis (`borderRadius` 6–8) ;
+  - courbes lissées (`tension` ~0.35) avec **remplissage en dégradé** sous la courbe (caramel → transparent) ;
+  - un point mis en évidence au survol, avec ligne verticale de repère.
+- **Camemberts** : remplacés par des **anneaux** (`doughnut`, `cutout` ≥ 65 %) avec le total au centre (`U.donutCenter`), ou par des **barres de progression horizontales** quand il y a plus de 5 catégories.
+- Chaque graphique est **dans une carte**, avec un titre, un sous-titre (période) et, si utile, un sélecteur de période en pilule (`Semaine / Mois / Année`) en haut à droite.
+- Mini-courbes (sparklines) dans les cartes KPI pour montrer la tendance sans ouvrir Statistiques.
+- Détruire le graphique précédent avant d'en recréer un (`this._charts[id]?.destroy()`), comme aujourd'hui.
+
+### Chiffres
+- Les grands chiffres des KPI (`.kpi .v`, `.hero-big`, `.hero-mini b`, ou tout élément `[data-count]`) **comptent** de 0 jusqu'à leur valeur à l'arrivée sur la page (`Fx.enter()`, ≈ 800 ms), puis restent fixes (pas de recomptage à chaque rafraîchissement de données).
+- Variation affichée dans une petite pastille : `↗ +8 %` en vert (`--ok`) ou `↘ −5 %` en rouge (`--alerte`).
+
+---
+
+## 7. Composants à réutiliser
+
+Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.css` et `js/utils.js` (`U.seg`, `U.icon`, `U.customSelect`, `U.donutCenter`…). On enrichit l'existant plutôt que de dupliquer.
+
+### Carte KPI
+```html
+<div class="kpi glass good" onclick="…">
+  <div class="kpi-head"><span class="kpi-ico">${U.icon('euro')}</span><span class="l">Chiffre d'affaires</span></div>
+  <div class="v num">1 284<small>,50 €</small></div>
+  <div class="kpi-foot"><span class="delta up">↗ +8 %</span><span class="muted">vs mois dernier</span></div>
+  <canvas class="kpi-spark"></canvas>   <!-- optionnel -->
+</div>
+```
+- Variantes d'état existantes à garder : `.good` / `.warn` / `.bad` / `.info2`. L'état se voit par la couleur du chiffre et de la pastille d'icône, **plus par une barre de couleur sur le bord gauche** (style à abandonner progressivement).
+- Données sensibles : classe `.sensitive` (floutée en mode visite) — à conserver.
+
+### Carte de contenu
+```html
+<section class="card glass">
+  <header class="card-head">
+    <div><h2>Profit & pertes</h2><p class="muted">Les 8 derniers mois</p></div>
+    <div class="card-actions">${U.seg(...)}</div>
+  </header>
+  …
+</section>
+```
+
+### Tableau
+- Dans une carte, en-têtes en petites majuscules grises, lignes aérées (12px vertical), **pas de bordures verticales**, séparateurs de lignes très fins.
+- Survol d'une ligne : léger fond caramel translucide. Pas d'alternance de couleurs marquée.
+- Colonnes de montants alignées à droite avec `.num`. Statuts en **badges pilule** (`.badge.ok/.warn/.bad/.info`).
+- Sur téléphone : le tableau défile dans `.table-wrap` ; au-delà de 5 colonnes, prévoir une vue en cartes empilées.
+
+### Agenda
+- Calendrier dans une carte en verre ; jours en cases arrondies (`.cal-day`), aujourd'hui entouré de caramel, jour sélectionné en caramel plein.
+- Pastilles de couleur des événements gardées : événement `--caramel`, livraison `--ok`, échéance `--alerte`, bloqué `--gris`, avec la légende sous le calendrier.
+- Liste des rendez-vous du jour à côté (ou dessous sur téléphone) en lignes avec icône en pastille ronde, titre en gras, méta en gris.
+- La sous-navigation de l'Agenda utilise `.seg` (voir §5).
+
+### Caisse / Calculette
+- Mêmes cartes, mêmes boutons, mêmes champs que le reste de l'appli : la Caisse ne doit pas avoir son propre style.
+- Grands boutons tactiles (≥ 48px de haut), total bien visible en gros chiffres, bouton de validation caramel pleine largeur.
+
+### Boutons
+| Type | Usage | Style |
+|---|---|---|
+| Principal | 1 seule action majeure par zone | Caramel plein, texte blanc, pilule ou 12px |
+| Secondaire | Autres actions | Verre (`.btn-ghost`), bord fin |
+| Danger | Supprimer, annuler une vente | `--alerte`, toujours avec confirmation |
+| Icône | Actions compactes | Bouton rond 36–40px, en verre |
+
+### Formulaires
+- Libellé au-dessus du champ (`.fg > label`), champs arrondis 12px, fond légèrement translucide, anneau de focus caramel.
+- Les choix courts (2 à 5 options) en sélecteur segmenté `.seg`, pas en liste déroulante.
+
+### Modales
+- Panneau en verre plus opaque, rayon 20–24px, fond de page flouté derrière, apparition en fondu + léger zoom (≈ 200 ms).
+- Actions en bas à droite : secondaire puis principal.
+
+### Cloche des notifications (`Notif`, `js/ui-glass.js`)
+- Bouton rond dans la barre du haut ; pastille caramel = nombre d'éléments pas encore vus sur cet appareil (mémorisés dans `localStorage`, clé `touffu_notifSeen`).
+- Contenu, dans cet ordre : **commandes du site** (paniers en attente qui portent `woo`, créés par l'import WooCommerce ; annulées sur le site signalées à part), **tâches d'agenda** à faire ou en retard (`Ag.alertes()`), **stock bas** et **DLUO proches**.
+- Une nouvelle commande du site fait sonner la cloche (petite oscillation, une fois). Clic sur une commande → Paniers, liste « en attente » (`#paniersAttente`).
+- Pour ajouter un type de notification : une entrée de plus dans `Notif.items()`, avec une `key` qui change quand l'information change.
+
+### Tableau de bord : bloc héros et commandes en ligne
+- En haut : `.dash-top` = carte **héros** bleu nuit (`.card.hero` : chiffre d'affaires en grand, marge brute, bénéfice net, nombre de ventes, courbe mois par mois, période en pilule) + carte **Commandes en ligne** (`.woo-card`).
+- La carte héros garde le même bleu nuit dans les deux thèmes : c'est le point d'ancrage visuel de l'appli.
+
+### Messages éphémères (`#toast`)
+- Pilule en verre en bas de l'écran, icône d'état à gauche, disparition automatique.
+
+---
+
+## 8. Accessibilité et mobile
+
+- Contraste AA minimum (4.5:1 pour le texte, 3:1 pour les grands chiffres et les icônes).
+- Cibles tactiles d'au moins 44×44px (48px en Caisse).
+- Focus clavier toujours visible (anneau caramel).
+- Ne jamais transmettre une information **uniquement** par la couleur : ajouter une icône, une flèche ou un mot (« en retard », « rupture »).
+- Tester chaque page à 375px de large (téléphone) et 1440px (ordinateur).
+
+---
+
+## 9. À faire pour chaque nouvelle page (ou page modifiée)
+
+Checklist à cocher avant de considérer le travail terminé :
+
+- [ ] J'ai relu ce `DESIGN.md`.
+- [ ] La page utilise la barre de navigation du haut existante ; pas de nouveau menu latéral.
+- [ ] En-tête standard : titre (Quicksand 700) + sous-titre + actions à droite.
+- [ ] Sous-navigation éventuelle avec `.seg` (pilule), pas d'onglets soulignés.
+- [ ] Tout le contenu est dans des cartes (`.card` / `.kpi`) avec les surfaces en verre et les arrondis du §4.
+- [ ] Aucune couleur, police, rayon ou ombre en dur : uniquement les variables CSS ; aucune nouvelle police.
+- [ ] Icônes Lucide via `U.icon()`, pas de nouvel emoji.
+- [ ] Chiffres en `.num` (tabular-nums), montants alignés à droite.
+- [ ] Graphiques : réglages communs, animation d'apparition, anneau plutôt que camembert, palette `U.CHART_COLORS`.
+- [ ] Animations conformes au §6 et désactivées avec `prefers-reduced-motion`.
+- [ ] Vérifiée en thème **sombre** (par défaut) **et** clair.
+- [ ] Vérifiée sur téléphone (375px) et ordinateur ; cibles tactiles ≥ 44px.
+- [ ] Mode visite : les données sensibles sont bien masquées (`.sensitive`).
+- [ ] Aucune ressource chargée depuis Internet (polices, scripts, images) : tout reste dans le dépôt.
+- [ ] Si un nouveau composant a été créé, il est ajouté au §7 de ce fichier.
+- [ ] `node tests/run.js` passe toujours.
+
+---
+
+## 10. Dette design connue (à résorber au fil de l'eau)
+
+- Réglé le 2026-12-09 par `css/glass.css` : Agenda / Caisse / Calculette (police, boutons soulignés, cases du calendrier), cartes KPI à barre gauche (remplacées par une pastille d'état), graphiques (réglages communs `Fx.chartDefaults`).
+- Restent des **bordures gauches de couleur écrites en dur** dans le HTML de certaines cartes (`style="border-left:4px solid …"`, une vingtaine dans `js/`) : à remplacer par une classe d'état quand on touche ces pages.
+- Restent des emojis dans des titres de cartes : ils sont convertis en icônes Lucide par `EMOJI_ICON`, mais le nouveau code doit utiliser `U.icon()`.
+- Nombreuses retouches empilées en fin de `css/style.css` (correctifs datés) : à regrouper par composant lors de la passe design.
+
+---
+
+*Ce brief évolue : quand Antho valide un choix (typographie définitive, maquette retenue…), on met à jour ce fichier dans la même modification que le code.*

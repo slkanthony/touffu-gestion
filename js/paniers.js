@@ -1597,12 +1597,12 @@ const Paniers = {
           <button class="btn-icon" onclick="Paniers.delPending('${r.id}')" title="Supprimer">🗑️</button>
         </td></tr>`;
     }).join('');
-    if (woo) return `<div class="card" style="margin-bottom:16px;border-left:4px solid var(--ok);">
+    if (woo) return `<div class="card" id="paniersCommandesSite" style="margin-bottom:16px;border-left:4px solid var(--ok);">
       <h2>🛍️ Commandes du site (${list.length})${list.some(r => r.woo.cancelled) ? ` <span class="badge warn" style="font-size:.75rem;vertical-align:middle;">${list.filter(r => r.woo.cancelled).length} annulée${list.filter(r => r.woo.cancelled).length > 1 ? 's' : ''}</span>` : ''}</h2>
       <p class="muted" style="margin:0 0 10px;">Commandes payées sur le site, arrivées toutes seules. Vérifie puis « 🛒 Envoyer en vente » : origine, livraison et paiement sont repris de la commande.</p>
       <div class="table-wrap"><table><thead><tr><th class="col-name">Client</th><th>Reçue</th><th class="num">Commande</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     </div>`;
-    return `<div class="card" style="margin-bottom:16px;border-left:4px solid var(--caramel);">
+    return `<div class="card" id="paniersAttente" style="margin-bottom:16px;border-left:4px solid var(--caramel);">
       <h2>⏳ Paniers en attente (${list.length})${list.some(r => r.ready) ? ` <span class="badge ok" style="font-size:.75rem;vertical-align:middle;">✅ ${list.filter(r => r.ready).length} prêt${list.filter(r => r.ready).length > 1 ? 's' : ''} à traiter</span>` : ''}</h2>
       <div class="table-wrap"><table><thead><tr><th class="col-name">Cliente</th><th>En attente</th><th class="num">Panier</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     </div>`;
