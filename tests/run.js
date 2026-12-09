@@ -861,6 +861,10 @@ eq('41a produit exclu du site jamais envoyé', run(`Woo.stockItems(null).map(i =
 run(`App.isViewer = false; Store.session = { user: {} }; Store.state.settings.wooStockPending = ['LONGE-5M', 'COL-1'];
      Store.sb = { functions: { invoke: async (n, o) => { __sent = o.body; return { data: { ok: true, updated: ['LONGE-5M'], unchanged: [], notFound: [], errors: [] } }; } } };
      Woo.render = function () {};`);
+/* Retour d'événement avec un article « à traiter » (lot à confirmer) : déjà vendu, pas encore sorti du stock de l'appli → retiré aussi de ce qu'on envoie au site. */
+run(`Store.state.sales = [{ id: 'r1', source: 'event', items: [{ kind: 'A', pId: 'acc', vId: '', sku: 'LONGE-5M', qty: 2, deducted: false, todo: 'open', reason: 'multiLot' }] }]`);
+eq('41f article à traiter retiré du stock envoyé', run(`Woo.stockItems(['LONGE-5M'])`), [{ sku: 'LONGE-5M', stock: 1 }]);
+run(`Store.state.sales = []`);
 eq('41c après une vente : question par défaut', run(`Woo.stockMode()`), 'ask');
 eq('41d détail de commande gardé (article sans SKU, adresse)', run(`(() => { const w = WooCmd.toBasket(Object.assign({}, __o3, { items: [{ name: 'Bâton', sku: '', qty: 1, total: 57 }], shipping: { first_name: 'Ana', address_1: '1 rue', postcode: '75001', city: 'Paris' } })).rec.woo; return [w.lines.length, w.lines[0].name, w.addr.city]; })()`), [1, 'Bâton', 'Paris']);
 /* Code promo d'un partenaire utilisé sur le site → repris sur la vente, partenaire et % de reversement reconnus. */

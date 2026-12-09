@@ -373,3 +373,9 @@ main.main.enter .grid > .kpi:nth-child(4) { animation-delay: .18s; } main.main.e
 :root[data-theme] .notif-item .ni-b:hover { background: var(--glass-soft); color: var(--texte); }
 :root[data-theme] .notif-item .ni-b.on { color: var(--caramel-2); }
 .notif-panel .notif-foot { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin: 10px 4px 2px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* ---------- Le texte d'un bouton ne sort jamais du bouton (Antho 2026-12-09) ----------
+   Dans les rangées qui passent à la ligne (frow, toolbar, filtres…), un bouton est au moins aussi large que son texte :
+   s'il manque de place, c'est la rangée qui passe à la ligne, pas le texte qui déborde. */
+:root[data-theme] :is(.frow, .toolbar, .sumup-filters, .btns, .actions, .tt-filters) > :is(button, a.btn, .btn) { min-width: fit-content; }
+:root[data-theme] .tt-filters > button { flex: 1 1 auto; }

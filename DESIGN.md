@@ -143,6 +143,7 @@ Règles :
   2. les onglets sous forme de **pastilles « pilule »** dans un conteneur arrondi ; l'onglet actif est une pilule **pleine bleu nuit (thème clair) / beige (thème sombre)** (`--solid`) ;
   3. à droite, dans des boutons ronds : la **cloche des notifications** (`Notif`, `js/ui-glass.js`), l'état de synchro, la bascule clair/sombre.
 - La barre flotte (marge autour, entièrement arrondie). Les onglets **se partagent toute la largeur** (pas de vide à droite). « GESTION » à côté du logo reste **toujours visible**, même fenêtre réduite (Antho 2026-12-09).
+- **Le texte d'un bouton ne déborde jamais** : dans une rangée (`.frow`, `.toolbar`, filtres…), un bouton est au moins aussi large que son texte et c'est la rangée qui passe à la ligne (règle commune dans `css/glass.css`). Ne pas fixer de largeur minimale en px sur un bouton.
 - Petits champs encadrés (Coeff, Décote, Réduction…) : **pilule arrondie** (`.b2b-disc-badge`), jamais un cadre carré. Si les onglets ne tiennent pas, `App.fitNav` passe en icône au-dessus du libellé, puis serré, puis icônes seules ; sur téléphone les onglets passent sur une 2e ligne qui coulisse.
 - Le module Agenda / Caisse / Calculette n'a **pas d'entrée dans la barre du haut** (Antho 2026-12-09) : il s'ouvre depuis le **Tableau de bord**, dont l'onglet reste allumé sur toutes ses pages.
 - Sur téléphone : la barre défile horizontalement (comportement actuel à garder) ; l'onglet actif est ramené dans la zone visible.
