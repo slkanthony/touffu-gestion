@@ -1645,7 +1645,6 @@ body.pan-picker-open { overflow: hidden; }
      SKU, stocks, minimums, prix et actions n'apparaissent qu'avec « Infos » (classe v-det-open, voir Stock.toggleVarDet). */
   .prod-fold .fold-body table.stk:not(.lots-table) > tbody > tr.var-row:not(.v-det-open) > td:not(.var-cell) { display: none; }
   .prod-fold .fold-body table.stk:not(.lots-table) > tbody > tr.var-row:not(.v-det-open) { padding: 6px 10px; margin-bottom: 6px; }
-  .prod-fold .fold-body table.stk:not(.lots-table) > tbody > tr.var-row.lots-open { margin-bottom: 0; border-bottom-left-radius: 4px; border-bottom-right-radius: 4px; }
   .prod-fold td.var-cell .vc { flex-wrap: wrap; row-gap: 2px; }
   .prod-fold td.var-cell .vc-name { flex: 0 1 auto; min-width: 0; cursor: pointer; font-size: 1rem; }
   .prod-fold td.var-cell .vc-sum { display: inline; margin-left: auto; text-align: right; font-size: .82rem; white-space: nowrap; }
@@ -1988,3 +1987,15 @@ details.fold.pan-adv .fold-body { padding-bottom: 10px; }
 .pan-learn-h { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--gris); margin: 10px 0 4px; }
 .pan-learn-row { display: grid; grid-template-columns: 1fr 60px auto; gap: 8px; align-items: center; padding: 3px 0; border-top: 1px dashed var(--card-border); font-size: .88rem; }
 .pan-learn-m { text-align: right; font-weight: 700; }
+
+/* Stock sur téléphone, passe direction artistique (Antho 2026-12-10 : « ça fait un peu carré ») : mêmes arrondis que le reste (DESIGN.md §4),
+   plus de cadre en double autour des lots ni de traits sous chaque case. */
+@media (max-width: 700px) {
+  :root[data-theme] .prod-fold .fold-body table.stk > tbody > tr { border-radius: var(--radius-sm); }
+  :root[data-theme] .prod-fold .fold-body table.stk:not(.lots-table) > tbody > tr.lots-row { border: 0; background: transparent; padding: 0; margin: -2px 0 10px; box-shadow: none; }
+  :root[data-theme] .prod-fold .lots-box { border-radius: var(--radius); border: 1px solid var(--glass-border); background: var(--glass-soft); padding: 12px 10px; margin: 0; }
+  :root[data-theme] .prod-fold table.stk.lots-table > tbody > tr { border-radius: var(--radius-sm); background: var(--well); }
+  :root[data-theme] .prod-fold table.stk td { border-bottom: 0; }
+  :root[data-theme] .prod-fold td.var-cell .vc-det { min-height: 32px; height: 32px; padding: 0 12px; }
+  .prod-fold td.var-cell .vc > .muted { order: 0; }
+}
