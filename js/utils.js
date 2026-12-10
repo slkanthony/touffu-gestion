@@ -36,6 +36,16 @@ document.addEventListener('click', (e) => {
   });
 }, true);
 
+/* Téléphone / tablette SEULEMENT (écran tactile, Antho 2026-12-10) : toucher à côté d'un champ en cours de saisie le quitte (le clavier se ferme).
+   Sur ordinateur (souris), rien ne change : un clic à côté ne fait rien perdre. Les fenêtres ne se ferment jamais ainsi. */
+document.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'mouse' || !(window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches)) return;
+  const a = document.activeElement, t = e.target;
+  if (!a || !a.matches || !a.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable="true"]')) return;
+  if (t === a || (t.closest && t.closest('input, textarea, select, label, button, a, [contenteditable="true"], .autocomplete, .ac-list, .nsel-panel, .dsel-panel, .multiselect-panel'))) return;
+  a.blur();
+}, true);
+
 /* ============ Utilitaires ============ */
 const U = {
   uid: () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
