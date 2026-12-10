@@ -1077,20 +1077,9 @@ function t46() {
   eq('46c 4 lignes de sangle dans la nomenclature', run(`__b.bom.map(l => [l.strapColor, l.qty])`), [[1, 0.61], [2, 0], [3, 0.09], [4, 0.95]]);
   run(`Accessoires._setColors(__b, 1); Accessoires._applyColors(__b); Accessoires._autoStrap(__b);`);
   eq('46c 1 couleur : une seule ligne de 1,65 m', run(`[__b.bom.length, __b.bom[0].qty, __b.bicolor]`), [1, 1.65, false]);
-  /* 46d Garde-fou de X : famille Laisse Classique (segments 12,5 + 51,5), écart longueur − X = 37,5 cm sur 1,2 / 1,5 / 2 m ; la 2,5 m a X = 507,5 (écart −257,5) → signalée, X proposé 212,5. */
+  /* 46d (fiches de la famille Laisse Classique, reprises pour la quincaillerie ci-dessous ; l'ancien garde-fou de X est remplacé par la recette de famille, cas 47) */
   run(`__seg = () => [{ label: 'Rabat', value: 12.5 }, { label: 'Poignée', value: 51.5 }];
-    Store.state.catalogA = [[1.2, 82.5], [1.5, 112.5], [2, 162.5], [2.5, 507.5]].map(([L, X], i) => ({ id: 'c' + i, groupId: 'gC', groupName: 'Laisse Classique 20mm', name: 'Laisse Classique — ' + L + 'm', category: 'Laisse', mainWidth: '20mm', strapWidths: ['20mm'], productLength: L, internalLength: X, fabSegments: __seg(), bom: [{ familyKey: 'sangle:20mm', qty: 0 }], sku: '', laborMinutes: 20, coefficient: 2 }));`);
-  eq('46d la 2,5 m est signalée, X proposé = 212,5 cm', run(`(() => { const k = Accessoires._xCheck(Store.state.catalogA[3]); return k && [k.ref, k.mine, k.xWant]; })()`), [37.5, -257.5, 212.5]);
-  eq('46d les autres longueurs ne sont pas signalées', run(`Store.state.catalogA.slice(0, 3).map(a => !!Accessoires._xCheck(a))`), [false, false, false]);
-  run(`Accessoires.fixX('c3');`);
-  eq('46d « Mettre X à 212,5 » : sangle 12,5 + 51,5 + 212,5 = 2,765 → 2,77 m', run(`[Store.state.catalogA[3].internalLength, Store.state.catalogA[3].bom[0].qty, !!Accessoires._xCheck(Store.state.catalogA[3])]`), [212.5, 2.77, false]);
-  /* 46e Une longueur dont le rabat est différent n'est pas comparée (segments différents) ; « C'est voulu » fait taire l'alerte. */
-  run(`Store.state.catalogA[3].internalLength = 300; Store.state.catalogA[3].fabSegments[0].value = 20;`);
-  eq('46e segments différents : pas d\'alerte', run(`!!Accessoires._xCheck(Store.state.catalogA[3])`), false);
-  run(`Store.state.catalogA[3].fabSegments[0].value = 12.5;`);
-  eq('46e mêmes segments, X à 300 : alerte', run(`!!Accessoires._xCheck(Store.state.catalogA[3])`), true);
-  run(`Accessoires.okX('c3');`);
-  eq('46e « C\'est voulu » : plus d\'alerte', run(`!!Accessoires._xCheck(Store.state.catalogA[3])`), false);
+    Store.state.catalogA = [[1.2, 82.5], [1.5, 112.5], [2, 162.5], [2.5, 212.5]].map(([L, X], i) => ({ id: 'c' + i, groupId: 'gC', groupName: 'Laisse Classique 20mm', name: 'Laisse Classique — ' + L + 'm', category: 'Laisse', mainWidth: '20mm', strapWidths: ['20mm'], productLength: L, internalLength: X, fabSegments: __seg(), bom: [{ familyKey: 'sangle:20mm', qty: 0 }], sku: '', laborMinutes: 20, coefficient: 2 }));`);
   /* 46f Quincaillerie de la famille : famille « Mousqueton 20mm » (toutes finitions, coût moyen (1 + 2) / 2 × 1,2 = 1,80 €) ajoutée à toutes les longueurs ; la sangle n'est pas touchée. */
   run(`Accessoires._famC = null; Accessoires._gmHwInit(Store.state.catalogA); Accessoires._gmHw.push({ key: 'size:mousqueton:20mm', qty: 1, n: 0 });`);
   eq('46f famille « mousqueton 20mm » (toutes finitions) au coût moyen', run(`(() => { const f = Accessoires.families().find(x => x.key === 'size:mousqueton:20mm'); return f && [f.bySize, f.count, Math.round(f.avgCost * 100) / 100]; })()`), [true, 2, 1.8]);
@@ -1111,7 +1100,59 @@ function t46() {
   eq('46i SKU à revoir', run(`[Accessoires._skuStale({ name: 'Laisse Classique— 1.2m', category: 'Laisse', mainWidth: '20mm', productLength: 1.2, sku: 'LAISSE-20MM-1.2M' }), Accessoires._skuStale({ name: 'Laisse Classique— 1.2m', category: 'Laisse', mainWidth: '20mm', productLength: 1.2, sku: 'LAISSE-20MM-CLASSIQUE-1.2M-2' })]`), [true, false]);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 47. ARTISANAT : RECETTE DE FAMILLE (segments, couleurs, pièces, main d'œuvre, écart L − X définis une fois ; 2026-12-10) ══════════ */
+function t47() {
+  reset();
+  run(`Store.log = function (action, label, undo) { const e = { id: U.uid(), action, label, undo: undo || null }; Store.state.journal.unshift(e); return e; };`);   // un test plus haut remplace Store.log
+  run(`Store.state.materials = [{ id: 's20', name: 'Noir 20mm', kind: 'sangle', variant: '20mm', unit: 'm', costUnit: 1, costTax: 'HT', costVat: 20, qty: 50 }];
+    __seg = () => [{ label: 'Rabat', value: 12.5 }, { label: 'Poignée', value: 51.5 }];
+    __mk = (id, L, X, lab) => ({ id, groupId: 'gC', groupName: 'Laisse Classique 20mm', name: 'Laisse Classique — ' + L + 'm', category: 'Laisse', mainWidth: '20mm', strapWidths: ['20mm'], productLength: L, internalLength: X, fabSegments: __seg(), bom: [{ familyKey: 'sangle:20mm', qty: Math.round((64 + X) / 100 * 100) / 100 }], sku: 'S' + id, laborMinutes: lab, coefficient: 2, groupCoeff: 2, stockGeneral: 3 });
+    Store.state.catalogA = [__mk('c0', 1.2, 82.5, 20), __mk('c1', 1.5, 112.5, 20), __mk('c2', 2, 162.5, 20), __mk('c3', 2.5, 212.5, 15)];
+    __snap = JSON.stringify(Store.state.catalogA.map(a => [a.internalLength, a.bom, a.laborMinutes]));`);
+  /* 47a Migration : 3 longueurs identiques (écart 120 − 82,5 = 37,5 cm, 20 min) = la recette ; la 2,5 m (15 min) garde sa recette PROPRE. Aucun chiffre ne change. */
+  eq('47a migration faite', run(`Accessoires.ensureRecipes()`), true);
+  eq('47a écart 37,5 cm noté partout, la 2,5 m (15 min) a sa recette propre', run(`Store.state.catalogA.map(a => [a.groupOffset, !!a.formulaOwn])`), [[37.5, false], [37.5, false], [37.5, false], [37.5, true]]);
+  eq('47a rien n\'est recalculé à la migration', run(`JSON.stringify(Store.state.catalogA.map(a => [a.internalLength, a.bom, a.laborMinutes])) === __snap`), true);
+  eq('47a deuxième passage : rien à faire (même résultat sur tous les appareils)', run(`Accessoires.ensureRecipes()`), false);
+  eq('47a différence affichée sur la longueur propre', run(`Accessoires._recipeDiff(Store.state.catalogA[3])`), ["main d'œuvre 15 min (recette : 20 min)"]);
+  /* 47b Rabat 12,5 → 13,5 cm sur la 1,2 m (qui suit la recette) : appliqué aux 3 longueurs qui la suivent ; sangle 1,5 m = 13,5 + 51,5 + 112,5 = 177,5 cm → 1,78 m (arrondi au cm).
+     La 2,5 m (recette propre) n'est pas touchée. Un seul « Annuler » remet tout. */
+  run(`Accessoires.setAccSegment('c0', 0, 13.5);`);
+  eq('47b rabat changé sur toutes les longueurs qui suivent la recette', run(`Store.state.catalogA.map(a => a.fabSegments[0].value)`), [13.5, 13.5, 13.5, 12.5]);
+  eq('47b sangle recalculée : 1,2 m → 13,5 + 51,5 + 82,5 = 1,475 → 1,48 ; 2 m → 2,275 → 2,28', run(`[Store.state.catalogA[0].bom[0].qty, Store.state.catalogA[2].bom[0].qty]`), [1.48, 2.28]);
+  eq('47b stock, SKU et prix de chaque longueur gardés', run(`Store.state.catalogA.map(a => [a.sku, a.stockGeneral])`), [['Sc0', 3], ['Sc1', 3], ['Sc2', 3], ['Sc3', 3]]);
+  eq('47b un seul « Annuler » : instantanés des 3 longueurs de la recette', run(`(() => { const u = Store.state.journal[0].undo; return [u.type, u.data.length]; })()`), ['restoreBatch', 3]);
+  /* 47c Écart changé à 40 cm (fenêtre Recette) : 1,5 m → X = 150 − 40 = 110 ; 2 m → X = 160. */
+  run(`(() => { const a = Store.state.catalogA[0]; a.groupOffset = 40; Accessoires._recipeFix(a); Accessoires._recipeSpread(a); })();`);
+  eq('47c X = L − écart sur chaque longueur qui suit la recette', run(`Store.state.catalogA.map(a => a.internalLength)`), [80, 110, 160, 212.5]);
+  /* 47d Main d'œuvre tapée sur une fiche qui suit la recette : vaut pour toute la recette. */
+  run(`Accessoires.setAccInline('c1', 'laborMinutes', 25);`);
+  eq('47d main d\'œuvre 25 min sur les 3 longueurs de la recette', run(`Store.state.catalogA.map(a => a.laborMinutes)`), [25, 25, 25, 15]);
+  /* 47e Ajouter une longueur : on tape L = 3 m → X = 300 − 40 = 260, sangle 13,5 + 51,5 + 260 = 325 → 3,25 m, stock 0, suit la recette. */
+  eq('47e nouvelle longueur 3 m', run(`(() => { const c = Accessoires._lengthCopy(Store.state.catalogA[0], 3); return [c.internalLength, c.bom[0].qty, c.stockGeneral, c.laborMinutes, Accessoires._followsRecipe(c), c.name]; })()`), [260, 3.25, 0, 25, true, 'Laisse Classique — 3m']);
+  /* 47f Changer L d'une longueur : X suit (2 m → 2,2 m : X = 220 − 40 = 180 ; sangle 13,5 + 51,5 + 180 = 2,45 m). */
+  run(`Accessoires.setAccProdLen('c2', 2.2);`);
+  eq('47f L 2,2 m → X 180', run(`[Store.state.catalogA[2].internalLength, Store.state.catalogA[2].bom[0].qty]`), [180, 2.45]);
+  /* 47g « Suivre la recette » sur la 2,5 m : reprend 25 min et X = 250 − 40 = 210, garde son SKU et son stock. */
+  run(`Accessoires.joinRecipe('c3');`);
+  eq('47g la 2,5 m suit la recette', run(`(() => { const a = Store.state.catalogA[3]; return [!!a.formulaOwn, a.laborMinutes, a.internalLength, a.sku, a.stockGeneral]; })()`), [false, 25, 210, 'Sc3', 3]);
+  /* 47h Une fiche ajoutée à la main dans une famille déjà migrée : suit la recette si elle est identique, sinon recette propre. */
+  run(`Store.state.catalogA.push(Object.assign(__mk('c4', 1, 60, 25), { fabSegments: [{ label: 'Rabat', value: 13.5 }, { label: 'Poignée', value: 51.5 }] }), Object.assign(__mk('c5', 1.8, 150, 25), { fabSegments: [{ label: 'Rabat', value: 13.5 }, { label: 'Poignée', value: 51.5 }] }));
+    Store.state.catalogA[4].groupOffset = undefined; Store.state.catalogA[5].groupOffset = undefined;`);
+  run(`Accessoires.ensureRecipes();`);
+  eq('47h 1 m (écart 40, identique) suit ; 1,8 m avec X = 150 (écart 30) garde sa recette propre', run(`[!!Store.state.catalogA[4].formulaOwn, !!Store.state.catalogA[5].formulaOwn, Store.state.catalogA[4].groupOffset, Store.state.catalogA[5].groupOffset]`), [false, true, 40, 40]);
+  /* 47i Famille sans aucune longueur L (ex. Laisse 3 points) : écart « pas encore réglé » (null), X reste celui de la fiche ; le 1er L tapé fixe l'écart. */
+  run(`Store.state.catalogA = [{ id: 'p0', groupId: 'gP', groupName: 'Laisse 3 points 20mm', name: 'Laisse 3 points', category: 'Laisse', mainWidth: '20mm', productLength: 0, internalLength: 100, fabSegments: __seg(), bom: [{ familyKey: 'sangle:20mm', qty: 1.64 }], laborMinutes: 20 }];
+    Accessoires.ensureRecipes();`);
+  eq('47i écart null, X gardé', run(`[Store.state.catalogA[0].groupOffset, Accessoires._xFor(Store.state.catalogA[0])]`), [null, 100]);
+  run(`Accessoires.setAccProdLen('p0', 1.2);`);
+  eq('47i 1er L (1,2 m) : X gardé à 100 cm, écart = 20 cm', run(`[Store.state.catalogA[0].internalLength, Store.state.catalogA[0].groupOffset]`), [100, 20]);
+  /* 47j Colliers (tailles) : pas de recette de longueur (ils ont leur formule par taille). */
+  run(`Store.state.catalogA = [{ id: 'k0', groupId: 'gK', name: 'Collier — Taille M', sizeLabel: 'M', category: 'Collier', productLength: 0.4, internalLength: 26, fabSegments: [], bom: [] }]; Accessoires.ensureRecipes();`);
+  eq('47j collier non migré', run(`Store.state.catalogA[0].groupOffset`), undefined);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
