@@ -95,6 +95,7 @@ const Accessoires = {
       const g = Math.round(coef * 100) / 100;
       if (g > 0 && Math.abs(U.num(a.groupCoeff) - g) > 0.0049) { a.groupCoeff = g; changed = true; }
     });
+    if (this.ensureRecipes()) changed = true;   // recette de famille (laisses, longes…) : migration des anciennes fiches
     if (changed) Store.save('catalogA');
     return changed;
   },
@@ -122,7 +123,7 @@ const Accessoires = {
   /* « ＋ Ajouter une longueur » : même fenêtre que « Sur mesure », à partir d'une fiche de la famille ; la nouvelle fiche suit le coefficient commun. */
   addLength(gid) {
     const mem = this._grpMembers(gid); if (!mem.length) return;
-    const ref = mem.find(a => !this._persoRank(a)) || mem[0];
+    const ref = this._recipeSource(gid) || mem.find(a => !this._persoRank(a)) || mem[0];   // recette de famille : la nouvelle longueur part de la recette
     this._grpOpen[gid] = true;
     if (this.isSizedFam(gid)) { this.addSize(gid); return; }
     this.customLength(ref.id, true);
@@ -189,7 +190,7 @@ const Accessoires = {
     const rng = (arr, f) => { const lo = Math.min(...arr), hi = Math.max(...arr); return Math.abs(hi - lo) < 0.005 ? f(lo) : f(lo) + ' – ' + f(hi); };
     const widths = [...new Set(mem.map(a => this._widthOf(a)).filter(Boolean))];
     const sizes = [...mem].sort((x, y) => this._sizeRank(x) - this._sizeRank(y)).map(a => a.sizeLabel).filter((t, i, arr) => t && arr.indexOf(t) === i);
-    const nX = mem.filter(a => this._xCheck(a)).length, nSku = mem.filter(a => this._skuStale(a)).length;
+    const recipe = this._isRecipeFam(gid), nX = recipe ? this._grpMembers(gid).filter(a => a.formulaOwn).length : 0, nSku = mem.filter(a => this._skuStale(a)).length;
     const nCrit = calcs.filter(c => c.critical).length, nOwn = total > 1 ? this._grpMembers(gid).filter(a => !this._follows(a)).length : 0;
     const gc = U.num(first.groupCoeff), open = !!this._grpOpen[gid], name = first.groupName || this._familyName(first);
     const notes = first.groupNotes ? `<div class="muted" style="font-size:.85rem;margin:0 0 10px;white-space:pre-line;">📝 ${U.esc(first.groupNotes)}</div>` : '';
@@ -200,7 +201,7 @@ const Accessoires = {
         <span class="type-col">${widths.map(w => `<span class="badge">${U.esc(w)}</span>`).join(' ') || '<span class="muted">—</span>'}</span>
         <span class="type-col"><span class="badge info">${U.esc(first.category || '')}</span></span>
         <span class="type-col"><span class="badge info">${mem.length === total ? total : mem.length + ' / ' + total} longueur${total > 1 ? 's' : ''}</span></span>
-        <span class="type-col">${nCrit ? `<span class="badge bad">${nCrit} coeff critique</span>` : ''}${nX ? ` <span class="badge warn" title="Longueur interne X à vérifier sur ${nX} fiche(s)">⚠️ X (${nX})</span>` : ''}${nSku ? ` <span class="badge warn" title="${nSku} SKU vide(s) ou qui ne suivent plus le nom de la fiche : bouton « ✨ SKU » de la famille">SKU (${nSku})</span>` : ''}</span>
+        <span class="type-col">${nCrit ? `<span class="badge bad">${nCrit} coeff critique</span>` : ''}${nX ? ` <span class="badge warn" title="${nX} longueur(s) ne suivent pas la recette de la famille (recette propre) : ouvre-les pour voir la différence">🧬 propre (${nX})</span>` : ''}${nSku ? ` <span class="badge warn" title="${nSku} SKU vide(s) ou qui ne suivent plus le nom de la fiche : bouton « ✨ SKU » de la famille">SKU (${nSku})</span>` : ''}</span>
         <span class="meta right sensitive" style="white-space:nowrap;">${rng(calcs.map(c => c.cost), U.eur)}</span>
         <span class="meta right" style="white-space:nowrap;"><b>${rng(calcs.map(c => c.priceTTC), U.eur)}</b></span>
       </summary>
@@ -211,12 +212,14 @@ const Accessoires = {
             <div class="fg mb0" style="flex:0 0 170px;"><label>Coefficient commun ${U.info("Le coefficient de toute la famille : change-le ici et toutes les longueurs qui le suivent se recalculent (prix TTC arrondi comme d'habitude). Une longueur dont tu as tapé le prix ou le coefficient garde son réglage (badge « propre ») : « Aligner » la remet au commun.")}</label><input type="number" step="0.01" min="0.01" value="${gc ? Math.round(gc * 100) / 100 : ''}" onchange="Accessoires.setGroupCoeff('${gid}',this.value)"></div>
             ${nOwn ? `<button class="btn-ghost btn-sm fit" onclick="Accessoires.alignGroup('${gid}')" title="Remettre les ${nOwn} longueur(s) à réglage propre au coefficient commun">↻ Aligner (${nOwn})</button>` : '<span class="muted fit" style="font-size:.82rem;line-height:38px;white-space:nowrap;">✓ Toutes les longueurs suivent ce coefficient</span>'}
           </div>
+          ${recipe ? `<div class="acc-recipe"><span class="acc-recipe-t">🧬 Recette de la famille ${U.info("Segments, couleurs, matières, pièces, main d'œuvre et écart fixe entre la longueur du produit fini (L) et la longueur interne (X) : définis une seule fois pour toutes les longueurs. Chaque longueur ne garde que son L, son SKU, son stock et son prix ; X = L − écart est calculé. « 🧬 Recette » la modifie pour toutes les longueurs d'un coup.")}</span> <span class="muted">${this._recipeSummary(gid) || 'aucune longueur ne suit la recette'}</span></div>` : ''}
         </div>
         ${mem.map(a => this.accCard(a)).join('')}
         <div class="mt">${U.seg([
           { l: this.isSizedFam(gid) ? '＋ Ajouter une taille' : '＋ Ajouter une longueur', tone: 'ok', js: `Accessoires.addLength('${gid}')` },
           ...(this.isSizedFam(gid) ? [{ l: '📏 Calculer', js: `Accessoires.calcFamily('${gid}')` }] : []),
-          { l: 'Modifier', js: `Accessoires.editGroup('${gid}')` },
+          ...(recipe ? [{ l: '🧬 Recette', js: `Accessoires.editFormula('${gid}')` }] : []),
+          { l: 'Modifier la famille', js: `Accessoires.editGroup('${gid}')` },
           { l: '✨ SKU', js: `Accessoires.groupSkus('${gid}')` },
           { l: '📋 Dupliquer', js: `Accessoires.duplicateGroup('${gid}')` },
           { l: 'Supprimer', tone: 'danger', js: `Accessoires.deleteGroup('${gid}')` }
@@ -263,6 +266,7 @@ const Accessoires = {
           <div id="gm_hw">${this._gmHwInit(mem)}</div>
           <button class="btn-ghost btn-sm mt" type="button" onclick="Accessoires.gmHwAdd()">＋ Ajouter une pièce</button></div>
         ${this.isSizedFam(gid) ? `<div class="fg"><label>📐 Formule commune ${U.info("Les matières et le détail des longueurs (segments, sections, X, tour de cou de référence) sont communs à toutes les tailles : tu les règles une fois, ici, et elles sont appliquées à chaque taille.")}</label><div><button class="btn-ghost btn-sm" type="button" onclick="Accessoires.editFormula('${gid}')">✏️ Modifier la formule et les matières</button></div></div>` : ''}
+        ${this._isRecipeFam(gid) ? `<div class="fg"><label>🧬 Recette de toutes les longueurs ${U.info("Segments, couleurs, matières, main d'œuvre et écart fixe L − X : une seule recette pour toutes les longueurs. La modifier met à jour toutes les longueurs qui la suivent (prix recalculés, un seul « Annuler »).")}</label><div class="muted" style="font-size:.85rem;margin-bottom:6px;">${this._recipeSummary(gid) || 'Aucune longueur ne suit la recette.'}</div><div><button class="btn-ghost btn-sm" type="button" onclick="Accessoires.editFormula('${gid}')">🧬 Modifier la recette</button></div></div>` : ''}
         <p class="muted">${mem.length} ${this.isSizedFam(gid) ? 'taille' : 'longueur'}${mem.length > 1 ? 's' : ''} dans cette famille.</p>`,
       onOk: () => {
         const name = U.val('gm_name').trim(); if (!name) { U.toast('Nom obligatoire', true); return false; }
@@ -663,41 +667,39 @@ const Accessoires = {
   },
 
   setAccInline(id, field, val) {
+    if (field === 'laborMinutes') { this._editAcc(id, a => { a.laborMinutes = U.num(val); }, 'Main d\'œuvre modifiée'); return; }   // la main d'œuvre fait partie de la recette de la famille
     const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
     const snap = Store.snapshot('catalogA', a);
-    if (field === 'laborMinutes') a.laborMinutes = U.num(val);
-    else if (field === 'coefficient') { a.coefficient = U.num(val); a.priceTTCManual = ''; }
+    if (field === 'coefficient') { a.coefficient = U.num(val); a.priceTTCManual = ''; }
     else if (field === 'priceTTCManual') this._applyTtc(a, U.num(val));
     Store.commitSnapshot(snap, 'accessoires', 'Accessoire modifié — ' + a.name);
     Store.save('catalogA'); App.rerender();
   },
 
   setAccBomQty(id, bomIdx, val) {
-    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
-    const snap = Store.snapshot('catalogA', a);
-    if (a.bom && a.bom[bomIdx]) a.bom[bomIdx].qty = U.num(val);
-    Store.commitSnapshot(snap, 'accessoires', 'Accessoire modifié — ' + a.name);
-    Store.save('catalogA'); App.rerender();
+    this._editAcc(id, a => { if (a.bom && a.bom[bomIdx]) a.bom[bomIdx].qty = U.num(val); }, 'Matière modifiée');
   },
 
+  /* L d'une fiche : propre à la longueur. Si elle suit la recette, X = L − écart ; sinon X bouge du même écart que L (comme avant). */
   setAccProdLen(id, val) {
     const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
-    const snap = Store.snapshot('catalogA', a);
-    const oldLen = U.num(a.productLength);
-    const newLen = U.num(val);
+    const fol = this._followsRecipe(a), mem = fol && a.groupOffset === null ? this._recipeMembers(a.groupId) : [a];
+    const snaps = mem.map(m => Store.snapshot('catalogA', m));
+    const oldLen = U.num(a.productLength), newLen = U.num(val);
     a.productLength = newLen;
-    const delta = newLen - oldLen;
-    if (delta !== 0) {
-      a.internalLength = Math.max(0, Math.round((U.num(a.internalLength) + delta * 100) * 10) / 10);
+    if (fol) { this._ensureOffset(a); this._recipeFix(a); }
+    else {
+      const delta = newLen - oldLen;
+      if (delta !== 0) a.internalLength = Math.max(0, Math.round((U.num(a.internalLength) + delta * 100) * 10) / 10);
+      this._autoStrap(a);
     }
-    this._autoStrap(a);
     this._fabOpen[id] = true;
-    Store.commitSnapshot(snap, 'accessoires', 'Longueur produit modifiée — ' + a.name);
+    Store.log('accessoires', 'Longueur produit modifiée — ' + a.name, { type: 'restoreBatch', data: snaps });
     Store.save('catalogA'); App.rerender();
   },
 
   setAccInternalLen(id, val) {
-    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
+    const a = Store.state.catalogA.find(x => x.id === id); if (!a || (this._followsRecipe(a) && a.groupOffset !== null)) return;   // recette de famille : X est calculé (L − écart)
     const snap = Store.snapshot('catalogA', a);
     a.internalLength = U.num(val);
     this._autoStrap(a);
@@ -708,30 +710,14 @@ const Accessoires = {
 
   /* Nombre de couleurs / couleur d'une partie, directement sur la fiche (bloc « Longueurs de fabrication ») */
   setColorsInline(id, n) {
-    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
-    const snap = Store.snapshot('catalogA', a);
-    this._setColors(a, n); this._applyColors(a); this._autoStrap(a);
-    this._fabOpen[id] = true;
-    Store.commitSnapshot(snap, 'accessoires', (a.colors > 1 ? a.colors + ' couleurs de sangle' : '1 couleur de sangle') + ' — ' + a.name);
-    Store.save('catalogA'); App.rerender();
+    this._editAcc(id, a => { this._setColors(a, n); this._applyColors(a); this._autoStrap(a); }, (U.num(n) > 1 ? U.num(n) + ' couleurs de sangle' : '1 couleur de sangle'));
   },
   setPartColorInline(id, part, c) {
-    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
-    const snap = Store.snapshot('catalogA', a);
-    this._setPartColor(a, part, c); this._applyColors(a); this._autoStrap(a);
-    this._fabOpen[id] = true;
-    Store.commitSnapshot(snap, 'accessoires', 'Couleur de sangle modifiée — ' + a.name);
-    Store.save('catalogA'); App.rerender();
+    this._editAcc(id, a => { this._setPartColor(a, part, c); this._applyColors(a); this._autoStrap(a); }, 'Couleur de sangle modifiée');
   },
 
   setAccSegment(id, i, val) {
-    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
-    const snap = Store.snapshot('catalogA', a);
-    if (a.fabSegments && a.fabSegments[i]) a.fabSegments[i].value = U.num(val);
-    this._autoStrap(a);
-    this._fabOpen[id] = true;
-    Store.commitSnapshot(snap, 'accessoires', 'Segment modifié — ' + a.name);
-    Store.save('catalogA'); App.rerender();
+    this._editAcc(id, a => { if (a.fabSegments && a.fabSegments[i]) a.fabSegments[i].value = U.num(val); this._autoStrap(a); }, 'Segment modifié');
   },
 
   /* ═══ Couleurs de sangle (Antho 2026-12-10 : de 1 à 4 couleurs, chaque partie choisit sa couleur) ═══
@@ -874,41 +860,132 @@ const Accessoires = {
     });
   },
 
-  /* ═══ Garde-fou de X (Antho 2026-12-10) ═══ Dans une famille, les longueurs qui ont les MÊMES segments fixes gardent normalement le même écart « longueur produit − X »
-     (ex. Laisse Classique : 37,5 cm). Une fiche qui s'en écarte de plus de 1 cm, alors qu'au moins 2 autres longueurs sont d'accord entre elles, est signalée. Rien n'est imposé :
-     « C'est voulu » la fait taire (`a.xOk` = son écart accepté). Tailles de collier : pas de contrôle (X suit le tour de cou de référence). */
+  /* ═══ RECETTE DE FAMILLE (Antho 2026-12-10) ═══
+     Une famille de LONGUEURS (laisses, longes, poignées… : pas les colliers, qui ont leur formule par taille) a UNE recette : segments fixes, sections, couleurs de chaque partie,
+     matières (sangles + quincaillerie), main d'œuvre, autres coûts, impression 3D et l'ÉCART FIXE `groupOffset` (en cm) entre la longueur du produit fini L et la longueur interne X.
+     Chaque fiche de longueur ne garde que ce qui lui est propre : L, nom, SKU, stock, coefficient / prix. X = L − écart est calculé.
+     Stockage : la recette est recopiée sur chaque fiche qui la suit (tous les écrans existants — prix, fabrication, site, stats — lisent la fiche comme avant) ; toute modification
+     de la recette (fenêtre « 🧬 Recette » ou saisie sur une fiche qui la suit) est appliquée à TOUTES les longueurs qui la suivent, en un seul « Annuler ».
+     Une longueur peut avoir sa recette PROPRE (`formulaOwn`, même drapeau que les tailles de collier) : elle n'est plus touchée, un badge le dit, « Suivre la recette » la ramène.
+     `groupOffset` : nombre (cm, peut être négatif : poignée) ; null = pas encore d'écart (aucune longueur L connue) → X reste celui de la fiche. Absent = famille pas encore migrée. */
+  _xFor(a, off) {
+    const o = off === undefined ? a.groupOffset : off, L = U.num(a.productLength);
+    return o !== null && o !== undefined && L > 0 ? Math.max(0, Math.round((L * 100 - U.num(o)) * 10) / 10) : U.num(a.internalLength);
+  },
   _xOff(x) { return Math.round((U.num(x.productLength) * 100 - U.num(x.internalLength)) * 10) / 10; },
-  _xCheck(a) {
-    if (!a || !a.groupId || a.sizeLabel || !(U.num(a.productLength) > 0)) return null;
-    const sig = x => JSON.stringify((x.fabSegments || []).map(s => Math.round(U.num(s.value) * 10)));
-    const me = sig(a), peers = Store.state.catalogA.filter(x => x.id !== a.id && x.groupId === a.groupId && !x.sizeLabel && U.num(x.productLength) > 0 && sig(x) === me);
-    if (peers.length < 2) return null;
-    const cnt = {}; peers.forEach(x => { const o = this._xOff(x); cnt[o] = (cnt[o] || 0) + 1; });
-    const [best, n] = Object.entries(cnt).sort((p, q) => q[1] - p[1])[0], ref = parseFloat(best);
-    if (n < 2 || n < peers.length * 0.6) return null;   // pas d'écart commun net entre les autres longueurs
-    const mine = this._xOff(a);
-    if (Math.abs(mine - ref) <= 1 || (a.xOk !== undefined && Math.abs(U.num(a.xOk) - mine) < 0.05)) return null;
-    return { ref, mine, n, xWant: Math.max(0, Math.round((U.num(a.productLength) * 100 - ref) * 10) / 10) };
+  _isRecipeFam(gid) { return !!gid && !this.isSizedFam(gid) && Store.state.catalogA.some(x => x.groupId === gid && x.groupOffset !== undefined); },
+  _followsRecipe(a) { return !!a && !!a.groupId && a.groupOffset !== undefined && !a.formulaOwn && !this.isSizedFam(a.groupId); },
+  _recipeMembers(gid) { return this._grpMembers(gid).filter(x => this._followsRecipe(x)); },
+  _recipeSource(gid, exceptId) { return this._recipeMembers(gid).find(x => x.id !== exceptId) || null; },
+  /* Signature de la recette d'une fiche : tout sauf L et X (et la quantité de sangle, calculée), plus l'écart L − X. Deux fiches de même signature suivent la même recette. */
+  _recipeSig(a) {
+    const sg = (a.fabSegments || []).map(s => [String(s.label || ''), U.num(s.value)]);
+    const sc = (a.fabSections || []).filter(s => s.label || this._secTotalCm(s) > 0).map(s => [String(s.label || ''), s.width || '', (s.segs || []).map(g => [String(g.label || ''), U.num(g.value)])]);
+    const cm = this._colorModel(a);
+    return JSON.stringify([sg, sc, cm.n, cm.seg, cm.x, U.num(a.productLength) > 0 ? this._xOff(a) : 'X' + U.num(a.internalLength),
+      (a.bom || []).map(l => this.bomLineUnit(l) === 'm' ? [l.familyKey || '', l.materialId || '', l.strapColor || 0, !!l.secId, l.qtyManual ? U.num(l.qty) : ''] : [l.familyKey || '', l.materialId || '', U.num(l.qty)]),
+      U.num(a.laborMinutes), U.num(a.extraCost), U.num(a.print3dMin)]);
   },
-  _xAlertTxt(k) { return `⚠️ X semble anormal : sur ${k.n} autres longueurs de cette famille, longueur − X = ${U.lenTxt(k.ref)} ; ici ${U.lenTxt(k.mine)}. Avec le même écart, X vaudrait ${U.lenTxt(k.xWant)}.`; },
-  _xAlertHTML(a) {
-    const k = this._xCheck(a); if (!k) return '';
-    return `<div class="acc-xwarn" role="alert">${this._xAlertTxt(k)}<div class="acc-xwarn-act"><button class="btn-cta btn-sm" type="button" onclick="Accessoires.fixX('${a.id}')">Mettre X à ${U.lenTxt(k.xWant)}</button><button class="btn-ghost btn-sm" type="button" onclick="Accessoires.okX('${a.id}')" title="Garder cette valeur : l'alerte ne s'affichera plus pour cette fiche">C'est voulu</button></div></div>`;
+  /* Copie la recette de `src` sur la fiche `d` (qui garde son L, son nom, son SKU, son stock et son prix) ; X = L − écart ; sangle recalculée. */
+  _copyRecipe(src, d) {
+    const cp = o => JSON.parse(JSON.stringify(o));
+    d.fabSegments = cp(src.fabSegments || []);
+    if ((src.fabSections || []).length) { d.fabSections = cp(src.fabSections); d.fabSections.forEach(s => { s.id = s.id || U.uid(); }); } else delete d.fabSections;
+    d.bicolor = !!src.bicolor; if (src.bicolorEnds) d.bicolorEnds = true; else delete d.bicolorEnds;
+    if (U.num(src.colors) >= 1) { d.colors = src.colors; d.xColor = src.xColor; } else { delete d.colors; delete d.xColor; }
+    d.bom = (src.bom || []).map(cp);
+    d.bom.forEach(l => { if (this.bomLineUnit(l) === 'm') delete l.qtyManual; });   // la sangle d'une longueur vient de SES longueurs, pas d'une quantité saisie sur une autre
+    d.laborMinutes = U.num(src.laborMinutes); d.extraCost = U.num(src.extraCost);
+    if (U.num(src.print3dMin)) d.print3dMin = U.num(src.print3dMin); else delete d.print3dMin;
+    d.groupOffset = src.groupOffset === undefined ? null : src.groupOffset; delete d.formulaOwn; delete d.xOk;
+    d.internalLength = U.num(d.productLength) > 0 && d.groupOffset !== null ? this._xFor(d) : U.num(src.internalLength);
+    this._applyColors(d); this._autoStrap(d);
   },
-  fixX(id) {
-    const a = Store.state.catalogA.find(x => x.id === id), k = this._xCheck(a); if (!k) return;
-    const snap = Store.snapshot('catalogA', a);
-    a.internalLength = k.xWant; delete a.xOk; this._autoStrap(a); this._fabOpen[id] = true;
-    const entry = Store.commitSnapshot(snap, 'accessoires', `X aligné sur la famille (${U.lenTxt(k.xWant)}) — ${a.name}`);
+  /* Met X et la sangle d'une fiche qui suit la recette d'accord avec son L. */
+  _recipeFix(a) { a.internalLength = this._xFor(a); this._applyColors(a); this._autoStrap(a); },
+  /* Famille sans écart encore (aucun L) : le premier L tapé fixe l'écart d'après le X de cette fiche, pour toute la famille. */
+  _ensureOffset(a) {
+    if (!this._followsRecipe(a) || a.groupOffset !== null || !(U.num(a.productLength) > 0)) return;
+    const off = this._xOff(a); this._recipeMembers(a.groupId).forEach(m => { m.groupOffset = off; });
+  },
+  /* Migration (à l'affichage, déterministe : même résultat sur tous les appareils, rien n'est recalculé) :
+     famille jamais migrée → la recette la plus répandue (même signature) devient celle de la famille, son écart est noté sur toutes les fiches, les autres fiches gardent
+     leur recette PROPRE (badge). Fiche arrivée dans une famille déjà migrée (nouvel accessoire) : elle suit la recette si elle est identique, sinon elle garde la sienne. */
+  ensureRecipes() {
+    let changed = false;
+    const gids = [...new Set(this.crafted().map(a => a.groupId).filter(Boolean))];
+    gids.forEach(gid => {
+      if (this.isSizedFam(gid)) return;
+      const mem = this._grpMembers(gid), done = mem.filter(x => x.groupOffset !== undefined);
+      if (done.length === mem.length) return;
+      changed = true;
+      if (done.length) {
+        const src = this._recipeSource(gid), sig = src ? this._recipeSig(src) : null, off = src ? src.groupOffset : done[0].groupOffset;
+        mem.filter(x => x.groupOffset === undefined).forEach(x => { if (!(sig && this._recipeSig(x) === sig)) x.formulaOwn = true; x.groupOffset = off; });
+        return;
+      }
+      const bySig = new Map(); mem.forEach(x => { const s = this._recipeSig(x); if (!bySig.has(s)) bySig.set(s, []); bySig.get(s).push(x); });
+      const best = [...bySig.values()].reduce((p, q) => q.length > p.length ? q : p);
+      const ref = best.find(x => U.num(x.productLength) > 0), off = ref ? this._xOff(ref) : null;
+      mem.forEach(x => { x.groupOffset = off; if (best.includes(x)) delete x.formulaOwn; else x.formulaOwn = true; });
+    });
+    return changed;
+  },
+  /* En quoi une longueur à recette propre diffère de la recette de la famille (texte court) */
+  _recipeDiff(a) {
+    const src = a && a.groupId && !this.isSizedFam(a.groupId) ? this._recipeSource(a.groupId, a.id) : null; if (!src) return [];
+    const out = [], segTxt = x => (x.fabSegments || []).map(s => `${s.label || 'segment'} ${U.lenTxt(s.value)}`).join(' + ') || 'aucun';
+    if (segTxt(a) !== segTxt(src)) out.push(`segments ${segTxt(a)} (recette : ${segTxt(src)})`);
+    if (U.num(a.productLength) > 0 && src.groupOffset !== null && Math.abs(this._xOff(a) - U.num(src.groupOffset)) > 0.05) out.push(`écart L − X ${U.lenTxt(this._xOff(a))} (recette : ${U.lenTxt(src.groupOffset)}, X serait ${U.lenTxt(this._xFor(a, src.groupOffset))})`);
+    if (U.num(a.laborMinutes) !== U.num(src.laborMinutes)) out.push(`main d'œuvre ${U.qty(a.laborMinutes)} min (recette : ${U.qty(src.laborMinutes)} min)`);
+    if (U.num(a.extraCost) !== U.num(src.extraCost)) out.push(`autres coûts ${U.eur(a.extraCost)} (recette : ${U.eur(src.extraCost)})`);
+    if (this._colorCount(a) !== this._colorCount(src)) out.push(`${this._colorCount(a)} couleur(s) (recette : ${this._colorCount(src)})`);
+    const hw = x => this._hwLines(x).map(l => this.bomLineLabel(l, x) + ' × ' + U.qty(l.qty)).sort().join(', ');
+    if (hw(a) !== hw(src)) out.push(`pièces : ${hw(a) || 'aucune'} (recette : ${hw(src) || 'aucune'})`);
+    if (!out.length && this._recipeSig(a) !== this._recipeSig(Object.assign({}, src, { productLength: a.productLength, internalLength: this._xFor(a, src.groupOffset) }))) out.push('matières ou couleurs des parties différentes');
+    return out;
+  },
+  /* Résumé de la recette (ligne du produit) : « Rabat 12,5 cm + Poignée 51,5 cm + X (L − 37,5 cm) · 2 couleurs · 20 min · 1 pièce » */
+  _recipeSummary(gid) {
+    const s = this._recipeSource(gid); if (!s) return '';
+    const parts = (s.fabSegments || []).filter(g => U.num(g.value) > 0).map(g => `${U.esc(g.label || 'segment')} ${U.lenTxt(g.value)}`);
+    const off = s.groupOffset;
+    parts.push(off === null ? 'X' : `X (= L ${off >= 0 ? '−' : '+'} ${U.lenTxt(Math.abs(off))})`);
+    const n = this._colorCount(s), hw = this._hwLines(s).length;
+    return [parts.join(' + '), n > 1 ? n + ' couleurs' : '', U.qty(s.laborMinutes) + ' min', hw ? hw + ' pièce' + (hw > 1 ? 's' : '') : 'aucune pièce'].filter(Boolean).join(' · ');
+  },
+  /* Applique la recette de la fiche `a` (qui la suit) à toutes les autres longueurs qui la suivent : un seul « Annuler » (les instantanés sont pris par l'appelant). */
+  _recipeSpread(a) { this._recipeMembers(a.groupId).forEach(m => { if (m !== a) this._copyRecipe(a, m); }); },
+  /* Saisie sur une fiche (bloc « Longueurs de fabrication », main d'œuvre, pièces) : si la fiche suit la recette, la modification va à la recette → toutes les longueurs. */
+  _editAcc(id, fn, label) {
+    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return null;
+    this._fabOpen[id] = true;
+    if (!this._followsRecipe(a)) {
+      const snap = Store.snapshot('catalogA', a); fn(a);
+      const entry = Store.commitSnapshot(snap, 'accessoires', label + ' — ' + a.name);
+      Store.save('catalogA'); App.rerender(); return entry;
+    }
+    const mem = this._recipeMembers(a.groupId), snaps = mem.map(m => Store.snapshot('catalogA', m));
+    fn(a); this._recipeFix(a); this._recipeSpread(a);
+    const entry = Store.log('accessoires', `${label} — recette ${a.groupName || ''}${mem.length > 1 ? ` (${mem.length} longueurs)` : ''}`, { type: 'restoreBatch', data: snaps });
     Store.save('catalogA'); App.rerender();
-    U.toast(`X = ${U.lenTxt(k.xWant)} : sangle et coût recalculés.`, false, entry && entry.id);
+    if (mem.length > 1) U.toast(`Recette de la famille modifiée : ${mem.length} longueurs mises à jour.`, false, entry && entry.id);
+    return entry;
   },
-  okX(id) {
+  /* « Suivre la recette » : une longueur à recette propre reprend celle de la famille (X = L − écart). */
+  joinRecipe(id) {
     const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
+    const src = this._recipeSource(a.groupId, a.id); if (!src) { U.toast('Aucune autre longueur ne suit la recette de cette famille.', true); return; }
     const snap = Store.snapshot('catalogA', a);
-    a.xOk = this._xOff(a); this._fabOpen[id] = true;
-    Store.commitSnapshot(snap, 'accessoires', 'X gardé tel quel — ' + a.name);
+    this._copyRecipe(src, a); this._fabOpen[id] = true;
+    const entry = Store.commitSnapshot(snap, 'accessoires', 'Longueur alignée sur la recette — ' + a.name);
     Store.save('catalogA'); App.rerender();
+    U.toast(`${a.name} suit la recette : X = ${U.lenTxt(a.internalLength)}, sangle et coût recalculés.`, false, entry && entry.id);
+  },
+  _ownHTML(a) {
+    if (!a.formulaOwn || !this._isRecipeFam(a.groupId) || this.isSizedFam(a.groupId)) return '';
+    const d = this._recipeDiff(a), src = this._recipeSource(a.groupId, a.id);
+    return `<div class="acc-own" role="note">🧬 <b>Recette propre à cette longueur</b> : elle ne suit pas la recette de la famille${d.length ? ' (' + U.esc(d.join(' ; ')) + ')' : ''}. Une modification de la recette ne la touche pas.${src ? `<div class="acc-own-act"><button class="btn-cta btn-sm" type="button" onclick="Accessoires.joinRecipe('${a.id}')">Suivre la recette de la famille</button></div>` : ''}</div>`;
   },
 
   _migrateInternalLength(a) {
@@ -925,42 +1002,24 @@ const Accessoires = {
   },
 
   initFabSegs(id) {
-    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
-    const snap = Store.snapshot('catalogA', a);
-    const defs = this._fabDefaults(a.category).map(s => ({ ...s }));
-    const ii = defs.findIndex(s => s.label && s.label.toLowerCase().includes('interne'));
-    if (ii >= 0) { a.internalLength = U.num(defs[ii].value); defs.splice(ii, 1); }
-    a.fabSegments = defs;
-    this._fabOpen[id] = true;
-    Store.commitSnapshot(snap, 'accessoires', 'Segments configurés — ' + a.name);
-    Store.save('catalogA'); App.rerender();
+    this._editAcc(id, a => {
+      const defs = this._fabDefaults(a.category).map(s => ({ ...s }));
+      const ii = defs.findIndex(s => s.label && s.label.toLowerCase().includes('interne'));
+      if (ii >= 0) { a.internalLength = U.num(defs[ii].value); defs.splice(ii, 1); }
+      a.fabSegments = defs;
+    }, 'Segments configurés');
   },
 
   setAccSegLabel(id, i, val) {
-    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
-    const snap = Store.snapshot('catalogA', a);
-    if (a.fabSegments && a.fabSegments[i]) a.fabSegments[i].label = val.trim();
-    this._fabOpen[id] = true;
-    Store.commitSnapshot(snap, 'accessoires', 'Segment renommé — ' + a.name);
-    Store.save('catalogA'); App.rerender();
+    this._editAcc(id, a => { if (a.fabSegments && a.fabSegments[i]) a.fabSegments[i].label = val.trim(); }, 'Segment renommé');
   },
 
   addAccFabSeg(id) {
-    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
-    const snap = Store.snapshot('catalogA', a);
-    if (!a.fabSegments) a.fabSegments = [];
-    a.fabSegments.push({ label: '', value: 0 });
-    this._fabOpen[id] = true;
-    Store.commitSnapshot(snap, 'accessoires', 'Segment ajouté — ' + a.name);
-    Store.save('catalogA'); App.rerender();
+    this._editAcc(id, a => { if (!a.fabSegments) a.fabSegments = []; a.fabSegments.push({ label: '', value: 0 }); }, 'Segment ajouté');
   },
 
   delAccFabSeg(id, i) {
-    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
-    const snap = Store.snapshot('catalogA', a);
-    if (a.fabSegments) a.fabSegments.splice(i, 1);
-    Store.commitSnapshot(snap, 'accessoires', 'Segment supprimé — ' + a.name);
-    Store.save('catalogA'); App.rerender();
+    this._editAcc(id, a => { if (a.fabSegments) a.fabSegments.splice(i, 1); this._autoStrap(a); }, 'Segment supprimé');
   },
 
   accCard(a) {
@@ -968,13 +1027,14 @@ const Accessoires = {
     // Profit net = bénéfice « assujetti » (marge − cotisations, TVA hors calcul). Non assujetti : le gain réel (TVA conservée) est affiché en dessous.
     const vatOn = Store.state.settings.vatActive;
     const netProfit = c.profitAssujetti;
+    const fol = this._followsRecipe(a);
     const bomRows = (a.bom || []).map((l, li) => {
       const label = this.bomLineLabel(l, a);
       const unit = this.bomLineUnit(l);
       const unitCost = this.bomLineCost(l);
       const isFamily = !!l.familyKey;
       return `<tr><td class="col-name">${U.esc(label)}${isFamily ? ' <span class="muted">(moy.)</span>' : ''}</td>
-        <td class="num"><input type="number" step="0.01" value="${l.qty}" class="acc-inline-input" onchange="Accessoires.setAccBomQty('${a.id}',${li},this.value)"> ${unit}</td>
+        <td class="num">${unit === 'm' && fol ? `<span class="num" title="Calculée d'après les longueurs (segments + X = L − écart)">${U.qty(l.qty)}</span>` : `<input type="number" step="0.01" value="${l.qty}" class="acc-inline-input" onchange="Accessoires.setAccBomQty('${a.id}',${li},this.value)">`} ${unit}</td>
         <td class="num sensitive">${U.eur(unitCost * U.num(l.qty))}</td></tr>`;
     }).join('');
     const strapRows = (a.bom || []).filter(l => this.bomLineUnit(l) === 'm');
@@ -991,18 +1051,19 @@ const Accessoires = {
         <span class="type-col">${widths.map(w => `<span class="badge${w === a.mainWidth && widths.length > 1 ? ' info' : ''}">${w === a.mainWidth && widths.length > 1 ? '★ ' : ''}${U.esc(w)}</span>`).join(' ') || '<span class="muted">—</span>'}</span>
         <span class="type-col"><span class="badge info">${U.esc(a.category)}</span></span>
         <span class="type-col">${this._lenOf(a) > 0 ? U.qty(this._lenOf(a)) + ' m' : '<span class="muted">—</span>'}</span>
-        <span class="type-col">${c.critical ? '<span class="badge bad">coeff critique</span>' : ''}${this._xCheck(a) ? ' <span class="badge warn" title="La longueur interne X ne suit pas l\'écart des autres longueurs de la famille : ouvre la fiche">⚠️ X à vérifier</span>' : ''}${a.groupId && !this._follows(a) && Store.state.catalogA.filter(x => x.groupId === a.groupId).length > 1 ? ' <span class="badge warn" title="Coefficient ou prix propre à cette longueur (différent du coefficient commun de la famille)">propre</span>' : ''}</span>
+        <span class="type-col">${c.critical ? '<span class="badge bad">coeff critique</span>' : ''}${a.formulaOwn && this._isRecipeFam(a.groupId) ? ' <span class="badge warn" title="Cette longueur ne suit pas la recette de la famille : ouvre-la pour voir la différence">🧬 recette propre</span>' : ''}${a.groupId && !this._follows(a) && Store.state.catalogA.filter(x => x.groupId === a.groupId).length > 1 ? ' <span class="badge warn" title="Coefficient ou prix propre à cette longueur (différent du coefficient commun de la famille)">propre</span>' : ''}</span>
         <span class="meta right sensitive" style="white-space:nowrap;">${U.eur(c.cost)}</span>
         <span class="meta right"><b>${U.eur(c.priceTTC)}</b></span>
       </summary>
       <div class="fold-body">
+        ${this._ownHTML(a)}
         ${fabHTML}
         <div class="grid c2">
           <div>
             <h2 style="font-size:.9rem;">Nomenclature</h2>
             <div class="table-wrap"><table><thead><tr><th class="col-name">Matière</th><th class="num">Qté</th><th class="num">Coût</th></tr></thead>
               <tbody>${bomRows || '<tr><td colspan="3" class="muted">Aucune matière.</td></tr>'}${strapTotalRow}
-              ${!this._hwLines(a).length && /laisse|longe|collier|harnais/i.test(a.category || '') ? `<tr><td colspan="3" class="muted" style="font-size:.85rem;">🧩 Aucune pièce (mousqueton, boucle…) : ajoute-les à toute la famille avec « Modifier » du produit.</td></tr>` : ''}
+              ${!this._hwLines(a).length && /laisse|longe|collier|harnais/i.test(a.category || '') ? `<tr><td colspan="3" class="muted" style="font-size:.85rem;">🧩 Aucune pièce (mousqueton, boucle…) : ajoute-les à toute la famille avec « Modifier la famille ».</td></tr>` : ''}
               <tr><td>Main d'œuvre (<input type="number" step="1" value="${U.num(a.laborMinutes)}" class="acc-inline-input" onchange="Accessoires.setAccInline('${a.id}','laborMinutes',this.value)"> min à <span class="sensitive">${U.eur(Store.state.settings.laborRate)}/h</span>)</td><td></td><td class="num sensitive">${U.eur(c.laborCost)}</td></tr>
               ${U.num(a.extraCost) ? `<tr><td>Autres coûts</td><td></td><td class="num sensitive">${U.eur(a.extraCost)}</td></tr>` : ''}
               ${U.num(c.laserCost) ? `<tr><td>🔦 Gravure laser <span class="muted">(${U.qty(a.laserMin)} min × ${U.eur(Pricing.laserCostPerHour() / 60)}/min)</span></td><td></td><td class="num sensitive">${U.eur(c.laserCost)}</td></tr>` : ''}
@@ -1029,7 +1090,7 @@ const Accessoires = {
         ${notesHTML}
         <div class="mt">${U.seg([
           { l: '🛠 Fabriquer', tone: 'ok', js: `Accessoires.fabricate('${a.id}')` },
-          { l: 'Modifier', js: `Accessoires.editAcc('${a.id}')` },
+          { l: a.sizeLabel ? 'Modifier cette taille' : a.groupId ? 'Modifier cette longueur' : 'Modifier', js: `Accessoires.editAcc('${a.id}')` },
           // Une longueur de plus = « ＋ Ajouter une longueur » du produit (famille) ; SKU et Dupliquer sont ceux de la famille
           { l: 'Supprimer', tone: 'danger', js: `Accessoires.delAcc('${a.id}')` }
         ], { full: true, scroll: true })}</div>
@@ -1089,14 +1150,16 @@ const Accessoires = {
     let left = `<div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Produit fini</div>`;
     left += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
       ${U.lenSplit('pl_' + a.id, prodLen * 100, { change: `Accessoires.setAccProdLen('${a.id}',U.lenCm('pl_${a.id}')/100)` })}</div>`;
+    const fol = this._followsRecipe(a), off = a.groupOffset;
     left += `<div style="padding:12px;border-radius:8px;background:rgba(100,180,255,0.07);border:1px dashed rgba(100,180,255,0.25);">
       <div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Longueur interne (X)</div>
-      <div style="display:flex;align-items:center;gap:8px;">
-        ${U.lenSplit('il_' + a.id, interne, { change: `Accessoires.setAccInternalLen('${a.id}',U.lenCm('il_${a.id}'))` })}${csel('x', cm.x)}</div>${this._xAlertHTML(a)}</div>`;
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        ${fol && off !== null ? `<b class="num" style="font-size:1.05rem;">${U.lenTxt(interne)}</b> <span class="muted" style="font-size:.82rem;">= L ${off >= 0 ? '−' : '+'} ${U.lenTxt(Math.abs(off))} (écart de la famille)</span>` : U.lenSplit('il_' + a.id, interne, { change: `Accessoires.setAccInternalLen('${a.id}',U.lenCm('il_${a.id}'))` })}${csel('x', cm.x)}</div></div>`;
     left += `<div style="margin-top:12px;"><div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Couleurs de sangle</div>${this._colorCountHTML(cm.n, `Accessoires.setColorsInline('${a.id}',#)`)}</div>`;
 
     // -- Colonne droite : Segments fixes --
     let right = `<div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Segments fixes</div>`;
+    if (fol) { const n = this._recipeMembers(a.groupId).length; if (n > 1) right += `<div class="muted" style="font-size:.8rem;margin-bottom:6px;">🧬 Recette de la famille : segments, couleurs et main d'œuvre changés ici s'appliquent aux ${n} longueurs.</div>`; }
     segs.forEach((s, i) => {
       right += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
         <input type="text" value="${U.esc(s.label)}" placeholder="Nom" class="acc-inline-input" style="flex:1;min-width:110px;" onchange="Accessoires.setAccSegLabel('${a.id}',${i},this.value)">
@@ -1250,7 +1313,14 @@ const Accessoires = {
     const segs = a.fabSegments || [];
     const interne = U.num(a.internalLength), sized = !!a.sizeLabel || /collier/i.test(a.category || '');
     const refLabel = sized ? `Tour de cou de référence ${U.info("Colliers : le tour de cou pour lequel la longueur interne X ci-dessous est réglée (ex. 40 cm). Cette formule (segments, sections, X, référence) est la MÊME pour toutes les tailles du collier : à l'enregistrement, je te propose de l'appliquer aux autres tailles. Seuls le nom, la taille, la fourchette et le stock sont propres à chaque taille.")}` : 'Longueur produit fini';
-    return `<div class="fg"><label>${refLabel}</label><div>${U.lenSplit('a_prodLen', U.num(a.productLength) * 100, { change: 'Accessoires.onProdLenChange()' })}</div></div>
+    const rm = this._rMode, fol = rm === 'length' && !a.formulaOwn, off = a.groupOffset;
+    const lenHTML = rm ? '' : `<div class="fg"><label>${refLabel}</label><div>${U.lenSplit('a_prodLen', U.num(a.productLength) * 100, { change: 'Accessoires.onProdLenChange()' })}</div></div>`;
+    const xHTML = rm === 'recipe'
+      ? `<div class="fg"><label>Écart fixe L − X (cm) ${U.info("Différence entre la longueur du produit fini (L) et la longueur interne (X), la même pour toutes les longueurs de la famille (ex. Laisse Classique : 37,5 cm). X = L − écart est calculé pour chaque longueur. Peut être négatif (poignée : X plus long que L).")}</label><input id="a_off" type="number" step="0.5" value="${off === null || off === undefined ? '' : off}" placeholder="ex : 37.5" oninput="Accessoires.syncStrap()" style="max-width:160px;"><span id="a_xcolor_wrap" style="margin-left:10px;">${this._xColorHTML()}</span></div>
+          <div id="a_xnote" class="muted" style="font-size:.8rem;margin-top:4px;">${this._offNoteTxt(a)}</div>`
+      : `<div class="fg"><label>Longueur interne — X${fol && off !== null ? ` <span class="muted" style="text-transform:none;letter-spacing:0;">= L − ${U.lenTxt(off)} (écart de la famille)</span>` : ''}</label><div class="acc-xrow">${U.lenSplit('a_internLen', interne, { change: 'Accessoires.syncStrap()' })}<span id="a_xcolor_wrap">${this._xColorHTML()}</span></div></div>
+          <div id="a_xnote" class="muted" style="font-size:.8rem;margin-top:4px;">${this._xNoteTxt(a)}</div>`;
+    return `${lenHTML}
       <div style="margin-top:12px;padding:12px;border-radius:8px;border:1px solid var(--input-border);background:var(--th-bg);">
         <div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:8px;">Détail des longueurs</div>
         <div style="font-weight:700;font-size:.9rem;margin-bottom:6px;">Section principale <span class="muted" style="font-weight:400;font-size:.8rem;">— calculée avec X (sangle ${U.esc(a.mainWidth || (a.strapWidths || [])[0] || 'principale')})</span></div>
@@ -1263,8 +1333,7 @@ const Accessoires = {
         <div id="a_secs_wrap">${this._secsHTML()}</div>
         <button class="btn-ghost btn-sm mt" type="button" onclick="Accessoires.addSection()" title="Une section en plus, non liée à X (ex. surpiqûre) : elle a sa propre largeur de sangle et ses propres longueurs">＋ Ajouter une section</button>
         <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--input-border);">
-          <div class="fg"><label>Longueur interne — X</label><div class="acc-xrow">${U.lenSplit('a_internLen', interne, { change: 'Accessoires.syncStrap()' })}<span id="a_xcolor_wrap">${this._xColorHTML()}</span></div></div>
-          <div id="a_xnote" class="muted${this._xCheck(a) ? ' acc-xwarn-txt' : ''}" style="font-size:.8rem;margin-top:4px;">${[this._xNoteTxt(a), this._xCheck(a) ? this._xAlertTxt(this._xCheck(a)) : ''].filter(Boolean).join(' ')}</div>
+          ${xHTML}
         </div>
       </div>`;
   },
@@ -1307,7 +1376,8 @@ const Accessoires = {
   },
   /* « 📐 Modifier la formule du produit » : détail des longueurs, X, tour de cou de référence et matières, communs à toutes les tailles (collier) */
   editFormula(gid) {
-    const src = this._formulaSource(gid); if (!src) { U.toast('Aucune fiche pour ce produit.', true); return; }
+    const src = this.isSizedFam(gid) ? this._formulaSource(gid) : this._recipeSource(gid);
+    if (!src) { U.toast(this.isSizedFam(gid) ? 'Aucune fiche pour ce produit.' : 'Aucune longueur ne suit la recette : ouvre une longueur et décoche « Recette propre à cette longueur ».', true); return; }
     this._grpOpen[gid] = true; U.closeModal();
     setTimeout(() => this.editAcc(src.id, { product: true }), 30);
   },
@@ -1320,6 +1390,19 @@ const Accessoires = {
     const r = a.sizeLabel ? this._rangeOf(a) : null, ref = U.num(a.productLength) * 100;
     if (!r || !(ref > 0)) return '';
     return `Coût de cette taille calculé pour le haut de la fourchette (${U.lenTxt(r.max)}) : X = ${U.lenTxt(this._xEff(a))}.`;
+  },
+  /* Recette : valeur de l'écart tapée (vide = pas encore d'écart) et exemple sous le champ */
+  _offVal() { const el = document.getElementById('a_off'); if (!el || String(el.value).trim() === '') return null; return Math.round(U.num(el.value) * 10) / 10; },
+  _offNoteTxt(a) {
+    const off = a.groupOffset; if (off === null || off === undefined) return "Sans écart, X reste celui de chaque longueur.";
+    const ex = this._grpMembers(a.groupId).filter(m => U.num(m.productLength) > 0 && (this._followsRecipe(m) || m.id === a.id)).slice(0, 4);
+    return ex.length ? 'X calculé : ' + ex.map(m => `${U.qty(m.productLength)} m → ${U.lenTxt(this._xFor(m, off))}`).join(' · ') : `X = L − ${U.lenTxt(off)}`;
+  },
+  /* Recette enregistrée depuis sa fiche modèle : appliquée aux autres longueurs qui la suivent (un seul « Annuler »). */
+  _recipeApply(a) {
+    const others = this._recipeMembers(a.groupId).filter(m => m.id !== a.id); if (!others.length) return;
+    const entry = this._grpTouch(others, m => this._copyRecipe(a, m), `Recette appliquée à ${others.length} longueur(s) — ${a.groupName || ''}`);
+    U.toast(`Recette appliquée aux ${others.length + 1} longueurs : X, sangle et prix recalculés.`, false, entry.id);
   },
   /* Fourchette de tour de cou modifiée : le coût de la taille (haut de la fourchette) suit */
   onRangeChange() { if (this._a) { this._a.sizeRange = U.val('a_range').trim(); this.syncStrap(); } },
@@ -1514,9 +1597,20 @@ const Accessoires = {
     this._a = a; this._isNewA = !id; this._widthsOpen = false; this._bomQ = {};
     /* Colliers : la formule (matières + détail des longueurs + X + tour de cou de référence) est celle du PRODUIT. Sur une taille elle est affichée mais verrouillée (on vérifie les chiffres) ;
        elle se modifie via « 📐 Modifier la formule du produit » (mode produit : seule la formule est modifiable, elle est copiée à toutes les tailles à l'enregistrement). */
-    const sizedFam = !this._isNewA && !!a.groupId && (!!a.sizeLabel || !!a.baseOnly) && this.isSizedFam(a.groupId), productMode = !!opts.product && sizedFam;
-    const lockF = sizedFam && !productMode && !a.formulaOwn && !!a.sizeLabel, lk = (k, on) => `<div data-fab-lock="${k}"${on ? ' inert style="opacity:.6;"' : ''}>`;
-    const banner = productMode ? `<div class="card" style="padding:8px 12px;margin:0 0 10px;background:var(--th-bg);">📐 <b>Formule du produit</b> — ce que tu enregistres ici (matières, détail des longueurs, X, tour de cou de référence) est appliqué à <b>toutes les tailles</b>. Le reste (nom, taille, fourchette, stock, prix) se règle dans chaque taille.</div>`
+    const sizedFam = !this._isNewA && !!a.groupId && (!!a.sizeLabel || !!a.baseOnly) && this.isSizedFam(a.groupId);
+    /* Laisses, longes… (recette de famille, Antho 2026-12-10) : même principe. « 🧬 Recette » = mode produit (segments, couleurs, matières, main d'œuvre, écart fixe → toutes les longueurs) ;
+       « Modifier cette longueur » = L, nom, SKU, prix… ; la recette y est affichée verrouillée, sauf si la longueur a sa recette propre. */
+    const recipeFam = !this._isNewA && !!a.groupId && !this.isSizedFam(a.groupId) && a.groupOffset !== undefined;
+    const productMode = !!opts.product && (sizedFam || recipeFam), rProd = productMode && recipeFam;
+    const lockF = (sizedFam && !productMode && !a.formulaOwn && !!a.sizeLabel) || (recipeFam && !productMode && !a.formulaOwn), lk = (k, on) => `<div data-fab-lock="${k}"${on ? ' inert style="opacity:.6;"' : ''}>`;
+    const lockLab = recipeFam ? lockF : productMode, nRec = recipeFam ? this._recipeMembers(a.groupId).length : 0;
+    this._rMode = rProd ? 'recipe' : recipeFam ? 'length' : ''; this._rOwn0 = !!a.formulaOwn;
+    if (rProd && a.groupOffset === null && U.num(a.productLength) > 0) a.groupOffset = this._xOff(a);
+    const banner = recipeFam ? (rProd ? `<div class="card" style="padding:8px 12px;margin:0 0 10px;background:var(--th-bg);">🧬 <b>Recette de la famille</b> — ce que tu enregistres ici (matières, segments, couleurs, écart fixe L − X, main d'œuvre) est appliqué aux <b>${nRec} longueur${nRec > 1 ? 's' : ''}</b> qui suivent la recette. Chaque longueur garde son L, son nom, son SKU, son stock et son prix.</div>`
+      : `<div class="card" style="padding:8px 12px;margin:0 0 10px;background:var(--th-bg);"><div style="font-size:.88rem;">🧬 <b>Recette commune à toutes les longueurs</b> ${U.info("Matières, segments, couleurs, main d'œuvre et écart fixe L − X sont ceux de la famille : affichés ici en lecture seule. Ici tu règles ce qui est propre à cette longueur : L, nom, SKU, coefficient, prix. X = L − écart est calculé.")}</div>
+        <div style="display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin-top:6px;"><button class="btn-ghost btn-sm" type="button" onclick="Accessoires.editFormula('${a.groupId}')">🧬 Modifier la recette</button>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;color:var(--texte);font-size:.85rem;margin:0;"><input id="a_own" type="checkbox" style="width:15px;height:15px;" ${a.formulaOwn ? 'checked' : ''} onchange="Accessoires.onOwnToggle()"> Recette propre à cette longueur ${U.info("À cocher seulement si cette longueur est vraiment fabriquée autrement (autre rabat, autre pièce, autre temps) : elle ne suit plus la recette de la famille et tu peux la modifier ici. Décoche pour qu'elle reprenne la recette (X = L − écart).")}</label></div></div>`)
+      : productMode ? `<div class="card" style="padding:8px 12px;margin:0 0 10px;background:var(--th-bg);">📐 <b>Formule du produit</b> — ce que tu enregistres ici (matières, détail des longueurs, X, tour de cou de référence) est appliqué à <b>toutes les tailles</b>. Le reste (nom, taille, fourchette, stock, prix) se règle dans chaque taille.</div>`
       : (sizedFam && a.sizeLabel ? `<div class="card" style="padding:8px 12px;margin:0 0 10px;background:var(--th-bg);"><div style="font-size:.88rem;">📐 <b>Formule commune à toutes les tailles</b> ${U.info("Les matières et le détail des longueurs (segments, sections, X, tour de cou de référence) sont ceux du produit : ils sont affichés ici en lecture seule pour que tu puisses vérifier les calculs de cette taille. Ici tu règles la taille, sa fourchette de tour de cou, le stock et les prix.")}</div>
         <div style="display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin-top:6px;"><button class="btn-ghost btn-sm" type="button" onclick="Accessoires.editFormula('${a.groupId}')">✏️ Modifier la formule du produit</button>
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer;text-transform:none;letter-spacing:0;color:var(--texte);font-size:.85rem;margin:0;"><input id="a_own" type="checkbox" style="width:15px;height:15px;" ${a.formulaOwn ? 'checked' : ''} onchange="Accessoires.onOwnToggle()"> Formule propre à cette taille ${U.info("À cocher seulement si cette taille est vraiment différente (autre matière, autre découpe) : elle n'est plus remplacée par la formule du produit et tu peux modifier sa formule ici.")}</label></div></div>` : '');
@@ -1531,7 +1625,7 @@ const Accessoires = {
     }
     this._idSnap = { category: a.category || '', mainWidth: a.mainWidth || (a.strapWidths || [])[0] || '' };
     U.modal({
-      title: productMode ? '📐 Formule du produit — ' + U.esc(a.groupName || this._baseName(a)) : id ? U.esc(a.name) : 'Nouvel accessoire', okLabel: productMode ? 'Enregistrer pour toutes les tailles' : 'Enregistrer',
+      title: rProd ? '🧬 Recette de la famille — ' + U.esc(a.groupName || this._baseName(a)) : productMode ? '📐 Formule du produit — ' + U.esc(a.groupName || this._baseName(a)) : id ? U.esc(a.name) : 'Nouvel accessoire', okLabel: rProd ? 'Enregistrer pour toutes les longueurs' : productMode ? 'Enregistrer pour toutes les tailles' : 'Enregistrer',
       body: `${banner}${lk('other', productMode)}
       <div class="frow">
         <div class="fg"><label>Type</label><select id="a_cat" onchange="Accessoires.onCatChange()">${S.accCategories.slice().sort(U.sortFr).map(c => `<option ${a.category === c ? 'selected' : ''}>${U.esc(c)}</option>`).join('')}</select></div>
@@ -1551,9 +1645,16 @@ const Accessoires = {
       </div>
       <hr class="sep">
       ${lk('other', productMode)}
+      </div>
+      ${lk(recipeFam ? 'formula' : 'other', lockLab)}
       <div class="frow">
         <div class="fg"><label>Main d'œuvre (minutes)</label><input id="a_min" type="number" step="1" value="${a.laborMinutes}"></div>
         <div class="fg"><label>Autres coûts (€)</label><input id="a_extra" type="number" step="0.01" value="${a.extraCost}"></div>
+        <div class="fg"><label>🧊 Impression 3D (minutes) ${U.info("Durée d'impression 3D de la pièce : le coût d'électricité et d'usure de l'imprimante (Paramètres → Accessoires → Imprimante 3D) s'ajoute au coût de revient. Le filament se met dans « Matières utilisées » (en grammes, matière de type Filament 3D). Laisse vide si la pièce n'est pas imprimée en 3D.")}</label><input id="a_p3d" type="number" step="1" min="0" value="${a.print3dMin || ''}" placeholder="0 = pas d'impression 3D"></div>
+      </div>
+      </div>
+      ${lk('other', productMode)}
+      <div class="frow">
         <div class="fg"><label>Coefficient</label><input id="a_coeff" type="number" step="0.01" value="${a.coefficient}"></div>
         <div class="fg"><label>Prix TTC forcé (option)</label><input id="a_pttc" type="number" step="0.10" value="${a.priceTTCManual}" placeholder="laisser vide = coeff"></div>
       </div>
@@ -1568,12 +1669,10 @@ const Accessoires = {
             <span style="display:flex;align-items:center;gap:12px;"><label style="${lab}" title="Impression UV avec un visuel créé pour le client (supplément plus élevé, réglé dans Paramètres)"><input id="a_theme" type="checkbox" style="width:16px;height:16px;" ${a.theme ? 'checked' : ''} onchange="Accessoires.onPersoToggle('theme')"> Création thème UV</label></span>
             <span style="display:flex;align-items:center;gap:12px;"><label style="${lab}"><input id="a_laser" type="checkbox" style="width:16px;height:16px;" ${laOn ? 'checked' : ''} onchange="Accessoires.onPersoToggle('laser')"> Gravure laser</label><input id="a_lasermin" type="number" step="0.5" min="0" value="${a.laserMin || ''}" placeholder="minutes" style="width:110px;margin:0;${laOn ? '' : 'display:none;'}"></span></div>`; })()}</div>
       </div>
-      <div class="frow">
-        <div class="fg" style="flex:0 0 260px;max-width:100%;"><label>🧊 Impression 3D (minutes) ${U.info("Durée d'impression 3D de la pièce : le coût d'électricité et d'usure de l'imprimante (Paramètres → Accessoires → Imprimante 3D) s'ajoute au coût de revient. Le filament se met dans « Matières utilisées » (en grammes, matière de type Filament 3D). Laisse vide si la pièce n'est pas imprimée en 3D.")}</label><input id="a_p3d" type="number" step="1" min="0" value="${a.print3dMin || ''}" placeholder="0 = pas d'impression 3D"></div>
       </div>
-      </div>
+      ${this._rMode === 'length' ? `<h2 style="font-size:.95rem;">📏 Cette longueur</h2><div class="fg"><label>Longueur produit fini (L)</label><div>${U.lenSplit('a_prodLen', U.num(a.productLength) * 100, { change: 'Accessoires.onProdLenChange()' })}</div></div>` : ''}
       ${lk('formula', lockF)}
-      <h2 style="font-size:.95rem;">📐 Longueurs de fabrication</h2>
+      <h2 style="font-size:.95rem;">📐 Longueurs de fabrication${recipeFam ? ' <span class="muted" style="font-weight:400;font-size:.8rem;">— recette de la famille</span>' : ''}</h2>
       <div id="a_fab_row">
         ${this._fabFieldsHTML(a)}
       </div>
@@ -1599,8 +1698,15 @@ const Accessoires = {
         a.fabSegments = this._a.fabSegments || [];
         a.fabSections = (this._a.fabSections || []).filter(s => s.label || this._secTotalCm(s) > 0);   // une section vide (ni nom ni longueur) est ignorée
         if (!a.fabSections.length) delete a.fabSections;
-        a.productLength = U.lenCm('a_prodLen') / 100;
-        a.internalLength = U.lenCm('a_internLen');
+        if (this._rMode === 'recipe') { a.groupOffset = this._offVal(); a.internalLength = this._xFor(a); }   // la fiche modèle garde son L ; X = L − écart
+        else {
+          a.productLength = U.lenCm('a_prodLen') / 100;
+          a.internalLength = U.lenCm('a_internLen');
+        }
+        if (recipeFam && !a.formulaOwn) {
+          if (this._rOwn0) { const src = this._recipeSource(a.groupId, a.id); if (src) this._copyRecipe(src, a); }   // « Recette propre » décochée : la longueur reprend la recette
+          else if (!rProd) { if (a.groupOffset === null && U.num(a.productLength) > 0) a.groupOffset = this._xOff(a); a.internalLength = this._xFor(a); }
+        }
         if (U.num(a.colors) >= 1) a.bicolor = a.colors >= 2;   // tenu à jour pour les filtres « Bicolor »
         // lignes sans référence ignorées ; champs de travail du formulaire retirés ; sangle recalculée d'après les longueurs
         const nBefore = (a.bom || []).length;
@@ -1619,7 +1725,9 @@ const Accessoires = {
           this._isNewA ? { type: 'deleteCreated', data: { domain: 'catalogA', id: a.id } } : { type: 'restoreItem', data: { domain: 'catalogA', id: a.id, before } });
         Store.save('catalogA'); U.closeModal(); App.rerender();
         U.toast(this._isNewA ? 'Accessoire créé.' : 'Modification enregistrée.', false, entry.id);
-        if (productMode) this._syncFormula(a);
+        if (rProd) this._recipeApply(a);
+        else if (productMode) this._syncFormula(a);
+        else if (recipeFam && !a.formulaOwn && !this._rOwn0 && a.groupOffset !== null && this._recipeMembers(a.groupId).some(m => m.groupOffset === null)) this._recipeApply(a);   // 1er L de la famille : l'écart vaut pour toutes
       }
     });
     this.drawBom();
@@ -1789,7 +1897,8 @@ const Accessoires = {
     if (document.getElementById('a_sizeLabel')) a.sizeLabel = U.val('a_sizeLabel');
     this._applyColors(a);
     this._autoStrap(a);
-    const xn = document.getElementById('a_xnote'); if (xn) { const k = this._xCheck(a); xn.textContent = [this._xNoteTxt(a), k ? this._xAlertTxt(k) : ''].filter(Boolean).join(' '); xn.classList.toggle('acc-xwarn-txt', !!k); }
+    if (document.getElementById('a_off')) { a.groupOffset = this._offVal(); a.internalLength = this._xFor(a); }   // recette : X de la fiche modèle = L − écart
+    const xn = document.getElementById('a_xnote'); if (xn) xn.textContent = this._rMode === 'recipe' ? this._offNoteTxt(a) : this._xNoteTxt(a);
     (a.fabSections || []).forEach((s, si) => { const t = document.getElementById('a_sec_tot_' + si); if (t) t.innerHTML = this._secTotTxt(s); });
     const sub = document.getElementById('a_bicolor_sub'); if (sub) sub.textContent = this._colorSubText(a);
     this.drawBom();
@@ -1881,10 +1990,10 @@ const Accessoires = {
     const el = document.getElementById('cl_preview');
     if (!el || !this._clSrc) return;
     const desired = U.lenCm('cl_desired') / 100;
-    const { prodLen, interneVal, fixedTotal } = this._clSrc;
-    if (desired > 0 && prodLen > 0) {
+    const { prodLen, interneVal, fixedTotal, off } = this._clSrc;
+    if (desired > 0 && (prodLen > 0 || off !== null)) {
       const delta = desired - prodLen;
-      const newInterne = Math.max(0, Math.round((interneVal + delta * 100) * 10) / 10);
+      const newInterne = off !== null ? this._xFor({ productLength: desired, internalLength: 0 }, off) : Math.max(0, Math.round((interneVal + delta * 100) * 10) / 10);
       if (this._colorCount(this._clSrc.src) >= 2) {
         const parts = this._colorParts({ ...this._clSrc.src, internalLength: newInterne });
         el.innerHTML = `Produit : <b>${U.qty(desired)} m</b> (${delta >= 0 ? '+' : ''}${U.qty(delta)} m)
@@ -2042,13 +2151,14 @@ const Accessoires = {
     const segs = src.fabSegments || [];
     const prodLen = U.num(src.productLength);
     const hasSegs = segs.length > 0 && segs.some(s => s.value > 0);
-    if (!prodLen) {
+    const fol = this._followsRecipe(src) && src.groupOffset !== null;
+    if (!prodLen && !fol) {
       U.toast('Renseigne d\'abord la "Longueur produit fini" dans Modifier.', true);
       return;
     }
     const interneVal = U.num(src.internalLength);
     const fixedTotal = segs.reduce((sum, s) => sum + U.num(s.value), 0);
-    this._clSrc = { prodLen, interneVal, fixedTotal, src };
+    this._clSrc = { prodLen, interneVal, fixedTotal, src, off: fol ? U.num(src.groupOffset) : null };
     U.modal({
       title: (asVariant ? '＋ Ajouter une longueur — ' : '📐 Sur mesure — ') + U.esc(src.name), okLabel: asVariant ? 'Ajouter la longueur' : 'Créer la copie',
       body: `<p>Sangle actuelle : <b>${U.qty(currentStrap)} m</b> | Produit : <b>${U.qty(prodLen)} m</b></p>
@@ -2058,26 +2168,12 @@ const Accessoires = {
         </div>` : ''}
         <div class="fg"><label>Longueur souhaitée du produit fini</label><div>${U.lenSplit('cl_desired', 0, { input: 'Accessoires._updateCustomPreview()' })}</div></div>
         <div id="cl_preview" class="mt" style="font-size:.95rem;"></div>
-        <p class="muted mt">Seule la longueur interne (X) changera. Les segments fixes restent identiques.</p>`,
+        <p class="muted mt">${fol ? `Tape seulement L : X = L − ${U.lenTxt(src.groupOffset)} (écart de la famille) ; segments, couleurs, pièces et main d'œuvre viennent de la recette. Nom, SKU et stock (0) sont propres à la nouvelle longueur.` : 'Seule la longueur interne (X) changera. Les segments fixes restent identiques.'}</p>`,
       onOk: () => {
         const desired = U.lenCm('cl_desired') / 100;
         if (desired <= 0) { U.toast('Longueur invalide', true); return false; }
-        const delta = desired - prodLen;
-        const newInterne = Math.max(0, Math.round((interneVal + delta * 100) * 10) / 10);
-        const newStrap = Math.round((fixedTotal + newInterne) / 100 * 1000) / 1000;
-        if (newStrap <= 0) { U.toast('Longueur trop courte (sangle négative)', true); return false; }
-        const copy = JSON.parse(JSON.stringify(src));
-        copy.id = U.uid();
-        copy.stockGeneral = 0; copy.stockEvent = 0;   // une nouvelle longueur démarre sans stock (la copie gardait celui de l'original)
-        if (copy.groupId && U.num(copy.groupCoeff) > 0) { copy.coefficient = copy.groupCoeff; copy.priceTTCManual = ''; }   // elle suit le coefficient commun de la famille
-        copy.productLength = desired;
-        copy.internalLength = newInterne;
-        this._autoStrap(copy);
-        const lenRx = /\d+m\d+|\d+[.,]\d+\s*m(?!m)|\d+\s*m(?!m)/i;
-        copy.name = lenRx.test(src.name)
-          ? src.name.replace(lenRx, desired + 'm')
-          : src.name + ' — ' + desired + 'm';
-        { const base = Pricing.autoSkuAcc(copy), taken = this._takenSkus(copy.id); let sku = base, n = 1; while (base && taken.has(sku)) { n++; sku = base + '-' + n; } copy.sku = base ? sku : ''; }   // SKU propre à cette longueur
+        const copy = this._lengthCopy(src, desired);
+        if (!copy) { U.toast('Longueur trop courte (sangle négative)', true); return false; }
         const snaps = [];
         if (copy.groupId) this._grpOpen[copy.groupId] = true;
         Store.state.catalogA.push(copy);
@@ -2089,6 +2185,25 @@ const Accessoires = {
       }
     });
     setTimeout(() => this._updateCustomPreview(), 50);
+  },
+
+  /* Nouvelle longueur (L en m) à partir d'une fiche : recette de famille → X = L − écart ; sinon X bouge du même écart que L. Stock 0, coefficient commun, nom et SKU propres. */
+  _lengthCopy(src, desired) {
+    const fol = this._followsRecipe(src) && src.groupOffset !== null;
+    const newInterne = fol ? this._xFor({ productLength: desired, internalLength: 0 }, src.groupOffset) : Math.max(0, Math.round((U.num(src.internalLength) + (desired - U.num(src.productLength)) * 100) * 10) / 10);
+    const fixedTotal = (src.fabSegments || []).reduce((sum, s) => sum + U.num(s.value), 0);
+    if (!((fixedTotal + newInterne) > 0)) return null;
+    const copy = JSON.parse(JSON.stringify(src));
+    copy.id = U.uid();
+    copy.stockGeneral = 0; copy.stockEvent = 0;   // une nouvelle longueur démarre sans stock (la copie gardait celui de l'original)
+    if (copy.groupId && U.num(copy.groupCoeff) > 0) { copy.coefficient = copy.groupCoeff; copy.priceTTCManual = ''; }   // elle suit le coefficient commun de la famille
+    copy.productLength = desired;
+    copy.internalLength = newInterne;
+    this._autoStrap(copy);
+    const lenRx = /\d+m\d+|\d+[.,]\d+\s*m(?!m)|\d+\s*m(?!m)/i;
+    copy.name = lenRx.test(src.name) ? src.name.replace(lenRx, desired + 'm') : src.name + ' — ' + desired + 'm';
+    { const base = Pricing.autoSkuAcc(copy), taken = this._takenSkus(copy.id); let sku = base, n = 1; while (base && taken.has(sku)) { n++; sku = base + '-' + n; } copy.sku = base ? sku : ''; }   // SKU propre à cette longueur
+    return copy;
   },
 
   async delAcc(id) {
