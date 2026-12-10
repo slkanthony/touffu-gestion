@@ -273,6 +273,12 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - **Petite liste de réglages dans un volet** (`.woo-pf-row`) : dans un `details.fold` de la carte Configuration (pas dans Synchro : un réglage vit sur la page qui s'en sert, Antho 2026-12-09) ; une ligne = champs alignés en grille + corbeille, bouton « Ajouter » en dessous.
 - **Liste de choix dans une fenêtre** (`.wl-row`) : rangées en verre de 44 px minimum, nom à gauche, SKU / stock à droite (empilés sur téléphone).
 
+### Inventaire en plusieurs fois (`js/inventaire.js`, `css/inventaire.css`, 2026-12-10)
+- En-tête standard + sélecteur `.seg` **Box / Stock événement** à droite. Sous le titre, **barre collée** (`.card.inv-bar`, juste sous la barre du haut : `--inv-top` calculé au rendu) : retour, **barre de progression** de la tournée (vert `--ok`), « Valider (n) » caramel, « Envoyer au site (n) » en verre.
+- Filtres en **puces pilule** `.inv-chip` avec compteur `compté/total` (contour vert quand tout est compté, caramel plein quand choisie) : Emplacement (stock événement), Viande, puis deux cases « reste à compter » / « lots à 0 ».
+- Une carte par groupe (viande ou emplacement), un produit = un titre, **une ligne par lot** `.inv-row` : variante + lot/DLUO + état (« à compter » orange, « compté le … » vert, « saisi, à valider ») | **stock de l'appli** en gros | bouton **« = »** (quantité juste, contour vert) | **champ compté** 48 px (52 px sur téléphone) avec l'écart en pastille. Sur téléphone : le nom sur toute la largeur, puis Appli · = · compté sur une ligne.
+- Clavier : Entrée = ligne suivante (champ vide + Entrée = quantité juste), Maj+Entrée = précédente ; le clavier numérique s'ouvre sur téléphone (`inputmode="decimal"`).
+
 ### Messages éphémères (`#toast`)
 - Pilule en verre en bas de l'écran, icône d'état à gauche, disparition automatique.
 

@@ -425,508 +425,579 @@ const Inventaire = {
     });
   },
 
-  /* ───── Ouverture de l'inventaire ───── */
+  /* ═════════════════════════════════════════════════════════════════════════
+     INVENTAIRE EN PLUSIEURS FOIS (Antho 2026-12-10)
+     « Je ne peux pas faire un inventaire complet d'une traite » : on compte par type de viande ou par
+     emplacement, on valide ce qu'on a compté, on revient plus tard pour la suite.
+     - Tournée (settings.inventoryRounds[pool].start, partagée entre appareils) : une ligne est « comptée »
+       si son lot a été validé depuis le début de la tournée (lot.lastInvG = box, lot.lastInvE = stock événement).
+     - Saisie en cours (brouillon) : sur l'appareil seulement (localStorage), une par stock.
+     - Le stock n'est jamais bloqué : on retient la quantité de l'appli au moment du comptage (base) ;
+       ce qui est vendu entre le comptage et la validation est retiré du compté (finalQty).
+     - Après validation : bouton séparé « Envoyer au site » qui ne pousse QUE les SKU comptés
+       (settings.inventoryWoo, vidé au fur et à mesure des envois réussis).
+     ═════════════════════════════════════════════════════════════════════════ */
 
-  open() {
-    U.modal({
-      title: 'Inventaire rapide',
-      body: `<p style="margin-bottom:16px;" class="muted">Quel stock veux-tu inventorier ?</p>
-        <div class="frow" style="gap:10px;justify-content:center;">
-          <button class="btn-cta" style="min-width:140px;" onclick="U.closeModal();Inventaire.start('event')">
-            ${U.icon('tent',{size:1})} Stock événement
-          </button>
-          <button class="btn-cta" style="min-width:140px;background:var(--gris-fonc);" onclick="U.closeModal();Inventaire.start('general')">
-            ${U.icon('package',{size:1})} Stock général
-          </button>
-        </div>`,
-      hideOk: true
+  _drafts: {},   // { general: draft, event: draft }
+
+  POOLS: {
+    general: { pool: 'qtyGeneral', stamp: 'lastInvG', label: 'Box (stock général)', short: 'Box', icon: 'package' },
+    event:   { pool: 'qtyEvent',   stamp: 'lastInvE', label: 'Stock événement (maison)', short: 'Stock événement', icon: 'tent' }
+  },
+
+  /* ───── Calculs (testés dans tests/run.js §44) ───── */
+
+  /* Quantité à enregistrer : le compté, corrigé de ce qui a bougé dans l'appli depuis le comptage (vente, commande, transfert). */
+  finalQty(counted, base, now) {
+    const c = U.num(counted);
+    if (base === undefined || base === null) return Math.max(0, c);
+    return Math.max(0, Math.round((c + (U.num(now) - U.num(base))) * 1000) / 1000);
+  },
+
+  /* SKU du site touchés par le comptage d'une variante : la sienne + celles des déclinaisons sans stock propre qui en dépendent. */
+  skusOf(p, v) {
+    const out = [];
+    const add = s => { s = String(s || '').trim().toUpperCase(); if (s && !out.includes(s)) out.push(s); };
+    add(v.sku);
+    (p.variants || []).forEach(x => { if (x !== v && x.virtual && x.parentId === v.id) add(x.sku); });
+    return out;
+  },
+
+  progress(items) {
+    return { done: items.filter(r => r.done || r.set).length, total: items.length };
+  },
+
+  /* ───── Brouillon ───── */
+
+  _pool() { return this.POOLS[this._draft.type].pool; },
+  _stamp() { return this.POOLS[this._draft.type].stamp; },
+  _emptyDraft(type) {
+    return { type, entries: {}, base: {}, touched: new Set(), filters: { q: '', meats: new Set(), locs: new Set(), todo: false, zero: false } };
+  },
+
+  _rounds() {
+    const S = Store.state.settings;
+    if (!S.inventoryRounds || typeof S.inventoryRounds !== 'object') S.inventoryRounds = {};
+    return S.inventoryRounds;
+  },
+  _roundStart() {
+    const R = this._rounds(), pool = this._pool();
+    if (!R[pool] || !R[pool].start) { R[pool] = { start: Date.now() }; Store.save('settings'); }
+    return R[pool].start;
+  },
+  _newRound(at) {
+    this._rounds()[this._pool()] = { start: at || Date.now() };
+    Store.save('settings');
+  },
+  newRound() {
+    U.confirm(`Toutes les lignes du <b>${U.esc(this.POOLS[this._draft.type].label)}</b> repassent « à compter ». Les quantités ne changent pas.`,
+      { title: 'Commencer une nouvelle tournée ?', okLabel: 'Nouvelle tournée' }).then(ok => {
+      if (!ok) return;
+      this._newRound(); this.render();
+      U.toast('Nouvelle tournée d\'inventaire commencée.');
     });
   },
 
-  start(type) {
-    this._draft   = { type, entries: {}, touched: new Set(), filters: { q: '', meats: new Set() }, excluded: new Set() };
-    this._secOpen = {};
+  /* ───── Ouverture ───── */
+
+  open() {
+    if (!this._draft) this._restoreDraft();
+    if (!this._draft) {
+      let type = 'general';
+      try { type = localStorage.getItem('touffu_inv_pool') === 'event' ? 'event' : 'general'; } catch (e) {}
+      return this.start(type);
+    }
+    this._isOpen = true;
     this._saveDraft();
     this.render();
   },
 
-  /* ───── Vue inventaire ───── */
+  start(type) {
+    type = type === 'event' ? 'event' : 'general';
+    if (!this._drafts[type]) this._drafts[type] = this._emptyDraft(type);
+    this._draft = this._drafts[type];
+    this._isOpen = true;
+    try { localStorage.setItem('touffu_inv_pool', type); } catch (e) {}
+    this._roundStart();
+    this._saveDraft();
+    this.render();
+  },
+
+  switchPool(type) {
+    if (this._draft && this._draft.type === type) return;
+    this.start(type);
+  },
+
+  /* ───── Lignes à compter ───── */
+
+  _find(key) {
+    const [varId, lotId] = key.split(':');
+    for (const p of Store.state.stockM) {
+      const v = (p.variants || []).find(x => x.id === varId);
+      if (v) { const l = (v.lots || []).find(x => x.id === lotId); return l ? { p, v, l } : null; }
+    }
+    return null;
+  },
+
+  /* Emplacements du stock événement : produit → { id, name, floor } (premier emplacement où il est rangé) */
+  _locOf() {
+    const map = new Map();
+    (Store.state.settings.inventoryLocations || []).forEach(loc => {
+      (loc.slots || loc.products || []).forEach((s, idx) => {
+        (Array.isArray(s) ? s : (s ? [s] : [])).forEach(pid => {
+          if (!map.has(pid)) map.set(pid, { id: loc.id, name: loc.name || '(sans nom)', floor: loc.type === 'column' ? idx + 1 : 0 });
+        });
+      });
+    });
+    return map;
+  },
+
+  /* Toutes les lignes (un lot = une ligne) du stock choisi, filtres de viande / emplacement / recherche appliqués.
+     opts.all = sans le filtre « à compter seulement » (pour les compteurs). */
+  _items(opts = {}) {
+    const d = this._draft, pool = this._pool(), stampK = this._stamp(), start = this._roundStart();
+    const f = d.filters, locOf = d.type === 'event' ? this._locOf() : null;
+    const out = [];
+    Store.state.stockM.forEach(p => {
+      const meat = p.meatType || 'Autre';
+      if (!opts.noMeat && f.meats.size && !f.meats.has(meat)) return;
+      if (f.q && f.q.trim() && !U.has(p.name, f.q)) return;
+      const loc = locOf ? (locOf.get(p.id) || null) : null;
+      if (locOf && !opts.noLoc && f.locs.size && !f.locs.has(loc ? loc.id : '_nc')) return;
+      (p.variants || []).forEach(v => {
+        if (v.virtual && Stock.isVirtual(p, v)) return;   // lot sans stock propre : compté via sa variante principale
+        const lots = v.lots || [];
+        const last = lots[lots.length - 1];
+        lots.forEach(l => {
+          const key = this._lotKey(v.id, l.id), cur = U.num(l[pool]);
+          const set = d.touched.has(key);
+          const other = U.num(pool === 'qtyGeneral' ? l.qtyEvent : l.qtyGeneral);
+          // Lots vides ici : montrés si on le demande (produit retrouvé, mal rangé…) — lot présent dans l'autre stock, ou dernier lot de la variante
+          if (cur <= 0 && !set && !(f.zero && (other > 0 || l === last))) return;
+          const done = U.num(l[stampK]) >= start;
+          if (!opts.all && f.todo && done && !set) return;
+          out.push({ key, p, v, l, cur, meat, loc, set, done, at: U.num(l[stampK]) });
+        });
+      });
+    });
+    return out;
+  },
+
+  /* ───── Affichage ───── */
 
   render() {
     if (!this._draft) return Stock.render();
-    if (this._draft.type === 'event') this._renderEvent();
-    else this._renderGeneral();
-  },
+    const d = this._draft, f = d.filters;
+    const items = this._items();
+    const scope = this._items({ all: true });
+    const prog  = this.progress(scope);
+    const pct   = prog.total ? Math.round(prog.done / prog.total * 100) : 0;
+    const start = this._roundStart();
+    const startStr = new Date(start).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
+    const nSet  = d.touched.size;
+    const pend  = (Store.state.settings.inventoryWoo || []).length;
 
-  _pool() { return this._draft.type === 'event' ? 'qtyEvent' : 'qtyGeneral'; },
-
-  _lotsOfType(v) {
-    const pool = this._pool();
-    return (v.lots || []).filter(l => (l[pool] || 0) > 0);
-  },
-
-  _draftQty(varId, l) {
-    const k = this._lotKey(varId, l.id);
-    return k in this._draft.entries ? this._draft.entries[k] : (l[this._pool()] || 0);
-  },
-
-  _lotRowHTML(p, v, l, lotTotal, lotIdx) {
-    const k       = this._lotKey(v.id, l.id);
-    const dk      = this._domKey(k);
-    const pool    = this._pool();
-    const cur     = l[pool] || 0;
-    const touched = this._draft.touched.has(k);
-    const qty     = touched && k in this._draft.entries ? this._draft.entries[k] : '';
-
-    const varLabel    = U.esc(Pricing.labelVariant(v));
-    const lotNumLabel = lotTotal > 1 ? `Lot ${lotIdx+1}/${lotTotal}` : '';
-    const lotRef      = l.lotNumber ? (lotTotal > 1 ? 'Réf. ' : 'Lot ') + U.esc(l.lotNumber) : '';
-    const lastInvStr  = l.lastInv ? (() => {
-      const d = new Date(l.lastInv);
-      return 'Inv. ' + d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'}) + ' à ' + d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
-    })() : '';
-    const lotInfo     = [lotNumLabel, lotRef, l.dluo || '', lastInvStr].filter(Boolean).join(' · ');
-
-    const delta = touched && k in this._draft.entries ? this._draft.entries[k] - cur : null;
-    const dHtml = delta !== null && delta !== 0
-      ? `<span style="position:absolute;top:-8px;right:-4px;font-size:.68em;font-weight:700;color:${delta>0?'var(--ok)':'var(--alerte)'};background:var(--fond-carte);border-radius:3px;padding:0 3px;line-height:1.4;">${delta>0?'+':''}${delta}</span>`
-      : `<span id="${dk}_d" style="display:none;position:absolute;top:-8px;right:-4px;"></span>`;
-    const inputBorder = touched ? 'var(--ok)' : 'var(--caramel)';
-    const btnOpacity  = touched && delta === 0 ? 'opacity:.45;' : '';
-
-    return `<div style="display:flex;align-items:center;gap:8px;padding:10px 10px 10px 12px;margin:5px 10px;border-radius:8px;background:var(--fond);box-shadow:0 1px 4px rgba(0,0,0,.18);">
-      <div style="flex:1;min-width:0;">
-        <div style="font-weight:600;font-size:.95em;line-height:1.3;">${varLabel}</div>
-        ${lotInfo ? `<div class="muted" style="font-size:.78em;margin-top:2px;">${lotInfo}</div>` : ''}
-      </div>
-      <button id="${dk}_btn" onclick="Inventaire.confirmQty('${k}')"
-        title="Valider : quantité correcte (${cur})"
-        style="flex-shrink:0;background:var(--ok);color:#fff;border:none;border-radius:6px;min-width:48px;height:48px;cursor:pointer;font-size:.88em;font-weight:700;padding:0 8px;white-space:nowrap;${btnOpacity}">
-        ${U.icon('check',{size:.85})} ${cur}
-      </button>
-      <div style="position:relative;flex-shrink:0;">
-        <input id="${dk}" type="number" min="0" placeholder="—"
-          style="width:92px;height:56px;text-align:center;font-size:1.35em;font-weight:700;border-radius:8px;border:2px solid ${inputBorder};background:var(--fond-carte);color:var(--texte);"
-          value="${qty}"
-          oninput="Inventaire.setQty('${k}',this.value)" onchange="Inventaire.setQty('${k}',this.value)">
-        ${dHtml}
-      </div>
-    </div>`;
-  },
-
-  _prodHTML(p, pool) {
-    const rows = (p.variants || []).flatMap(v => {
-      const lots = this._lotsOfType(v);
-      if (!lots.length) return [];
-      const result = [];
-      if (lots.length > 1) {
-        result.push(`<div style="display:flex;align-items:center;gap:6px;padding:5px 12px;background:var(--th-bg);color:var(--warn);">
-          ${U.icon('triangle-alert',{size:.85})}
-          <span style="font-size:.82em;font-weight:600;">${U.esc(Pricing.labelVariant(v))} — ${lots.length} lots en stock, renseigner chaque ligne</span>
-        </div>`);
-      }
-      result.push(...lots.map((l, li) => this._lotRowHTML(p, v, l, lots.length, li)));
-      return result;
-    }).join('');
-    if (!rows) return '';
-    return `<div style="border:1px solid var(--ligne);border-left:4px solid var(--caramel);border-radius:10px;margin-bottom:12px;overflow:hidden;background:var(--fond-carte);">
-      <div style="background:var(--th-bg);padding:9px 14px;border-bottom:1px solid var(--ligne);text-align:center;">
-        <span style="font-weight:700;font-size:.92em;text-transform:uppercase;letter-spacing:.04em;color:var(--caramel);">${U.esc(p.name)}</span>
-      </div>
-      <div style="display:flex;justify-content:flex-end;gap:8px;padding:3px 10px 0;">
-        <span class="muted" style="font-size:.70em;text-align:center;min-width:48px;">Réf.</span>
-        <span class="muted" style="font-size:.70em;text-align:center;width:92px;">Inventaire</span>
-      </div>
-      ${rows}
-      <div style="height:5px;"></div>
-    </div>`;
-  },
-
-  /* ───── Filtres & exclusions ───── */
-
-  _filtersHTML() {
-    const f    = this._draft.filters || { q: '', meats: new Set() };
-    const exc  = this._draft.excluded || new Set();
-    const pool = this._pool();
-
-    const hasPool = p => (p.variants||[]).some(v => (v.lots||[]).some(l => (l[pool]||0) > 0));
-    const allMeats = [...new Set(
-      Store.state.stockM.filter(hasPool).map(p => p.meatType || 'Autre')
-    )].sort((a,b) => a.localeCompare(b,'fr'));
-
-    // Viandes avec lastInv < 30 jours
-    const now   = Date.now();
-    const MS_30 = 30 * 24 * 3600 * 1000;
-    const recentByMeat = {};
-    Store.state.stockM.filter(hasPool).forEach(p => {
-      const m = p.meatType || 'Autre';
-      (p.variants||[]).forEach(v => (v.lots||[]).forEach(l => {
-        if (l.lastInv && (!recentByMeat[m] || l.lastInv > recentByMeat[m])) recentByMeat[m] = l.lastInv;
-      }));
+    // Groupes : par emplacement (stock événement) ou par type de viande (box)
+    const groups = new Map();
+    items.forEach(r => {
+      const gk = d.type === 'event' ? (r.loc ? r.loc.id : '_nc') : r.meat;
+      if (!groups.has(gk)) groups.set(gk, { title: d.type === 'event' ? (r.loc ? r.loc.name : 'Pas encore rangé') : r.meat, rows: [] });
+      groups.get(gk).rows.push(r);
     });
-    const recentMeats = Object.entries(recentByMeat)
-      .filter(([,ts]) => (now - ts) < MS_30)
-      .sort(([,a],[,b]) => b - a);
+    let gList = [...groups.entries()];
+    if (d.type === 'event') {
+      const order = (Store.state.settings.inventoryLocations || []).map(l => l.id);
+      gList.sort(([a], [b]) => (a === '_nc' ? 1e9 : order.indexOf(a)) - (b === '_nc' ? 1e9 : order.indexOf(b)));
+    } else gList.sort(([a], [b]) => a.localeCompare(b, 'fr'));
 
-    // Boutons filtre viande (hors exclus)
-    const meatBtns = allMeats.filter(m => !exc.has(m)).map(m => {
-      const on = f.meats.has(m);
-      return `<button onclick="Inventaire._toggleMeat('${U.esc(m)}')"
-        style="border:1px solid ${on?'var(--caramel)':'var(--ligne)'};border-radius:20px;padding:3px 10px;font-size:.82em;cursor:pointer;white-space:nowrap;background:${on?'var(--caramel)':'var(--fond)'};color:${on?'#fff':'var(--texte)'};">
-        ${U.esc(m)}
-      </button>`;
+    const body = gList.map(([gk, g]) => {
+      const gp = this.progress(g.rows);
+      const byProd = new Map();
+      g.rows.forEach(r => { if (!byProd.has(r.p.id)) byProd.set(r.p.id, []); byProd.get(r.p.id).push(r); });
+      const prods = [...byProd.values()].sort((a, b) => d.type === 'event'
+        ? ((a[0].loc ? a[0].loc.floor : 0) - (b[0].loc ? b[0].loc.floor : 0)) || a[0].p.name.localeCompare(b[0].p.name, 'fr')
+        : a[0].p.name.localeCompare(b[0].p.name, 'fr'));
+      return `<section class="card inv-group">
+        <header class="inv-group-head">
+          <h2>${gk === '_nc' ? U.icon('triangle-alert', { tone: 'warn' }) : U.icon(d.type === 'event' ? 'warehouse' : 'beef')} ${U.esc(g.title)}</h2>
+          <span class="badge ${gp.done === gp.total ? 'ok' : ''}">${gp.done === gp.total ? U.icon('circle-check') + ' ' : ''}${gp.done}/${gp.total} compté${gp.done > 1 ? 's' : ''}</span>
+        </header>
+        ${prods.map(rows => this._prodHTML(rows)).join('')}
+      </section>`;
     }).join('');
 
-    // Badges exclusion active
-    const exclBadges = [...exc].map(m =>
-      `<button onclick="Inventaire._toggleExclude('${U.esc(m)}')" title="Réintégrer ${U.esc(m)}"
-        style="border:none;border-radius:20px;padding:3px 9px;font-size:.80em;cursor:pointer;white-space:nowrap;background:var(--alerte);color:#fff;">
-        ${U.icon('x',{size:.75})} ${U.esc(m)}
-      </button>`
-    ).join('');
+    const empty = !items.length
+      ? `<div class="card empty" style="padding:18px;">${f.todo && scope.length ? U.icon('circle-check', { tone: 'ok' }) + ' Tout est compté dans cette sélection.' : 'Aucune ligne ne correspond à cette sélection.'}${d.type === 'event' && !(Store.state.settings.inventoryLocations || []).length ? ` <button class="btn btn-ghost btn-sm" onclick="App.go('params')">Ranger les produits : Paramètres → Emplacements</button>` : ''}</div>`
+      : '';
 
-    // Section viandes inventoriées ce mois
-    const recentHTML = recentMeats.length ? `
-      <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--ligne);display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-        <span class="muted" style="font-size:.78em;white-space:nowrap;">Inventoriés ce mois :</span>
-        ${recentMeats.map(([m, ts]) => {
-          const d  = new Date(ts);
-          const ds = d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit'}) + ' ' + d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
-          const exl = exc.has(m);
-          return `<button onclick="Inventaire._toggleExclude('${U.esc(m)}')" title="${exl?'Réintégrer':'Exclure'} ${U.esc(m)}"
-            style="border:1px solid ${exl?'var(--ok)':'var(--warn)'};border-radius:20px;padding:3px 9px;font-size:.80em;cursor:pointer;white-space:nowrap;background:${exl?'var(--ok)':'transparent'};color:${exl?'#fff':'var(--warn)'};">
-            ${exl ? U.icon('check',{size:.75})+' ' : ''} ${U.esc(m)} · ${ds}
-          </button>`;
-        }).join('')}
-      </div>` : '';
+    App.mount(`
+      <div class="view-title inv-title">
+        <div><h1>${U.icon('clipboard-list')} Inventaire</h1>
+          <p class="muted">Compte une partie, valide, reviens plus tard pour la suite. Le stock reste utilisable pendant ce temps.</p></div>
+        ${U.seg(['general', 'event'].map(t => ({ l: U.icon(this.POOLS[t].icon) + ' ' + this.POOLS[t].short, on: d.type === t, js: `Inventaire.switchPool('${t}')` })), { label: 'Stock à compter' })}
+      </div>
 
-    return `<div class="card" style="padding:10px 12px;margin-bottom:10px;">
-      <input id="inv-search" type="text" placeholder="Rechercher un produit…" value="${U.esc(f.q)}"
-        style="width:100%;box-sizing:border-box;${allMeats.length > 1 ? 'margin-bottom:8px;' : ''}"
-        oninput="Inventaire._setQ(this.value);U.refocus('inv-search')">
-      ${allMeats.length > 1 ? `<div style="display:flex;gap:5px;flex-wrap:wrap;">${meatBtns}</div>` : ''}
-      ${exclBadges ? `<div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap;align-items:center;"><span class="muted" style="font-size:.78em;">Exclus :</span> ${exclBadges}</div>` : ''}
-      ${recentHTML}
+      <div class="card inv-bar">
+        <button class="btn btn-ghost btn-sm" onclick="Inventaire.close()">← Retour au stock</button>
+        <div class="inv-prog" title="Lignes comptées dans la tournée commencée le ${startStr}">
+          <div class="inv-prog-txt"><b class="num">${prog.done}/${prog.total}</b> compté${prog.done > 1 ? 's' : ''} <span class="muted">· tournée du ${startStr}</span></div>
+          <div class="inv-prog-bar"><span style="width:${pct}%"></span></div>
+        </div>
+        ${nSet ? `<button class="btn btn-ghost btn-sm" onclick="Inventaire.clearEntries()" title="Effacer les saisies pas encore validées">${U.icon('x')} Effacer</button>` : ''}
+        <button id="inv-validate" class="btn-cta btn-sm" onclick="Inventaire.validate()" ${nSet ? '' : 'disabled'}>${U.icon('circle-check')} Valider <span id="inv-nset" class="num">${nSet ? '(' + nSet + ')' : ''}</span></button>
+        ${pend && Woo._canPush() ? `<button class="btn btn-ghost btn-sm inv-site" onclick="Inventaire.pushSite()" title="Envoyer au site le stock des produits comptés (et seulement eux)">${U.icon('globe')} Envoyer au site <span class="num">(${pend})</span></button>` : ''}
+      </div>
+
+      ${this._filtersHTML(scope)}
+      <div id="invBody">${body}${empty}</div>
+      <div class="frow inv-foot">
+        <button class="btn btn-ghost btn-sm" onclick="Inventaire.newRound()">${U.icon('refresh-cw')} Nouvelle tournée</button>
+      </div>
+      ${this._historyHTML()}`);
+    // La barre de l'inventaire se colle JUSTE sous la barre du haut (elle-même collée) : sa hauteur change avec la largeur
+    try { const nav = document.querySelector('.topnav'); if (nav && nav.getBoundingClientRect) document.documentElement.style.setProperty('--inv-top', Math.round(nav.getBoundingClientRect().height + 16) + 'px'); } catch (e) {}
+  },
+
+  _filtersHTML(scope) {
+    const d = this._draft, f = d.filters;
+    // Compteurs par viande / emplacement : sur tout le stock choisi (sans ce filtre-là)
+    const base = this._items({ all: true, noMeat: true, noLoc: true });
+    const meats = new Map();
+    base.forEach(r => { const m = meats.get(r.meat) || { done: 0, total: 0 }; m.total++; if (r.done || r.set) m.done++; meats.set(r.meat, m); });
+    const chip = (on, js, label, c) => `<button type="button" class="inv-chip${on ? ' on' : ''}${c && c.total && c.done === c.total ? ' full' : ''}" onclick="${js}" aria-pressed="${on}">
+        ${c && c.total && c.done === c.total ? U.icon('circle-check') : ''}${label}${c ? ` <span class="num">${c.done}/${c.total}</span>` : ''}</button>`;
+    const meatChips = [...meats.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr'))
+      .map(([m, c]) => chip(f.meats.has(m), `Inventaire._toggleMeat('${U.esc(m).replace(/'/g, "\\'")}')`, U.esc(m), c)).join('');
+    let locChips = '';
+    if (d.type === 'event') {
+      const locs = new Map();
+      base.forEach(r => { const k = r.loc ? r.loc.id : '_nc'; const m = locs.get(k) || { name: r.loc ? r.loc.name : 'Pas encore rangé', done: 0, total: 0 }; m.total++; if (r.done || r.set) m.done++; locs.set(k, m); });
+      const order = (Store.state.settings.inventoryLocations || []).map(l => l.id);
+      locChips = [...locs.entries()].sort(([a], [b]) => (a === '_nc' ? 1e9 : order.indexOf(a)) - (b === '_nc' ? 1e9 : order.indexOf(b)))
+        .map(([k, c]) => chip(f.locs.has(k), `Inventaire._toggleLoc('${U.esc(k)}')`, U.esc(c.name), c)).join('');
+    }
+    return `<div class="card inv-filters">
+      <input id="inv-search" type="search" placeholder="Rechercher un produit…" value="${U.esc(f.q)}" autocomplete="off"
+        oninput="Inventaire._setQ(this.value)">
+      ${locChips ? `<div class="inv-chips"><span class="inv-lbl">Emplacement</span>${chip(!f.locs.size, 'Inventaire._clearLocs()', 'Tous')}${locChips}</div>` : ''}
+      <div class="inv-chips"><span class="inv-lbl">Viande</span>${chip(!f.meats.size, 'Inventaire._clearMeats()', 'Toutes')}${meatChips}</div>
+      <div class="inv-chips">
+        <label class="inv-check"><input type="checkbox" ${f.todo ? 'checked' : ''} onchange="Inventaire._setFlag('todo',this.checked)"> Seulement ce qui reste à compter</label>
+        <label class="inv-check"><input type="checkbox" ${f.zero ? 'checked' : ''} onchange="Inventaire._setFlag('zero',this.checked)"> Montrer aussi les lots à 0 ici</label>
+      </div>
+    </div>`;
+  },
+
+  _prodHTML(rows) {
+    const p = rows[0].p, loc = rows[0].loc;
+    return `<div class="inv-prod">
+      <div class="inv-prod-head"><b>${U.esc(p.name)}</b>${loc && loc.floor ? ` <span class="badge">étage ${loc.floor}</span>` : ''}</div>
+      ${rows.map(r => this._rowHTML(r)).join('')}
+    </div>`;
+  },
+
+  _rowHTML(r) {
+    const d = this._draft, k = r.key, dk = this._domKey(k);
+    const lots = (r.v.lots || []).filter(l => U.num(l[this._pool()]) > 0).length;
+    const meta = [
+      r.l.lotNumber ? 'Lot ' + U.esc(r.l.lotNumber) : '',
+      r.l.dluo ? 'DLUO ' + U.esc(U.fmtDate ? U.fmtDate(r.l.dluo) : r.l.dluo) : '',
+      lots > 1 ? `${lots} lots` : ''
+    ].filter(Boolean).join(' · ');
+    const doneStr = r.done && !r.set
+      ? `<span class="inv-state ok">${U.icon('circle-check')} compté le ${new Date(r.at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</span>`
+      : r.set ? '' : '<span class="inv-state">à compter</span>';
+    const val = r.set ? d.entries[k] : '';
+    const delta = r.set ? U.num(d.entries[k]) - U.num(d.base[k] !== undefined ? d.base[k] : r.cur) : 0;
+    return `<div class="inv-row${r.set ? ' is-set' : ''}${r.done && !r.set ? ' is-done' : ''}" id="${dk}_row">
+      <div class="inv-what">
+        <div class="inv-var">${U.esc(Pricing.labelVariant(r.v))}</div>
+        <div class="inv-meta muted">${meta}${meta ? ' · ' : ''}<span id="${dk}_st">${doneStr}</span></div>
+      </div>
+      <div class="inv-cur"><small>Appli</small><b class="num">${U.qty ? U.qty(r.cur) : r.cur}</b></div>
+      <button type="button" class="inv-same" onclick="Inventaire.confirmQty('${k}')" title="Même quantité que l'appli (${r.cur})" aria-label="Quantité juste : ${r.cur}">${U.icon('circle-check')}<span>=</span></button>
+      <div class="inv-in">
+        <input id="${dk}" class="inv-qty num" type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" placeholder="compté"
+          value="${val}" aria-label="Quantité comptée" onfocus="this.select()"
+          oninput="Inventaire.setQty('${k}',this.value)" onkeydown="Inventaire._key(event,'${k}')">
+        <span id="${dk}_d" class="inv-delta ${delta > 0 ? 'up' : delta < 0 ? 'down' : ''}">${r.set && delta ? (delta > 0 ? '+' : '−') + Math.abs(delta) : ''}</span>
+      </div>
     </div>`;
   },
 
   _historyHTML() {
     const hist = (Store.state.settings.inventoryHistory || []).slice(0, 20);
     if (!hist.length) return '';
-    const open = this._secOpen['_hist'] || false;
     const rows = hist.map(h => {
       const d  = new Date(h.date);
-      const ds = d.toLocaleDateString('fr-FR',{day:'2-digit',month:'2-digit',year:'numeric'}) + ' à ' + d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
-      const typeLabel = h.type === 'qtyEvent' ? 'Événement' : 'Général';
-      return `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--ligne);font-size:.85em;flex-wrap:wrap;">
-        <span style="white-space:nowrap;font-weight:600;">${ds}</span>
-        <span class="badge" style="font-size:.8em;">${typeLabel}</span>
-        <span style="flex:1;min-width:0;">${(h.meatTypes||[]).join(', ')}</span>
-        <span class="muted" style="white-space:nowrap;">${h.count} ajust.</span>
+      const ds = d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      return `<div class="inv-hist-row">
+        <span class="num"><b>${ds}</b></span>
+        <span class="badge">${h.type === 'qtyEvent' ? 'Stock événement' : 'Box'}</span>
+        <span class="inv-hist-what">${U.esc((h.meatTypes || []).join(', '))}</span>
+        <span class="muted num">${h.checked !== undefined ? h.checked + ' compté' + (h.checked > 1 ? 's' : '') + ' · ' : ''}${h.count} écart${h.count > 1 ? 's' : ''}</span>
       </div>`;
     }).join('');
-    return `<details class="fold card" style="margin-top:10px;padding:0;" ${open?'open':''} ontoggle="Inventaire._secOpen['_hist']=this.open">
-      <summary style="padding:10px 14px;font-weight:700;font-size:.95em;">${U.icon('list',{size:.9})} Historique des inventaires</summary>
-      <div style="padding:4px 14px 10px;">${rows}</div>
+    return `<details class="fold card inv-hist" ${this._secOpen['_hist'] ? 'open' : ''} ontoggle="Inventaire._secOpen['_hist']=this.open">
+      <summary>${U.icon('files')} Historique des inventaires</summary>
+      <div class="inv-hist-body">${rows}</div>
     </details>`;
   },
 
-  _toggleMeat(meat) {
-    if (!this._draft) return;
-    const meats = this._draft.filters.meats;
-    if (meats.has(meat)) meats.delete(meat); else meats.add(meat);
-    this._saveDraft(); this.render();
-  },
+  /* ───── Filtres ───── */
 
+  _toggleMeat(m) { const s = this._draft.filters.meats; s.has(m) ? s.delete(m) : s.add(m); this._saveDraft(); this.render(); },
+  _clearMeats()  { this._draft.filters.meats.clear(); this._saveDraft(); this.render(); },
+  _toggleLoc(k)  { const s = this._draft.filters.locs; s.has(k) ? s.delete(k) : s.add(k); this._saveDraft(); this.render(); },
+  _clearLocs()   { this._draft.filters.locs.clear(); this._saveDraft(); this.render(); },
+  _setFlag(k, v) { this._draft.filters[k] = !!v; this._saveDraft(); this.render(); },
   _setQ(q) {
+    this._draft.filters.q = q; this._saveDraft();
+    clearTimeout(this._qT);
+    this._qT = setTimeout(() => { this.render(); U.refocus('inv-search'); }, 180);
+  },
+
+  /* ───── Saisie ───── */
+
+  /* Entrée = ligne suivante (champ vide + Entrée = « quantité juste ») ; Maj+Entrée = ligne précédente. */
+  _key(ev, key) {
+    if (ev.key !== 'Enter') return;
+    ev.preventDefault();
+    if (!ev.shiftKey && String(ev.target.value).trim() === '') this.confirmQty(key, true);
+    this._focusNext(ev.target, ev.shiftKey ? -1 : 1);
+  },
+  _focusNext(el, dir) {
+    const all = [...document.querySelectorAll('.inv-qty')];
+    const i = all.indexOf(el);
+    const n = all[i + dir];
+    if (n) { n.focus(); try { n.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
+    else if (dir > 0) { el.blur(); U.toast('Fin de la liste : « Valider » enregistre ce qui est compté.'); }
+  },
+
+  confirmQty(key, keepFocus) {
     if (!this._draft) return;
-    this._draft.filters.q = q;
-    this._saveDraft(); this.render();
-  },
-
-  _toggleExclude(meat) {
-    if (!this._draft) return;
-    const exc = this._draft.excluded;
-    if (exc.has(meat)) exc.delete(meat);
-    else { exc.add(meat); this._draft.filters.meats.delete(meat); }
-    this._saveDraft(); this.render();
-  },
-
-  _sectionHTML(id, title, inner, count) {
-    if (!inner.trim() || !count) return '';
-    const open = this._secOpen[id] !== false;
-    return `<details class="fold card" ${open?'open':''} style="margin-bottom:10px;padding:0;" ontoggle="Inventaire._secOpen['${id}']=this.open">
-      <summary style="font-weight:700;font-size:1.05em;padding:12px 14px;border-radius:var(--radius);">${title} <span class="muted" style="font-weight:400;font-size:.85em;">${count} produit${count>1?'s':''}</span></summary>
-      <div style="padding:0 10px 10px;">${inner}</div>
-    </details>`;
-  },
-
-  _toolbar() {
-    const count = this._countUntouched();
-    const badge = count > 0
-      ? `<span class="badge warn">${U.icon('triangle-alert',{size:.9})} ${count} non renseigné${count>1?'s':''}</span>`
-      : `<span class="badge ok">${U.icon('circle-check',{size:.9})} Tout renseigné</span>`;
-    return `<div class="card" style="padding:10px 14px;margin-bottom:14px;position:sticky;top:0;z-index:50;background:var(--fond-carte);">
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-        <button class="btn btn-ghost btn-sm" onclick="Inventaire.close()" style="white-space:nowrap;">← Retour</button>
-        <span id="inv-untouched" style="flex:1;text-align:center;">${badge}</span>
-        <button class="btn-cta btn-sm" onclick="Inventaire.validate()" style="white-space:nowrap;">${U.icon('clipboard-list',{size:.9})} Valider</button>
-      </div>
-    </div>`;
-  },
-
-  _renderEvent() {
-    const locs = Store.state.settings.inventoryLocations || [];
-    const pool = 'qtyEvent';
-    const allLocProds = new Set(locs.flatMap(l =>
-      (l.slots || l.products || []).flatMap(s => Array.isArray(s) ? s : (s ? [s] : []))
-    ));
-    const hasEvent    = p => (p.variants || []).some(v => (v.lots || []).some(l => (l[pool] || 0) > 0));
-    const unclassed   = Store.state.stockM.filter(p => hasEvent(p) && !allLocProds.has(p.id));
-
-    const sections = locs.map(loc => {
-      const prods = [...new Set(
-        (loc.slots || loc.products || []).flatMap(s => Array.isArray(s) ? s : (s ? [s] : []))
-      )].map(pid => Store.state.stockM.find(p => p.id === pid)).filter(Boolean);
-      const inner = prods.map(p => this._prodHTML(p, pool)).join('');
-      const count = prods.filter(p => (p.variants||[]).some(v => this._lotsOfType(v).length > 0)).length;
-      const typeLabel = loc.type === 'column' ? `Colonne${loc.floors > 1 ? ' ('+loc.floors+' étages)' : ''}` : 'Boîte';
-      return this._sectionHTML(loc.id, `${U.esc(loc.name)||'(sans nom)'} <span style="font-size:.8em;font-weight:400;" class="muted">— ${typeLabel}</span>`, inner, count);
-    }).join('');
-
-    const unclassedHTML = unclassed.length
-      ? this._sectionHTML('_nc', `${U.icon('triangle-alert',{size:.9,tone:'warn'})} Non classés`, unclassed.map(p => this._prodHTML(p, pool)).join(''), unclassed.length)
-      : '';
-
-    App.mount(`
-      <div class="view-title" style="padding-bottom:4px;">
-        <h1 style="font-size:1.3em;">${U.icon('clipboard-list')} Inventaire événement</h1>
-      </div>
-      ${this._toolbar()}
-      <div id="invBody">
-        ${sections || '<div class="card empty" style="padding:16px;">Aucun emplacement configuré — <button class="btn btn-ghost btn-sm" onclick="App.go(\'params\')">Paramètres → Emplacements</button></div>'}
-        ${unclassedHTML}
-        ${!sections && !unclassedHTML ? '<div class="card empty" style="padding:16px;">Aucun stock événement pour le moment.</div>' : ''}
-      </div>`);
-  },
-
-  _renderGeneral() {
-    const pool   = 'qtyGeneral';
-    const f      = this._draft.filters || { q: '', meats: new Set() };
-    const exc    = this._draft.excluded || new Set();
-    const hasGen = p => (p.variants||[]).some(v => (v.lots||[]).some(l => (l[pool]||0) > 0));
-    let prods    = Store.state.stockM.filter(hasGen);
-
-    if (exc.size)              prods = prods.filter(p => !exc.has(p.meatType || 'Autre'));
-    if (f.meats && f.meats.size) prods = prods.filter(p => f.meats.has(p.meatType || 'Autre'));
-    if (f.q && f.q.trim())    prods = prods.filter(p => U.has(p.name, f.q));
-
-    const byMeat = {};
-    prods.forEach(p => {
-      const m = p.meatType || 'Autre';
-      if (!byMeat[m]) byMeat[m] = [];
-      byMeat[m].push(p);
-    });
-
-    const sections = Object.entries(byMeat).sort(([a],[b]) => a.localeCompare(b,'fr')).map(([meat, ps]) => {
-      const inner = ps.map(p => this._prodHTML(p, pool)).join('');
-      return this._sectionHTML('gen_' + meat, `${U.icon('beef',{size:.9})} ${U.esc(meat)}`, inner, ps.length);
-    }).join('');
-
-    App.mount(`
-      <div class="view-title" style="padding-bottom:4px;">
-        <h1 style="font-size:1.3em;">${U.icon('clipboard-list')} Inventaire général</h1>
-      </div>
-      ${this._toolbar()}
-      ${this._filtersHTML()}
-      <div id="invBody">
-        ${sections || '<div class="card empty" style="padding:16px;">Aucun produit ne correspond aux filtres.</div>'}
-      </div>
-      ${this._historyHTML()}`);
-  },
-
-  /* ───── Persistance brouillon (localStorage) ───── */
-
-  _saveDraft() {
-    if (!this._draft) { this._clearDraft(); return; }
-    try {
-      const f = this._draft.filters || { q: '', meats: new Set() };
-      localStorage.setItem('touffu_inv_draft', JSON.stringify({
-        type: this._draft.type,
-        entries: this._draft.entries,
-        touched: [...this._draft.touched],
-        filters: { q: f.q || '', meats: [...(f.meats || [])] },
-        excluded: [...(this._draft.excluded || [])]
-      }));
-    } catch(e) {}
-  },
-  _restoreDraft() {
-    try {
-      const raw = localStorage.getItem('touffu_inv_draft');
-      if (!raw) return false;
-      const d = JSON.parse(raw);
-      if (!d || !d.type) return false;
-      this._draft = {
-        type: d.type,
-        entries: d.entries || {},
-        touched: new Set(d.touched || []),
-        filters: { q: (d.filters || {}).q || '', meats: new Set((d.filters || {}).meats || []) },
-        excluded: new Set(d.excluded || [])
-      };
-      this._secOpen = {};
-      return true;
-    } catch(e) { return false; }
-  },
-  _clearDraft() { try { localStorage.removeItem('touffu_inv_draft'); } catch(e) {} },
-
-  /* ───── Validation d'une ligne (bouton vert) ───── */
-
-  confirmQty(key) {
-    if (!this._draft) return;
-    const [varId, lotId] = key.split(':');
-    const p = Store.state.stockM.find(p => (p.variants||[]).some(v => v.id === varId));
-    const v = p ? (p.variants||[]).find(v => v.id === varId) : null;
-    const l = v ? (v.lots||[]).find(l => l.id === lotId) : null;
-    if (!l) return;
-    const cur = l[this._pool()] || 0;
+    const it = this._find(key);
+    if (!it) return;
+    const cur = U.num(it.l[this._pool()]);
     const inp = document.getElementById(this._domKey(key));
     if (inp) inp.value = cur;
-    this.setQty(key, cur);
-    const btn = document.getElementById(this._domKey(key) + '_btn');
-    if (btn) btn.style.opacity = '.45';
+    this.setQty(key, String(cur));
+    if (!keepFocus && inp) this._focusNext(inp, 1);
   },
-
-  /* ───── Mise à jour en temps réel (sans re-render) ───── */
 
   setQty(key, val) {
     if (!this._draft) return;
-    const qty = Math.max(0, parseFloat(val) || 0);
-    this._draft.entries[key] = qty;
-    this._draft.touched.add(key);
-
-    // Delta inline
-    const dk = this._domKey(key);
-    const [varId, lotId] = key.split(':');
-    const p = Store.state.stockM.find(p => (p.variants||[]).some(v => v.id === varId));
-    const v = p ? (p.variants||[]).find(v => v.id === varId) : null;
-    const l = v ? (v.lots||[]).find(l => l.id === lotId) : null;
-    if (l) {
-      const pool  = this._pool();
-      const cur   = l[pool] || 0;
-      const delta = qty - cur;
-      const dEl = document.getElementById(dk + '_d');
-      if (dEl) {
-        if (delta !== 0) {
-          dEl.textContent = (delta > 0 ? '+' : '') + delta;
-          dEl.style.color = delta > 0 ? 'var(--ok)' : 'var(--alerte)';
-          dEl.style.display = '';
-        } else {
-          dEl.textContent = '';
-          dEl.style.display = 'none';
-        }
-      }
-    }
-
-    // Badge non renseigné
-    const count = this._countUntouched();
-    const badge = document.getElementById('inv-untouched');
-    if (badge) {
-      badge.innerHTML = count > 0
-        ? `<span class="badge warn" style="font-size:.85em;">${U.icon('triangle-alert',{size:.85})} ${count} non renseigné${count>1?'s':''}</span>`
-        : `<span class="badge ok" style="font-size:.85em;">${U.icon('circle-check',{size:.85})} Tout renseigné</span>`;
+    const d = this._draft, it = this._find(key);
+    const s = String(val === undefined || val === null ? '' : val).trim().replace(',', '.');
+    if (s === '' || isNaN(parseFloat(s))) {
+      delete d.entries[key]; delete d.base[key]; d.touched.delete(key);
+    } else {
+      d.entries[key] = Math.max(0, parseFloat(s));
+      if (!d.touched.has(key) || !(key in d.base)) d.base[key] = it ? U.num(it.l[this._pool()]) : 0;   // quantité de l'appli au moment du comptage
+      d.touched.add(key);
     }
     this._saveDraft();
+    this._paintRow(key);
   },
 
-  _countUntouched() {
-    if (!this._draft) return 0;
-    const pool = this._pool();
-    let count = 0;
-    Store.state.stockM.forEach(p => {
-      (p.variants || []).forEach(v => {
-        (v.lots || []).forEach(l => {
-          if ((l[pool] || 0) > 0 && !this._draft.touched.has(this._lotKey(v.id, l.id))) count++;
-        });
-      });
+  /* Mise à jour sur place (pas de redessin : le clavier du téléphone reste ouvert) */
+  _paintRow(key) {
+    if (typeof document === 'undefined' || !document.getElementById) return;
+    const d = this._draft, dk = this._domKey(key);
+    const row = document.getElementById(dk + '_row');
+    const set = d.touched.has(key);
+    if (row && row.classList) { row.classList.toggle('is-set', set); if (set) row.classList.remove('is-done'); }
+    const st = document.getElementById(dk + '_st');
+    if (st) st.innerHTML = set ? `<span class="inv-state ok">saisi, à valider</span>` : '<span class="inv-state">à compter</span>';
+    const dEl = document.getElementById(dk + '_d');
+    if (dEl) {
+      const delta = set ? U.num(d.entries[key]) - U.num(d.base[key]) : 0;
+      dEl.textContent = set && delta ? (delta > 0 ? '+' : '−') + Math.abs(delta) : '';
+      dEl.className = 'inv-delta ' + (delta > 0 ? 'up' : delta < 0 ? 'down' : '');
+    }
+    const n = d.touched.size;
+    const nEl = document.getElementById('inv-nset'); if (nEl) nEl.textContent = n ? '(' + n + ')' : '';
+    const b = document.getElementById('inv-validate'); if (b) b.disabled = !n;
+  },
+
+  clearEntries() {
+    const n = this._draft.touched.size;
+    U.confirm(`Effacer les ${n} saisie${n > 1 ? 's' : ''} pas encore validée${n > 1 ? 's' : ''} ? Le stock n'est pas modifié.`, { title: 'Effacer les saisies', okLabel: 'Effacer', danger: true }).then(ok => {
+      if (!ok) return;
+      const d = this._draft; d.entries = {}; d.base = {}; d.touched = new Set();
+      this._saveDraft(); this.render();
     });
-    return count;
   },
 
-  /* ───── Validation en bloc ───── */
+  /* ───── Persistance du brouillon (cet appareil) ───── */
+
+  _saveDraft() {
+    try {
+      const pack = d => d ? {
+        type: d.type, entries: d.entries, base: d.base, touched: [...d.touched],
+        filters: { q: d.filters.q || '', meats: [...d.filters.meats], locs: [...d.filters.locs], todo: !!d.filters.todo, zero: !!d.filters.zero }
+      } : null;
+      localStorage.setItem('touffu_inv_draft', JSON.stringify({
+        v: 2, open: !!this._isOpen, cur: this._draft ? this._draft.type : null,
+        drafts: { general: pack(this._drafts.general), event: pack(this._drafts.event) }
+      }));
+    } catch (e) {}
+  },
+  /* only = true : restaure seulement si l'inventaire était ouvert (retour sur la page Stock, F5) */
+  _restoreDraft(onlyOpen) {
+    try {
+      const raw = localStorage.getItem('touffu_inv_draft');
+      if (!raw) return false;
+      const j = JSON.parse(raw);
+      if (!j) return false;
+      const unpack = (d, type) => {
+        if (!d) return null;
+        const f = d.filters || {};
+        return { type, entries: d.entries || {}, base: d.base || {}, touched: new Set(d.touched || []),
+          filters: { q: f.q || '', meats: new Set(f.meats || []), locs: new Set(f.locs || []), todo: !!f.todo, zero: !!f.zero } };
+      };
+      let cur, open;
+      if (j.v === 2) {
+        this._drafts = { general: unpack(j.drafts && j.drafts.general, 'general'), event: unpack(j.drafts && j.drafts.event, 'event') };
+        cur = j.cur; open = j.open;
+      } else if (j.type) {   // ancien format (une seule saisie, toujours ouverte)
+        this._drafts = {}; this._drafts[j.type] = unpack(j, j.type); cur = j.type; open = true;
+      } else return false;
+      Object.keys(this._drafts).forEach(k => { if (!this._drafts[k]) delete this._drafts[k]; });
+      if (!cur || !this._drafts[cur]) return false;
+      if (onlyOpen && !open) return false;
+      this._draft = this._drafts[cur];
+      this._isOpen = !!open;
+      return true;
+    } catch (e) { return false; }
+  },
+  _clearDraft() { try { localStorage.removeItem('touffu_inv_draft'); } catch (e) {} },
+  /* Lignes saisies pas encore validées (pour le bouton « Inventaire » de la page Stock) */
+  pendingCount() {
+    if (this._drafts && Object.keys(this._drafts).length) return Object.values(this._drafts).reduce((a, d) => a + (d ? d.touched.size : 0), 0);
+    try {
+      const j = JSON.parse(localStorage.getItem('touffu_inv_draft') || 'null');
+      if (!j) return 0;
+      if (j.v === 2) return ['general', 'event'].reduce((a, k) => a + ((j.drafts && j.drafts[k] && j.drafts[k].touched) || []).length, 0);
+      return (j.touched || []).length;
+    } catch (e) { return 0; }
+  },
+
+  /* ───── Validation (seulement les lignes saisies) ───── */
+
+  _changes() {
+    const d = this._draft, pool = this._pool(), out = [];
+    [...d.touched].forEach(key => {
+      const it = this._find(key);
+      if (!it) return;
+      const now = U.num(it.l[pool]), base = d.base[key] !== undefined ? U.num(d.base[key]) : now;
+      const qty = this.finalQty(d.entries[key], base, now);
+      out.push({ key, ...it, counted: U.num(d.entries[key]), base, now, qty, delta: qty - now, moved: now - base });
+    });
+    return out;
+  },
 
   validate() {
-    if (!this._draft) return;
-    const pool      = this._pool();
-    const untouched = this._countUntouched();
-
-    // Calculer les écarts
-    const changes = [];
-    for (const [key, qty] of Object.entries(this._draft.entries)) {
-      const [varId, lotId] = key.split(':');
-      const p = Store.state.stockM.find(p => (p.variants||[]).some(v => v.id === varId));
-      const v = p ? (p.variants||[]).find(v => v.id === varId) : null;
-      const l = v ? (v.lots||[]).find(l => l.id === lotId) : null;
-      if (!l || !v || !p) continue;
-      const cur   = l[pool] || 0;
-      const delta = qty - cur;
-      if (delta === 0) continue;
-      changes.push({ p, v, l, cur, qty, delta });
-    }
-
-    const changesHTML = changes.length
-      ? `<div style="max-height:280px;overflow-y:auto;border:1px solid var(--ligne);border-radius:6px;padding:6px 10px;">
-          ${changes.map(c => {
-            const sign  = c.delta > 0 ? '+' : '';
-            const color = c.delta > 0 ? 'var(--ok)' : 'var(--alerte)';
-            return `<div class="frow" style="gap:6px;padding:3px 0;border-bottom:1px solid var(--ligne);font-size:.88em;">
-              <span style="flex:1;">${U.esc(c.p.name)} · ${U.esc(Pricing.labelVariant(c.v))}${c.l.lotNumber?' <span class="muted">(lot '+U.esc(c.l.lotNumber)+')</span>':''}</span>
-              <span class="muted">${c.cur} → ${c.qty}</span>
-              <span style="color:${color};font-weight:600;min-width:38px;text-align:right;">${sign}${c.delta}</span>
-            </div>`;
-          }).join('')}
-        </div>`
-      : '<p class="muted" style="margin:8px 0;">Aucun écart — les quantités correspondent au stock actuel.</p>';
-
-    const untouchedHTML = untouched > 0
-      ? `<div class="badge warn" style="margin-top:10px;display:block;font-size:.85em;padding:6px 10px;">${U.icon('triangle-alert',{size:.85})} ${untouched} ligne${untouched>1?'s':''} non renseignée${untouched>1?'s':''} — elles ne seront pas modifiées.</div>`
-      : '';
-
-    const typeLabel = this._draft.type === 'event' ? 'Stock événement' : 'Stock général';
-
+    if (!this._draft || !this._draft.touched.size) return;
+    const list = this._changes();
+    const diff = list.filter(c => c.delta !== 0);
+    const moved = list.filter(c => c.moved !== 0);
+    const P = this.POOLS[this._draft.type];
+    const rows = diff.map(c => `<div class="inv-chg">
+        <span>${U.esc(c.p.name)} · ${U.esc(Pricing.labelVariant(c.v))}${c.l.lotNumber ? ' <span class="muted">(lot ' + U.esc(c.l.lotNumber) + ')</span>' : ''}</span>
+        <span class="muted num">${c.now} → ${c.qty}</span>
+        <span class="num inv-delta ${c.delta > 0 ? 'up' : 'down'}">${c.delta > 0 ? '+' : '−'}${Math.abs(c.delta)}</span>
+      </div>`).join('');
+    const skus = [...new Set(list.flatMap(c => this.skusOf(c.p, c.v)))];
+    const canSite = Woo._canPush() && Woo.stockItems(skus).length;
     U.modal({
-      title: 'Valider l\'inventaire',
+      title: 'Valider ce qui est compté',
       wide: true,
-      body: `<p class="muted" style="margin-bottom:10px;">${typeLabel} · <b>${changes.length}</b> ajustement${changes.length!==1?'s':''} à appliquer</p>
-        ${changesHTML}${untouchedHTML}`,
-      okLabel: changes.length ? 'Confirmer et mettre à jour' : 'Fermer',
+      body: `<p class="muted" style="margin-bottom:10px;">${U.esc(P.label)} · <b>${list.length}</b> ligne${list.length > 1 ? 's' : ''} comptée${list.length > 1 ? 's' : ''} · <b>${diff.length}</b> écart${diff.length > 1 ? 's' : ''}. Le reste du stock n'est pas touché.</p>
+        ${diff.length ? `<div class="inv-chg-list">${rows}</div>` : '<p class="muted">Aucun écart : tout ce qui est compté correspond à l\'appli. Les lignes passent quand même en « compté ».</p>'}
+        ${moved.length ? `<p class="muted help" style="margin-top:10px;">${U.icon('info')} ${moved.length} ligne${moved.length > 1 ? 's ont' : ' a'} bougé depuis le comptage (vente, commande…) : c'est pris en compte dans le résultat.</p>` : ''}
+        ${canSite ? `<p class="muted help" style="margin-top:6px;">${U.icon('globe')} Ensuite, tu pourras envoyer au site le stock de ces produits seulement.</p>` : ''}`,
+      okLabel: diff.length ? `Enregistrer ${diff.length} écart${diff.length > 1 ? 's' : ''}` : 'Marquer comme compté',
       onOk: () => {
-        if (changes.length) this._applyChanges(changes, pool);
-        else U.closeModal();
+        const r = this.commit();
+        U.closeModal();
+        this.render();
+        if (r && r.skus.length && Woo._canPush() && Woo.stockItems(r.skus).length) this._askSite(r);
+        else U.toast(`Inventaire enregistré : ${r.checked} ligne${r.checked > 1 ? 's' : ''} comptée${r.checked > 1 ? 's' : ''}, ${r.changes} écart${r.changes > 1 ? 's' : ''}.`);
       }
     });
   },
 
-  _applyChanges(changes, pool) {
-    const now = Date.now();
-    changes.forEach(c => { c.l[pool] = c.qty; c.l.lastInv = now; });
-    // Historique
+  /* Applique les lignes saisies du stock en cours. Renvoie { checked, changes, skus }. L'inventaire reste ouvert pour la suite. */
+  commit() {
+    const d = this._draft;
+    if (!d || !d.touched.size) return { checked: 0, changes: 0, skus: [] };
+    const pool = this._pool(), stampK = this._stamp(), now = Date.now();
+    const list = this._changes();
+    let changes = 0;
+    list.forEach(c => {
+      if (c.delta !== 0) { c.l[pool] = c.qty; changes++; }
+      c.l[stampK] = now; c.l.lastInv = now;
+    });
+    const skus = [...new Set(list.flatMap(c => this.skusOf(c.p, c.v)))];
+    // SKU à envoyer au site : seulement ceux que l'envoi saura traiter (SKU connu, pas exclu du site)
     const S = Store.state.settings;
+    const sendable = new Set(Woo.stockItems(skus).map(i => i.sku.toUpperCase()));
+    const keep = skus.filter(s => sendable.has(s));
+    S.inventoryWoo = [...new Set([...(S.inventoryWoo || []), ...keep])];
     if (!S.inventoryHistory) S.inventoryHistory = [];
-    const meatTypes = [...new Set(changes.map(c => c.p.meatType || 'Autre'))];
-    S.inventoryHistory.unshift({ date: now, type: pool, meatTypes, count: changes.length });
-    if (S.inventoryHistory.length > 20) S.inventoryHistory.length = 20;
+    S.inventoryHistory.unshift({ date: now, type: pool, meatTypes: [...new Set(list.map(c => c.p.meatType || 'Autre'))], count: changes, checked: list.length, skus: keep });
+    if (S.inventoryHistory.length > 30) S.inventoryHistory.length = 30;
+    d.entries = {}; d.base = {}; d.touched = new Set();
     Store.save('stockM');
     Store.save('settings');
-    Store.log('inventaire', `Inventaire ${pool === 'qtyEvent' ? 'événement' : 'général'} — ${changes.length} ajustement${changes.length>1?'s':''}`, null);
-    this._clearDraft();
-    U.closeModal();
-    U.toast(`Inventaire appliqué — ${changes.length} lot${changes.length>1?'s':''} mis à jour.`);
-    this.close();
+    Store.log('inventaire', `Inventaire ${pool === 'qtyEvent' ? 'stock événement' : 'box'} — ${list.length} ligne${list.length > 1 ? 's' : ''} comptée${list.length > 1 ? 's' : ''}, ${changes} écart${changes > 1 ? 's' : ''}`, null);
+    this._saveDraft();
+    return { checked: list.length, changes, skus: keep };
+  },
+
+  /* ───── Envoi au site : uniquement les produits comptés ───── */
+
+  async _askSite(r) {
+    const names = new Map(Woo.lines().map(l => [l.sku.toUpperCase(), l.name]));
+    const items = Woo.stockItems(r.skus);
+    const list = items.slice(0, 30).map(i => `<li><b>${U.esc(names.get(i.sku.toUpperCase()) || i.sku)}</b> <span class="muted">(${U.esc(i.sku)})</span> → <b class="num">${i.stock}</b></li>`).join('');
+    const ok = await U.ask({
+      title: 'Inventaire enregistré. Mettre le site à jour ?',
+      okLabel: `Envoyer ces ${items.length} produit${items.length > 1 ? 's' : ''} au site`, cancelLabel: 'Plus tard',
+      html: `<p style="margin:0 0 8px;">${r.checked} ligne${r.checked > 1 ? 's' : ''} comptée${r.checked > 1 ? 's' : ''}, ${r.changes} écart${r.changes > 1 ? 's' : ''}. Le site WooCommerce recevrait le stock de <b>ces produits seulement</b> :</p>
+        <ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}${items.length > 30 ? '<li class="muted">…</li>' : ''}</ul>
+        <p class="muted" style="margin:0;font-size:.85rem;">Les autres produits du site ne bougent pas. « Plus tard » : le bouton « Envoyer au site » reste en haut de l'inventaire.</p>`
+    });
+    if (ok) this.pushSite(r.skus);
+  },
+
+  /* skus absent = tout ce qui a été compté et pas encore envoyé */
+  async pushSite(skus) {
+    const S = Store.state.settings;
+    const want = (skus || S.inventoryWoo || []).map(s => String(s).toUpperCase());
+    if (!want.length) return null;
+    if (!skus) {
+      const ok = await U.confirm(`Envoyer au site le stock des <b>${want.length}</b> produit${want.length > 1 ? 's' : ''} comptés depuis le dernier envoi ? Les autres produits du site ne bougent pas.`, { title: 'Envoyer l\'inventaire au site', okLabel: 'Envoyer' });
+      if (!ok) return null;
+    }
+    const data = await Woo.pushStock(want);
+    if (data) {
+      // reçus, déjà justes, ou inconnus du site (ils ne passeraient jamais) : on les retire de la liste
+      const gone = new Set([...(data.updated || []), ...(data.unchanged || []), ...(data.notFound || [])].map(s => String(s).toUpperCase()));
+      S.inventoryWoo = (S.inventoryWoo || []).filter(s => !gone.has(String(s).toUpperCase()));
+      Store.save('settings');
+      if (this._draft && this._isOpen && typeof App !== 'undefined' && App.current === 'stock') this.render();
+    }
+    return data;
   },
 
   close() {
+    const n = this._draft ? this._draft.touched.size : 0;
+    this._isOpen = false;
+    this._saveDraft();
     this._draft = null;
-    this._clearDraft();
+    if (n) U.toast(`${n} saisie${n > 1 ? 's' : ''} gardée${n > 1 ? 's' : ''} sur cet appareil : bouton « Inventaire » pour reprendre.`);
     Stock.render();
   }
 };

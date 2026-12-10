@@ -1,0 +1,114 @@
+/* ============================================================
+   INVENTAIRE EN PLUSIEURS FOIS (2026-12-10, js/inventaire.js)
+   Mise en page seulement : couleurs, rayons et ombres viennent des variables de
+   css/style.css et css/glass.css (DESIGN.md §2 et §4).
+   ============================================================ */
+
+.inv-title { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; justify-content: space-between; }
+.inv-title p { margin: 4px 0 0; }
+
+/* ---------- Barre collée en haut : retour, progression, valider, envoyer au site ---------- */
+:root[data-theme] .card.inv-bar {
+  position: sticky; top: var(--inv-top, 100px); z-index: 40;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  padding: 10px 14px; background: var(--glass-strong);
+}
+.inv-prog { flex: 1 1 220px; min-width: 180px; }
+.inv-prog-txt { font-size: .9rem; margin-bottom: 5px; }
+.inv-prog-bar { height: 8px; border-radius: 999px; background: var(--well); overflow: hidden; }
+.inv-prog-bar span { display: block; height: 100%; border-radius: inherit; background: var(--ok); transition: width .6s var(--ease); }
+
+/* ---------- Filtres : recherche, emplacements, viandes ---------- */
+.inv-filters { display: grid; gap: 10px; padding: 12px 14px; }
+.inv-filters input[type=search] { width: 100%; box-sizing: border-box; }
+.inv-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.inv-lbl { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--gris); margin-right: 4px; min-width: 86px; }
+:root[data-theme] .inv-chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 12px;
+  border-radius: 999px; border: 1px solid var(--glass-border); background: var(--glass-soft); color: var(--texte);
+  font: inherit; font-size: .88rem; cursor: pointer; box-shadow: none;
+  transition: transform .18s var(--ease), box-shadow .18s var(--ease);
+}
+:root[data-theme] .inv-chip:hover { transform: translateY(-1px); box-shadow: var(--glass-shadow); }
+:root[data-theme] .inv-chip .num { font-size: .78rem; color: var(--gris); }
+:root[data-theme] .inv-chip.full { border-color: var(--ok); }
+:root[data-theme] .inv-chip.on { background: var(--caramel); border-color: var(--caramel); color: #fff; }
+:root[data-theme] .inv-chip.on .num { color: rgba(255, 255, 255, .85); }
+.inv-chip .ico { width: 14px; height: 14px; }
+.inv-check { display: inline-flex; align-items: center; gap: 8px; font-size: .88rem; margin-right: 14px; cursor: pointer; }
+
+/* ---------- Groupes (viande ou emplacement) et produits ---------- */
+.inv-group { padding: 12px 14px; }
+.inv-group-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.inv-group-head h2 { margin: 0; font-size: 1.05rem; display: flex; align-items: center; gap: 8px; }
+.inv-prod { border-top: 1px solid var(--line); padding: 8px 0 4px; }
+.inv-prod:first-of-type { border-top: 0; }
+.inv-prod-head { font-size: .95rem; margin: 0 0 4px; display: flex; gap: 8px; align-items: center; }
+
+/* Une ligne = un lot : ce que c'est | stock de l'appli | « = » | champ compté (+ écart) */
+.inv-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 64px 48px 112px; align-items: center; gap: 10px;
+  padding: 7px 8px; margin: 3px 0; border-radius: var(--radius-sm, 10px); background: var(--well);
+  border: 1px solid transparent;
+}
+.inv-row.is-set { border-color: var(--ok); }
+.inv-row.is-done { opacity: .72; }
+.inv-var { font-weight: 600; font-size: .93rem; }
+.inv-meta { font-size: .78rem; margin-top: 1px; }
+.inv-state { font-weight: 600; color: var(--warn); }
+.inv-state.ok { color: var(--ok); }
+.inv-state .ico { width: 12px; height: 12px; vertical-align: -1px; }
+.inv-cur { text-align: center; line-height: 1.1; }
+.inv-cur small { display: block; font-size: .68rem; color: var(--gris); text-transform: uppercase; letter-spacing: .04em; }
+.inv-cur b { font-size: 1.25rem; }
+:root[data-theme] .inv-same {
+  height: 44px; width: 48px; border-radius: 12px; border: 1px solid var(--ok); background: transparent; color: var(--ok);
+  display: inline-flex; align-items: center; justify-content: center; gap: 2px; cursor: pointer; font: inherit; font-weight: 700; box-shadow: none; padding: 0;
+}
+:root[data-theme] .inv-same:hover { background: var(--ok); color: #fff; }
+.inv-same .ico { width: 15px; height: 15px; }
+.inv-in { position: relative; }
+:root[data-theme] .inv-qty {
+  width: 100%; box-sizing: border-box; height: 48px; text-align: center; font-size: 1.3rem; font-weight: 700;
+  border-radius: 12px; border: 2px solid var(--caramel);
+}
+.inv-row.is-set .inv-qty { border-color: var(--ok); }
+.inv-qty::placeholder { font-size: .85rem; font-weight: 500; color: var(--gris); }
+.inv-delta { position: absolute; top: -9px; right: 4px; font-size: .72rem; font-weight: 700; padding: 0 5px; border-radius: 999px; background: var(--glass-strong); line-height: 1.5; }
+.inv-delta:empty { display: none; }
+.inv-delta.up { color: var(--ok); }
+.inv-delta.down { color: var(--alerte); }
+
+.inv-foot { justify-content: flex-end; margin: 4px 0 10px; }
+
+/* ---------- Fenêtre de validation : liste des écarts ---------- */
+.inv-chg-list { max-height: 300px; overflow-y: auto; border-radius: 12px; background: var(--well); padding: 4px 12px; }
+.inv-chg { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
+.inv-chg:last-child { border-bottom: 0; }
+.inv-chg > span:first-child { flex: 1; min-width: 0; }
+.inv-chg .inv-delta { position: static; background: none; min-width: 40px; text-align: right; font-size: .9rem; }
+
+/* ---------- Historique ---------- */
+.inv-hist { margin-top: 10px; padding: 0; }
+.inv-hist summary { padding: 12px 14px; font-weight: 700; }
+.inv-hist-body { padding: 0 14px 10px; }
+.inv-hist-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: .86rem; }
+.inv-hist-what { flex: 1; min-width: 120px; }
+
+/* ---------- Téléphone : le nom sur toute la largeur, puis Appli | = | compté sur une ligne ---------- */
+@media (max-width: 860px) {
+  :root[data-theme] .card.inv-bar { padding: 8px 10px; gap: 8px; }
+  .inv-prog { order: -1; flex-basis: 100%; }
+  .inv-bar .btn-cta { flex: 1; }
+  .inv-lbl { min-width: 0; flex-basis: 100%; }
+  .inv-row { grid-template-columns: 1fr 56px 52px 104px; grid-template-areas: "what what what what" "x cur same in"; row-gap: 6px; }
+  .inv-what { grid-area: what; }
+  .inv-cur { grid-area: cur; }
+  .inv-same { grid-area: same; }
+  .inv-in { grid-area: in; }
+  :root[data-theme] .inv-same { height: 48px; width: 52px; }
+  :root[data-theme] .inv-qty { height: 52px; font-size: 1.35rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .inv-prog-bar span, :root[data-theme] .inv-chip { transition: none; }
+}
