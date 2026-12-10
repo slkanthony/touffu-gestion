@@ -696,6 +696,24 @@ const App = {
           <span class="hero-mini"><span>Marge brute</span><b>${U.eur(HR.marge)}</b></span><span class="hero-mini"><span>Bénéfice net</span><b>${U.eur(HR.net)}</b></span><span class="hero-mini"><span>Ventes</span><b>${HR.n}</b></span></div>
         <div class="hero-chart"><canvas id="chartHero"></canvas></div>
       </section>`;
+    /* Profil équipe (2026-12-10) : pas de chiffres d'affaires ni de marges (avant : floutés). À la place, les raccourcis de son travail. */
+    const T = this.isTeam;
+    const teamHTML = !T ? '' : (() => {
+      const me = typeof Team !== 'undefined' ? Team.meId() : '';
+      const todoN = typeof Todo !== 'undefined' ? Todo.list().filter(t => t.status !== 'done' && (Todo.to(t) === me || Todo.to(t) === '*')).length : 0;
+      const invN = typeof Inventaire !== 'undefined' && Inventaire.pendingCount ? Inventaire.pendingCount() : 0;
+      const go = (js, ico, label, sub, n) => `<button type="button" class="team-go" onclick="${js}">${U.icon(ico)}<span><b>${label}</b><small class="muted">${sub}</small></span>${n ? `<span class="badge warn num">${n}</span>` : ''}</button>`;
+      return `<section class="card team-home">
+        <h2>${U.icon('hand')} Raccourcis</h2>
+        <div class="team-go-grid">
+          ${go("Stock.tab='mastication';App.go('stock')", 'package', 'Stock', 'lots, transferts box ⇄ événement')}
+          ${go("App.go('stock');setTimeout(()=>Inventaire.open(),0)", 'clipboard-list', 'Inventaire', 'compter en plusieurs fois', invN)}
+          ${go("Equipe.go('taches')", 'notebook-pen', 'Tâches', 'ma to-do et celle de l’équipe', todoN)}
+          ${go("App.go('reception')", 'package', 'Réception', 'commandes à recevoir')}
+          ${go("App.go('params')", 'settings', 'Emplacements', 'ranger le stock événement')}
+        </div>
+      </section>`;
+    })();
     // Commandes du site en attente (paniers créés depuis WooCommerce) : les plus récentes d'abord
     const wooList = (st.baskets || []).filter(b => b.woo && !b.woo.cancelled).sort((a, b) => (b.ts || 0) - (a.ts || 0));
     const wooTot = r => U.num(r.woo.total) || (r.items || []).reduce((a, b) => a + U.num(b.price) * U.num(b.qty), 0) * (1 - Math.min(99, U.num(r.reduction)) / 100) + (U.num(r.livraison) > 0 ? U.num(r.livraison) : 0);
@@ -757,13 +775,13 @@ const App = {
       <div class="view-title"><h1>${this.role === 'team' ? "Bonjour l'équipe" : this.role === 'viewer' ? 'Bienvenue' : 'Bonjour Antho'}</h1><span class="sub">${new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
         <span class="dash-apps"><a class="btn btn-ghost fit" style="text-decoration:none" href="#/agenda">${U.icon('calendar')} Agenda</a><a class="btn btn-ghost fit" style="text-decoration:none" href="#/caisse">${U.icon('euro')} Caisse</a></span></div>
       ${Backup.dashAlert()}
-      <div class="dash-top">${heroHTML}${wooHTML}</div>
+      <div class="dash-top">${T ? teamHTML : heroHTML}${wooHTML}</div>
       <div class="grid c4">
-        <div class="kpi sensitive" onclick="Stock.tab='mastication';App.go('stock')"><div class="v">${U.eur(valAchat)}</div><div class="l">Valeur stock (achat)</div></div>
-        <div class="kpi good sensitive" onclick="Stock.tab='mastication';App.go('stock')"><div class="v">${U.eur(valVente)}</div><div class="l">Valeur stock (vente TTC)</div></div>
+        ${T ? '' : `<div class="kpi sensitive" onclick="Stock.tab='mastication';App.go('stock')"><div class="v">${U.eur(valAchat)}</div><div class="l">Valeur stock (achat)</div></div>
+        <div class="kpi good sensitive" onclick="Stock.tab='mastication';App.go('stock')"><div class="v">${U.eur(valVente)}</div><div class="l">Valeur stock (vente TTC)</div></div>`}
         <div class="kpi info2" onclick="Stock.tab='mastication';App.go('stock')"><div class="v">${nbProduits}</div><div class="l">Produits (${enStock} en stock)</div></div>
         <div class="kpi ${lowCount ? 'warn' : 'good'}" onclick="Stock.tab='faible';App.go('stock')"><div class="v">${lowCount}</div><div class="l">Alertes stock (seuils atteints)</div></div>
-        <div class="kpi kpi-fullblur ${!dluoScope ? '' : alerts.length ? 'bad' : 'good'}" onclick="Stock.tab='peremptions';App.go('stock')"><div class="v">${dluoScope ? alerts.length : '—'}</div><div class="l">Dates critiques (DLUO ≤ ${S.dluoAlertDays} j)</div></div>
+        <div class="kpi ${T ? '' : 'kpi-fullblur'} ${!dluoScope ? '' : alerts.length ? 'bad' : 'good'}" onclick="Stock.tab='peremptions';App.go('stock')"><div class="v">${dluoScope ? alerts.length : '—'}</div><div class="l">Dates critiques (DLUO ≤ ${S.dluoAlertDays} j)</div></div>
       </div>
 
       <div class="card mt dash-scope-bar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
@@ -804,7 +822,7 @@ const App = {
         </div>
       </details>
 
-      <div class="grid c2 mt">
+      ${T ? '' : `<div class="grid c2 mt">
         <details class="fold dash-section" ${this._dashValMeatOpen ? 'open' : ''} ontoggle="App._dashValMeatOpen=this.open">
           <summary><span>🥩 Valorisation par type de viande</span></summary>
           <div class="fold-body">
@@ -848,7 +866,7 @@ const App = {
         <p class="muted help">Mastication (achat-revente) vs accessoires (fait main). Chaque article compte dans son activité ; frais et charges fixes communs répartis au prorata du CA (entretien/amortissement UV → accessoires). La somme des deux = le bénéfice net global.</p>
         ${(() => { const as = st.sales.filter(x => !x.cancelled); const chg = Compta.chargesPeriod('0000-01-01', '9999-12-31'); const mc = new Set(as.map(x => U.monthKey(x.ts)).concat(Object.keys(chg.byMonth))).size || 1; return Stats._activityTable(Pricing.activityPnL(as, mc, chg)); })()}
         </div>
-      </details>
+      </details>`}
 
 `);
 

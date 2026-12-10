@@ -181,16 +181,16 @@ const Woo = {
   trackSale(items) {
     const skus = items.filter(i => i.kind !== 'C' && String(i.sku || '').trim()).map(i => String(i.sku).trim().toUpperCase());
     if (!skus.length) return;
-    const S = Store.state.settings;
+    const S = Store.state.inventory;   // clé « inventory » : l'équipe peut l'enregistrer (2026-12-10)
     if (!S.wooStockPending) S.wooStockPending = [];
     skus.forEach(s => { if (!S.wooStockPending.includes(s)) S.wooStockPending.push(s); });
-    Store.save('settings');
+    Store.save('inventory');
     const mode = this.stockMode();
     if (mode === 'auto') this._autoPush();
     else if (mode === 'ask') this._askPush(skus);
   },
   exportPending() {
-    const pending = Store.state.settings.wooStockPending || [];
+    const pending = Store.state.inventory.wooStockPending || [];
     if (!pending.length) return;
     const pendingSet = new Set(pending.map(s => s.toUpperCase()));
     const prevSel = this._sel;
@@ -203,8 +203,8 @@ const Woo = {
   },
   async clearPending() {
     if (!await U.confirm('Marquer ces produits comme importés dans WooCommerce (effacer la liste) ?', { title: 'Mise à jour site', okLabel: 'Oui, marquer synchronisés' })) return;
-    Store.state.settings.wooStockPending = [];
-    Store.save('settings');
+    Store.state.inventory.wooStockPending = [];
+    Store.save('inventory');
     this.render();
     U.toast('Site marqué à jour — liste effacée.');
   },
@@ -279,9 +279,9 @@ const Woo = {
       const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'stock', items } });
       if (error || !data || !data.ok) throw new Error((data && data.error) || (error && error.message) || 'erreur inconnue');
       const done = new Set([...data.updated, ...data.unchanged].map(s => String(s).toUpperCase()));
-      const S = Store.state.settings;
+      const S = Store.state.inventory;
       // Seuls les SKU envoyés ET pris en compte quittent la liste (une vente faite pendant l'envoi reste dedans)
-      if ((S.wooStockPending || []).some(s => done.has(s.toUpperCase()))) { S.wooStockPending = S.wooStockPending.filter(s => !done.has(s.toUpperCase())); Store.save('settings'); }
+      if ((S.wooStockPending || []).some(s => done.has(s.toUpperCase()))) { S.wooStockPending = S.wooStockPending.filter(s => !done.has(s.toUpperCase())); Store.save('inventory'); }
       this.lastPush = { at: Date.now(), ...data, err: '' };
       const pb = [];
       if (data.notFound.length) pb.push(`${data.notFound.length} SKU introuvable${data.notFound.length > 1 ? 's' : ''} sur le site (${data.notFound.slice(0, 4).join(', ')}${data.notFound.length > 4 ? '…' : ''})`);
@@ -299,7 +299,7 @@ const Woo = {
     }
   },
   pushPending(opts) {
-    const pending = Store.state.settings.wooStockPending || [];
+    const pending = Store.state.inventory.wooStockPending || [];
     if (!pending.length) return null;
     return this.pushStock(pending, opts);
   },
@@ -1502,7 +1502,7 @@ const Woo = {
     const excludedCount = inCat.filter(l => this._isExcluded(l.sku)).length;
     const exportable = inCat.length - excludedCount;
     const exportLabel = selCount > 0 ? `⬇️ Exporter le CSV (${selCount} sélectionné(s))` : `⬇️ Exporter le CSV pour WooCommerce (${exportable} produit${exportable > 1 ? 's' : ''})`;
-    const pendingWoo = Store.state.settings.wooStockPending || [];
+    const pendingWoo = Store.state.inventory.wooStockPending || [];
 
     App.mount(`
       <div class="view-title"><h1>Synchro — Site & SumUp</h1><span class="sub">liaison par SKU · prix & stock</span></div>

@@ -147,6 +147,8 @@ Avec la clé *Lecture/Écriture* de l'étape 3, l'appli envoie le **stock** au s
 
 **À faire une fois** : coller `supabase_equipe_2026-12-09.sql` dans Supabase → SQL Editor → Run. Sans ça, le profil équipe ne peut pas enregistrer ses tâches ni ses demandes d'étiquettes (l'admin, lui, peut déjà).
 
+**À faire une fois aussi (2026-12-10)** : coller `supabase_equipe_inventaire_2026-12-10.sql` de la même façon. Il autorise le profil équipe à enregistrer l'inventaire et les emplacements (Paramètres → Emplacements inventaire). Sans ça, l'équipe voit l'inventaire mais le serveur refuse de l'enregistrer.
+
 - **Pastilles** : chaque compte apparaît tout seul dans la page **Équipe** à sa première connexion (prénom deviné depuis l'adresse). Clique sur ta pastille pour changer ton prénom, ta couleur ou mettre une photo. L'admin peut ajouter un membre sans compte, ou plusieurs membres sur un même compte partagé (chacun choisit alors « c'est moi » sur son appareil).
 - **Tâches** : libres ou liées à un produit / un lot, pour une personne, pour toute l'équipe ou pour soi. La cloche prévient quand quelqu'un d'autre te confie ou modifie une tâche.
 - **Étiquettes** : bouton étiquette en haut à droite → on tape le produit → on touche le lot → on met les quantités par conditionnement → « Envoyer ». L'admin reçoit la demande dans la cloche (et en alerte de l'ordinateur si elle est activée dans Équipe → Étiquettes). « Copier » donne le texte à coller dans le skill d'impression. « Étiquettes faites » peut entrer les quantités en stock sur le lot (créé s'il n'existe pas, inscrit dans le tri de l'achat s'il vient d'un achat pas encore rangé) ; modifier ensuite les quantités ne corrige que la différence. Annulable avec « Annuler ».

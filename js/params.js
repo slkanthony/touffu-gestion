@@ -15,6 +15,7 @@ const Params = {
   _importOpen: false,
   _varFilter: null,
   render() {
+    if (window.App && App.isTeam) return this.renderTeam();
     const S = Store.state.settings;
     const vp = S.variantPresets || { gram: [], piece: [], size: [] };
     // Ordre déplaçable des blocs de Réglages financiers (↑↓). Stocké dans S.finOrder ; les blocs absents/nouveaux sont ajoutés à la fin.
@@ -472,6 +473,29 @@ const Params = {
     if (Store.remote && App.role === 'admin') this.loadConnexions();
   },
 
+  /* Profil équipe (2026-12-10) : seulement ce que l'équipe peut vraiment modifier. Les réglages (prix, TVA, SKU…) restent à l'admin :
+     avant, l'équipe voyait toute la page et chaque modification était refusée. */
+  renderTeam() {
+    App.mount(`
+      <div class="view-title" style="justify-content:center;text-align:center;">
+        <div><h1>Paramètres</h1><span class="sub">profil équipe</span></div>
+      </div>
+      <details class="fold card params-fold" open>
+        <summary><h2 style="display:inline;">${U.icon('clipboard-list',{size:1})} Emplacements inventaire</h2> <span class="muted">(colonnes et boîtes du stock événement)</span></summary>
+        <div class="fold-body">${Inventaire.locsCard()}</div>
+      </details>
+      <div class="card">
+        <h2>${U.icon('clipboard-list',{size:1})} Inventaire</h2>
+        <p class="muted help">Compte le box ou le stock événement, par type de viande ou par emplacement, en plusieurs fois.</p>
+        <button class="btn-cta" onclick="App.go('stock');setTimeout(()=>Inventaire.open(),0)">Ouvrir l'inventaire</button>
+      </div>
+      ${Store.remote ? `<div class="card">
+          <p class="muted mb0">Connecté(e) : <b>${U.esc(Store.session?.user?.email || '')}</b> &middot; Équipe (stock, inventaire, emplacements)</p>
+          <p class="muted help">Les réglages de prix, de TVA et de SKU sont gérés par Antho.</p>
+          <button class="btn-ghost mt" onclick="Store.logout()">Se déconnecter</button>
+        </div>` : ''}
+    `);
+  },
   _setJournalUser(v) { Params._journalUser = v; App.rerender(); },
   _connUser: 'all',
   _setConnUser(v) { Params._connUser = v; Params.loadConnexions(); },

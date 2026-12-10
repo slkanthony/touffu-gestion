@@ -5,7 +5,8 @@
                  journal + instantanés quotidiens, temps réel)
    ============================================================ */
 const Store = {
-  DOMAINS: ['settings', 'catalogM', 'stockM', 'materials', 'catalogA', 'consumables', 'sales', 'clients', 'baskets', 'purchases', 'receptions', 'bank', 'journal', 'meta', 'panLearn', 'team', 'todos', 'labels'],   // team / todos / labels : membres, tâches et demandes d'étiquettes (equipe.js, 2026-12-09) ; panLearn : ce que le générateur de paniers apprend d'Antho (2026-11-19)
+  DOMAINS: ['settings', 'catalogM', 'stockM', 'materials', 'catalogA', 'consumables', 'sales', 'clients', 'baskets', 'purchases', 'receptions', 'bank', 'journal', 'meta', 'panLearn', 'team', 'todos', 'labels', 'inventory'],   // inventory (2026-12-10) : emplacements, tournées d'inventaire, SKU à renvoyer au site — sorti de settings pour que l'équipe puisse l'enregistrer
+    // team / todos / labels : membres, tâches et demandes d'étiquettes (equipe.js, 2026-12-09) ; panLearn : ce que le générateur de paniers apprend d'Antho (2026-11-19)
   state: null,
   sb: null,            // client supabase
   session: null,
@@ -69,10 +70,16 @@ const Store = {
         sumupLinks: {}, // liaisons manuelles {SKU appli: identifiant de la ligne SumUp (Variant id, sinon Item id)} : SumUp reçoit le SKU de l'appli à l'import — voir Woo.openSumupLink
         wooLinks: {},// liaisons manuelles {SKU appli: ID de la fiche du site} : fiche du site à laquelle on remplace l'UGS (l'appli reste prioritaire) — voir Woo.openLink
         wooExclude: [], // SKU exclus DÉFINITIVEMENT de l'export WooCommerce (produits événement-only, tests…) — jamais envoyés au site
-        wooStockPending: [], // SKU vendus en direct, à resynchroniser sur le site WooCommerce
         links: [{ id: 'caisse', emoji: '🧾', label: 'Caisse', url: 'https://touffu-caisse.duckdns.org/#/calculette' }], // 🔗 Mes liens (Paramètres) : {id, emoji, label, url} — « caisse » est verrouillé (bouton dans Ventes, seule l'adresse change)
-        sumupExclude: [], // SKU (majuscules) exclus DÉFINITIVEMENT de l'export SumUp (ex: sachets 500g+ jamais emmenés sur les marchés) — jamais proposés à l'export
-        inventoryLocations: [] // emplacements de rangement pour l'inventaire rapide : [{id,name,type:'column'|'box',floors,products:[prodId]}]
+        sumupExclude: [] // SKU (majuscules) exclus DÉFINITIVEMENT de l'export SumUp (ex: sachets 500g+ jamais emmenés sur les marchés) — jamais proposés à l'export
+      },
+      /* Inventaire et envoi du stock au site (2026-12-10) : clé à part, que le profil équipe a le droit d'enregistrer (avant, dans settings → refusé à l'équipe). */
+      inventory: {
+        inventoryLocations: [], // emplacements de rangement du stock événement : [{id,name,type:'column'|'box',floors,products:[prodId]}]
+        inventoryRounds: {},    // tournée en cours par stock : { general: { start }, event: { start } }
+        inventoryWoo: [],       // SKU comptés à l'inventaire, pas encore envoyés au site
+        inventoryHistory: [],   // 30 derniers inventaires validés
+        wooStockPending: []     // SKU vendus en direct, à resynchroniser sur le site WooCommerce
       },
       catalogM: [],    // produits mastication (tarification) — voir pricing.js
       stockM: [],      // stock mastication : {id, catalogId, name, meatType, variants:[{id,label,mode,value,priceTTC,lots:[{id,lotNumber,dluo,qtyGeneral,qtyEvent,costUnit}]}]}
@@ -133,6 +140,7 @@ const Store = {
       }
     }
     this.state = this.merge(parsed);
+    setTimeout(() => { try { this._afterInventoryMigration(); } catch (e) { console.error(e); } }, 0);
   },
 
   /* Rôle du compte connecté (app_metadata.role) : 'admin' (ou absent, ancien fonctionnement), 'team', 'viewer'. Point d'entrée unique (audit sécurité 2026-11-16). */
@@ -170,7 +178,7 @@ const Store = {
   },
 
   _saveSeq: 0,
-  DOMAIN_NAMES: { stockM: 'stock mastication', catalogM: 'fiches Prix mastication', catalogA: 'accessoires', materials: 'matières premières', consumables: 'consommables', settings: 'réglages', sales: 'ventes', clients: 'clients', baskets: 'paniers en attente', purchases: 'achats', journalAdmin: 'copies d’annulation des achats', receptions: 'réception des commandes', team: 'membres de l’équipe', todos: 'tâches de l’équipe', labels: 'demandes d’étiquettes', journal: 'journal', meta: 'infos techniques' },
+  DOMAIN_NAMES: { stockM: 'stock mastication', catalogM: 'fiches Prix mastication', catalogA: 'accessoires', materials: 'matières premières', consumables: 'consommables', settings: 'réglages', sales: 'ventes', clients: 'clients', baskets: 'paniers en attente', purchases: 'achats', journalAdmin: 'copies d’annulation des achats', receptions: 'réception des commandes', team: 'membres de l’équipe', todos: 'tâches de l’équipe', labels: 'demandes d’étiquettes', inventory: 'inventaire et emplacements', journal: 'journal', meta: 'infos techniques' },
   /* VERSIONS (audit A1, 2026-11-16) : chaque clé de `app_state` porte un numéro `rev` qui avance à chaque écriture (voir supabase_versions_2026-11-16.sql).
      · Au chargement on lit d'abord seulement les numéros (quelques octets) et on ne télécharge que les clés qui ont changé ;
      · à l'enregistrement on renvoie le numéro qu'on avait chargé : si un autre appareil a écrit entre-temps, la base refuse TOUT (voir flush / _onConflict). */
@@ -218,6 +226,7 @@ const Store = {
     if (this.isAdmin() && typeof Visite !== 'undefined' && this.state.meta.viewerVer !== Visite.VER) setTimeout(() => { try { Visite.publishAll(); } catch (e) { console.error(e); } }, 1500);   // copie nettoyée du compte visite : première publication (ou règles changées)
     if (!isViewer && role !== 'team') setTimeout(() => { try { if (typeof Achats !== 'undefined') Achats.syncReceptions(); } catch (e) { console.error(e); } }, 0);   // admin : reprend ce que l'équipe a coché / saisi et met la copie sans prix à jour
     if (!isViewer && role !== 'team') setTimeout(() => { try { this.autoPriceBase(); this.normSingleCoeff(); } catch (e) { console.error(e); } }, 50);   // admin : passage automatique (une seule fois) à la base de prix HT
+    if (!isViewer) setTimeout(() => { try { this._afterInventoryMigration(); } catch (e) { console.error(e); } }, 0);   // inventaire sorti de settings (2026-12-10)
     // première utilisation : pousser les valeurs par défaut
     if (heads && !heads.length) { this.DOMAINS.forEach(d => this._dirty.add(d)); await this.flush(); }
     return true;
@@ -258,7 +267,7 @@ const Store = {
     const s = this.defaults();
     if (loaded) this.DOMAINS.forEach(d => {
       if (loaded[d] !== undefined && loaded[d] !== null) {
-        s[d] = (d === 'settings' || d === 'meta') ? { ...s[d], ...loaded[d] } : loaded[d];
+        s[d] = (d === 'settings' || d === 'meta' || d === 'inventory') ? { ...s[d], ...loaded[d] } : loaded[d];
       }
     });
     this._fillDefaultVariantPresets(s);
@@ -273,7 +282,34 @@ const Store = {
     this.migrateSangleStock(s);
     this.migrateFilamentKind(s);
     this.migrateUvCategories(s);
+    this.migrateInventory(s);
     return s;
+  },
+  /* (2026-12-10) Emplacements, tournées d'inventaire et SKU à renvoyer au site quittent `settings` (que l'équipe ne peut pas enregistrer) pour la clé
+     `inventory`. UNE fois (drapeau `migrated`) : on recopie ce qui existe ; ensuite settings n'est plus lu pour ces champs. `_invMig` = à enregistrer après chargement. */
+  INVENTORY_FIELDS: ['inventoryLocations', 'inventoryRounds', 'inventoryWoo', 'inventoryHistory', 'wooStockPending'],
+  migrateInventory(s) {
+    const I = s.inventory || (s.inventory = {}), S = s.settings || {};
+    if (!I.migrated) {
+      let any = false;
+      this.INVENTORY_FIELDS.forEach(f => {
+        const v = S[f], has = Array.isArray(v) ? v.length : (v && typeof v === 'object' ? Object.keys(v).length : false);
+        if (has) { I[f] = JSON.parse(JSON.stringify(v)); any = true; }
+      });
+      I.migrated = 1;
+      this._invMig = any || this._invMig || false;
+    }
+    if (!Array.isArray(I.inventoryLocations)) I.inventoryLocations = [];
+    if (!I.inventoryRounds || typeof I.inventoryRounds !== 'object' || Array.isArray(I.inventoryRounds)) I.inventoryRounds = {};
+    if (!Array.isArray(I.inventoryWoo)) I.inventoryWoo = [];
+    if (!Array.isArray(I.inventoryHistory)) I.inventoryHistory = [];
+    if (!Array.isArray(I.wooStockPending)) I.wooStockPending = [];
+  },
+  /* Après chargement : enregistre la recopie (une fois) ; l'admin retire aussi les anciens champs de settings. */
+  _afterInventoryMigration() {
+    const S = this.state.settings || {}, stale = this.INVENTORY_FIELDS.filter(f => S[f] !== undefined);
+    if (this._invMig) { this._invMig = false; this.save('inventory'); }
+    if (stale.length && this.state.inventory.migrated && this.isAdmin() && !(window.App && (App.isTeam || App.isViewer))) { stale.forEach(f => delete S[f]); this.save('settings'); }
   },
   /* (2026-10-28) Le stock d'une sangle = la somme de ses ROULEAUX (en mètres). Une sangle sans rouleau n'a donc pas de stock : les
      valeurs « fantômes » de l'ancien inventaire (saisies à la main) sont remises à 0. Idempotent. */
@@ -564,7 +600,8 @@ const Store = {
 
   /* ---------- sauvegarde ---------- */
   /* Domaines qu'un compte « équipe » a le droit d'enregistrer (stock + journal). */
-  TEAM_DOMAINS: ['stockM', 'materials', 'consumables', 'journal', 'meta', 'clients', 'baskets', 'receptions', 'team', 'todos', 'labels'],   // team / todos / labels (2026-12-09) : règle RLS dans supabase_equipe_2026-12-09.sql   // baskets = paniers / devis en attente (2026-10-14 : l'équipe en crée) → il faut aussi la règle RLS (supabase_schema.sql)
+  TEAM_DOMAINS: ['stockM', 'materials', 'consumables', 'journal', 'meta', 'clients', 'baskets', 'receptions', 'team', 'todos', 'labels', 'inventory'],   // inventory (2026-12-10) : règle RLS dans supabase_equipe_inventaire_2026-12-10.sql
+    // team / todos / labels (2026-12-09) : règle RLS dans supabase_equipe_2026-12-09.sql   // baskets = paniers / devis en attente (2026-10-14 : l'équipe en crée) → il faut aussi la règle RLS (supabase_schema.sql)
 
   save(...domains) {
     if (typeof Accessoires !== 'undefined') Accessoires._famC = null;   // cache des familles de matières : périmé dès qu'on enregistre

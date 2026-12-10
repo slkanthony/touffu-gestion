@@ -131,3 +131,17 @@
 @media (prefers-reduced-motion: reduce) {
   :root[data-theme] .team-chip, :root[data-theme] .todo-card { transition: none; }
 }
+
+/* Tableau de bord du profil équipe (2026-12-10) : raccourcis à la place du bloc chiffre d'affaires */
+.team-home h2 { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
+.team-go-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 10px; }
+:root[data-theme] .team-go {
+  display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 14px; text-align: left; cursor: pointer;
+  border-radius: var(--radius, 16px); border: 1px solid var(--glass-border); background: var(--glass-soft); color: inherit; font: inherit;
+  box-shadow: none; transition: transform .25s var(--ease), box-shadow .25s var(--ease);
+}
+:root[data-theme] .team-go:hover { transform: translateY(-2px); box-shadow: var(--glass-shadow); }
+.team-go > .ico { width: 22px; height: 22px; flex: 0 0 auto; color: var(--caramel); }
+.team-go > span:not(.badge) { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.team-go small { font-size: .8rem; }
+@media (prefers-reduced-motion: reduce) { :root[data-theme] .team-go { transition: none; } }

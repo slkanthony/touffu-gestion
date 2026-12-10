@@ -892,7 +892,7 @@ run(`Store.state.baskets = [WooCmd.toBasket(__o3).rec, Object.assign(WooCmd.toBa
 eq('41a stock envoyé = général + événement − commande du site en attente', run(`Woo.stockItems(['longe-5m'])`), [{ sku: 'LONGE-5M', stock: 3 }]);
 eq('41a produit exclu du site jamais envoyé', run(`Woo.stockItems(null).map(i => i.sku)`), ['LONGE-5M']);
 /* Envoi : les SKU reçus par le site quittent la liste « à mettre à jour », les introuvables y restent. */
-run(`App.isViewer = false; Store.session = { user: {} }; Store.state.settings.wooStockPending = ['LONGE-5M', 'COL-1'];
+run(`App.isViewer = false; Store.session = { user: {} }; Store.state.inventory.wooStockPending = ['LONGE-5M', 'COL-1'];
      Store.sb = { functions: { invoke: async (n, o) => { __sent = o.body; return { data: { ok: true, updated: ['LONGE-5M'], unchanged: [], notFound: [], errors: [] } }; } } };
      Woo.render = function () {};`);
 /* Retour d'événement avec un article « à traiter » (lot à confirmer) : déjà vendu, pas encore sorti du stock de l'appli → retiré aussi de ce qu'on envoie au site. */
@@ -909,7 +909,7 @@ sandbox.__sent = null;
 async function t41() {
 await run(`Woo.pushPending()`);
 eq('41b action stock envoyée avec les SKU en attente non exclus', run(`__sent`), { action: 'stock', items: [{ sku: 'LONGE-5M', stock: 3 }] });
-eq('41b SKU mis à jour retiré de la liste', run(`Store.state.settings.wooStockPending`), ['COL-1']);
+eq('41b SKU mis à jour retiré de la liste', run(`Store.state.inventory.wooStockPending`), ['COL-1']);
   /* 42. Commandes TERMINÉES sur le site : jamais importées (rattrapage de 30 jours), et le panier d'une commande passée « Terminée » est retiré. */
   run(`Store.state.baskets = [WooCmd.toBasket(Object.assign({}, __o3, { id: 700, number: '700' })).rec];
        __rows = [{ id: 701, status: 'completed', traite: false, data: Object.assign({}, __o3, { id: 701, number: '701', status: 'completed' }) }, { id: 700, status: 'completed', traite: true, data: {} }];
@@ -1004,15 +1004,15 @@ async function t44() {
   eq('44c lot marqué compté dans le box (pas dans le stock événement)', [lot.lastInvG > 0, lot.lastInvE === undefined], [true, true]);
   eq('44c le bœuf pas compté n\'est pas touché', run(`[Store.state.stockM[1].variants[0].lots[0].qtyGeneral, Store.state.stockM[1].variants[0].lots[0].lastInvG]`), [10, undefined]);
   eq('44c SKU de CE comptage seulement', r.skus, ['ORE-1', 'ORE-3']);
-  eq('44c SKU gardés pour l\'envoi au site', run(`Store.state.settings.inventoryWoo`), ['ORE-1', 'ORE-3']);
+  eq('44c SKU gardés pour l\'envoi au site', run(`Store.state.inventory.inventoryWoo`), ['ORE-1', 'ORE-3']);
   eq('44c inventaire toujours ouvert, saisie vidée', run(`[!!Inventaire._draft, Inventaire._draft.touched.size]`), [true, 0]);
   eq('44c progression : porc compté dans cette tournée', run(`Inventaire.progress(Inventaire._items())`), { done: 1, total: 1 });
-  eq('44c historique : box, Porc, 1 ligne', run(`(h => [h.type, h.meatTypes, h.checked, h.count])(Store.state.settings.inventoryHistory[0])`), ['qtyGeneral', ['Porc'], 1, 1]);
+  eq('44c historique : box, Porc, 1 ligne', run(`(h => [h.type, h.meatTypes, h.checked, h.count])(Store.state.inventory.inventoryHistory[0])`), ['qtyGeneral', ['Porc'], 1, 1]);
   /* 44d Deuxième passage, plus tard : le bœuf, quantité juste (bouton =) → aucun écart mais compté, et son SKU s'ajoute. */
   run(`Inventaire._draft.filters.meats = new Set(['Boeuf']); Inventaire.confirmQty('bv:bl');`);
   const r2 = run(`Inventaire.commit()`);
   eq('44d quantité juste : pas d\'ajustement, ligne comptée', [r2.changes, run(`Store.state.stockM[1].variants[0].lots[0].lastInvG > 0`)], [0, true]);
-  eq('44d liste d\'envoi cumulée', run(`Store.state.settings.inventoryWoo`), ['ORE-1', 'ORE-3', 'TRA-1']);
+  eq('44d liste d\'envoi cumulée', run(`Store.state.inventory.inventoryWoo`), ['ORE-1', 'ORE-3', 'TRA-1']);
   /* 44e Saisie effacée : la ligne redevient « à compter ». */
   run(`Inventaire.setQty('bv:bl', '4'); Inventaire.setQty('bv:bl', '');`);
   eq('44e champ vidé = pas compté', run(`Inventaire._draft.touched.size`), 0);
@@ -1022,7 +1022,7 @@ async function t44() {
   await run(`Inventaire.pushSite(['ORE-1', 'ORE-3'])`);
   eq('44f action stock avec les SKU comptés', run(`__sent.items.map(i => i.sku)`), ['ORE-1', 'ORE-3']);
   eq('44f stock envoyé = après inventaire', run(`__sent.items[0].stock`), 5);
-  eq('44f la trachée attend toujours son envoi', run(`Store.state.settings.inventoryWoo`), ['TRA-1']);
+  eq('44f la trachée attend toujours son envoi', run(`Store.state.inventory.inventoryWoo`), ['TRA-1']);
   /* 44g Stock événement : nouvelle tournée indépendante, aucune ligne comptée. */
   run(`Store.state.stockM[1].variants[0].lots[0].qtyEvent = 3; Inventaire.switchPool('event');`);
   eq('44g stock événement : tournée à part', run(`Inventaire.progress(Inventaire._items())`), { done: 0, total: 1 });
@@ -1032,7 +1032,29 @@ async function t44() {
   run(`Store.sb = null; Store.session = null; Inventaire._draft = null; Inventaire._drafts = {};`);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 45. PROFIL ÉQUIPE : INVENTAIRE ET EMPLACEMENTS ENREGISTRABLES (2026-12-10) ══════════ */
+function t45() {
+  /* 45a Ancienne base : les emplacements, tournées et SKU à renvoyer étaient dans settings → recopiés une fois dans la clé inventory. */
+  const old = { settings: { inventoryLocations: [{ id: 'loc1', name: 'Colonne A', type: 'column', floors: 3 }], inventoryRounds: { general: { start: 5 } }, inventoryWoo: ['ORE-1'], wooStockPending: ['COL-1'], vatRate: 20 } };
+  sandbox.__old = old;
+  const m = run(`Store.merge(JSON.parse(JSON.stringify(__old)))`);
+  eq('45a emplacements repris', m.inventory.inventoryLocations.map(l => l.name), ['Colonne A']);
+  eq('45a tournée, SKU inventaire et SKU vendus repris', [m.inventory.inventoryRounds.general.start, m.inventory.inventoryWoo, m.inventory.wooStockPending], [5, ['ORE-1'], ['COL-1']]);
+  eq('45a recopie faite une seule fois', m.inventory.migrated, 1);
+  /* 45b Déjà migré : un ancien champ de settings ne revient jamais écraser l'inventaire (ex. liste d'envoi vidée depuis). */
+  sandbox.__old2 = { settings: { inventoryWoo: ['VIEUX'] }, inventory: { migrated: 1, inventoryWoo: [] } };
+  eq('45b settings ignoré après la recopie', run(`Store.merge(JSON.parse(JSON.stringify(__old2))).inventory.inventoryWoo`), []);
+  eq('45b base neuve : valeurs par défaut', run(`(i => [i.inventoryLocations, i.inventoryRounds, i.wooStockPending])(Store.merge(null).inventory)`), [[], {}, []]);
+  /* 45c Le profil équipe a le droit d'enregistrer l'inventaire (et toujours pas les réglages). */
+  eq('45c équipe : inventory autorisé, settings refusé', run(`[Store.TEAM_DOMAINS.includes('inventory'), Store.TEAM_DOMAINS.includes('settings')]`), [true, false]);
+  /* 45d Emplacement créé en profil équipe : il part bien à l'enregistrement. */
+  run(`reset_t45 = Store.state; Store.state = Store.merge(null); window.App = { isTeam: true, isViewer: false, role: 'team', rerender() {} }; Store._dirty = new Set(); Store._quiet = false; Store.save = Store.__save; Store.remote = false; Store.flush = function () {};`);
+  run(`__pr = Params.render; Params.render = function () {}; Inventaire.addLoc('column'); Params.render = __pr;`);
+  eq('45d équipe : emplacement ajouté et marqué à enregistrer', run(`[Store.state.inventory.inventoryLocations.length, Store._dirty.has('inventory'), Store._dirty.has('settings')]`), [1, true, false]);
+  run(`clearTimeout(Store._saveT); Store._dirty = new Set(); Store.state = reset_t45; window.App = { isViewer: false, isTeam: false, role: 'admin', rerender() {} }; Store.save = function () {};`);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
