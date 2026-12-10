@@ -28,7 +28,7 @@ const sandbox = {
 sandbox.document.readyState = 'complete';
 sandbox.window = sandbox; sandbox.globalThis = sandbox;
 const ctx = vm.createContext(sandbox);
-const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe'];
+const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe'];
 FILES.forEach(f => { const p = path.join(root, 'js', f + '.js'); vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: 'js/' + f + '.js' }); });
 const run = code => vm.runInContext(code, ctx);
 run(`Store.__save = Store.save;`);   // le vrai enregistrement, remis en place pour les cas « deux appareils »
@@ -980,7 +980,59 @@ function t43() {
   eq('43g panier enregistré sans SKU : complété à l\'affichage', run(`Store.state.settings.wooPaniers[2].sku`), 'PANIER-L');
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 44. INVENTAIRE PARTIEL EN PLUSIEURS FOIS + ENVOI AU SITE DES SEULS PRODUITS COMPTÉS (2026-12-10) ══════════ */
+async function t44() {
+  reset();
+  sandbox.__stock = [sp('a', 'Oreille', { meat: 'Porc' }), sp('b', 'Trachée', { meat: 'Boeuf' })];
+  sandbox.__stock[0].variants[0].sku = 'ORE-1'; sandbox.__stock[1].variants[0].sku = 'TRA-1';
+  /* Déclinaison « lot de 3 » sans stock propre de l'oreille : son stock sur le site dépend aussi du comptage → son SKU part avec. */
+  sandbox.__stock[0].variants.push({ id: 'av3', mode: 'piece', value: 3, virtual: true, parentId: 'av', packQty: 3, sku: 'ORE-3', priceTTC: 12, lots: [] });
+  run(`Store.state.stockM = __stock; Store.state.catalogA = []; Store.state.baskets = []; Store.state.sales = []; Store.log = function () {}; App.mount = function () {}; App.current = 'stock';`);
+  /* 44a Calcul de la quantité finale : ce qui a bougé ENTRE le comptage et la validation (vente sur le marché, commande) est gardé. */
+  eq('44a compté 7, rien n\'a bougé → 7', run(`Inventaire.finalQty(7, 10, 10)`), 7);
+  eq('44a compté 7 quand l\'appli disait 10, vendu 2 depuis → 5', run(`Inventaire.finalQty(7, 10, 8)`), 5);
+  eq('44a jamais en dessous de 0', run(`Inventaire.finalQty(1, 10, 6)`), 0);
+  eq('44a SKU à envoyer : la variante + ses lots sans stock propre', run(`Inventaire.skusOf(Store.state.stockM[0], Store.state.stockM[0].variants[0])`), ['ORE-1', 'ORE-3']);
+  /* 44b Inventaire du box par type de viande : on ne compte que le porc. */
+  run(`Inventaire.start('general'); Inventaire._draft.filters.meats = new Set(['Porc']);`);
+  eq('44b filtre Porc : seules les lignes de porc', run(`Inventaire._items().map(r => r.key)`), ['av:al']);
+  eq('44b progression avant comptage', run(`Inventaire.progress(Inventaire._items())`), { done: 0, total: 1 });
+  run(`Inventaire.setQty('av:al', '7'); Store.state.stockM[0].variants[0].lots[0].qtyGeneral = 8;`);   // une vente de 2 pendant le comptage
+  const r = run(`Inventaire.commit()`);
+  const lot = run(`Store.state.stockM[0].variants[0].lots[0]`);
+  eq('44c vente pendant le comptage gardée : 7 comptés − 2 vendus = 5', lot.qtyGeneral, 5);
+  eq('44c lot marqué compté dans le box (pas dans le stock événement)', [lot.lastInvG > 0, lot.lastInvE === undefined], [true, true]);
+  eq('44c le bœuf pas compté n\'est pas touché', run(`[Store.state.stockM[1].variants[0].lots[0].qtyGeneral, Store.state.stockM[1].variants[0].lots[0].lastInvG]`), [10, undefined]);
+  eq('44c SKU de CE comptage seulement', r.skus, ['ORE-1', 'ORE-3']);
+  eq('44c SKU gardés pour l\'envoi au site', run(`Store.state.settings.inventoryWoo`), ['ORE-1', 'ORE-3']);
+  eq('44c inventaire toujours ouvert, saisie vidée', run(`[!!Inventaire._draft, Inventaire._draft.touched.size]`), [true, 0]);
+  eq('44c progression : porc compté dans cette tournée', run(`Inventaire.progress(Inventaire._items())`), { done: 1, total: 1 });
+  eq('44c historique : box, Porc, 1 ligne', run(`(h => [h.type, h.meatTypes, h.checked, h.count])(Store.state.settings.inventoryHistory[0])`), ['qtyGeneral', ['Porc'], 1, 1]);
+  /* 44d Deuxième passage, plus tard : le bœuf, quantité juste (bouton =) → aucun écart mais compté, et son SKU s'ajoute. */
+  run(`Inventaire._draft.filters.meats = new Set(['Boeuf']); Inventaire.confirmQty('bv:bl');`);
+  const r2 = run(`Inventaire.commit()`);
+  eq('44d quantité juste : pas d\'ajustement, ligne comptée', [r2.changes, run(`Store.state.stockM[1].variants[0].lots[0].lastInvG > 0`)], [0, true]);
+  eq('44d liste d\'envoi cumulée', run(`Store.state.settings.inventoryWoo`), ['ORE-1', 'ORE-3', 'TRA-1']);
+  /* 44e Saisie effacée : la ligne redevient « à compter ». */
+  run(`Inventaire.setQty('bv:bl', '4'); Inventaire.setQty('bv:bl', '');`);
+  eq('44e champ vidé = pas compté', run(`Inventaire._draft.touched.size`), 0);
+  /* 44f Envoi au site : seulement les SKU demandés ; ceux reçus quittent la liste, un SKU inconnu du site aussi (il ne passerait jamais). */
+  run(`App.isViewer = false; Store.session = { user: {} }; Woo.render = function () {};
+       Store.sb = { functions: { invoke: async (n, o) => { __sent = o.body; return { data: { ok: true, updated: ['ORE-1'], unchanged: [], notFound: ['ORE-3'], errors: [] } }; } } };`);
+  await run(`Inventaire.pushSite(['ORE-1', 'ORE-3'])`);
+  eq('44f action stock avec les SKU comptés', run(`__sent.items.map(i => i.sku)`), ['ORE-1', 'ORE-3']);
+  eq('44f stock envoyé = après inventaire', run(`__sent.items[0].stock`), 5);
+  eq('44f la trachée attend toujours son envoi', run(`Store.state.settings.inventoryWoo`), ['TRA-1']);
+  /* 44g Stock événement : nouvelle tournée indépendante, aucune ligne comptée. */
+  run(`Store.state.stockM[1].variants[0].lots[0].qtyEvent = 3; Inventaire.switchPool('event');`);
+  eq('44g stock événement : tournée à part', run(`Inventaire.progress(Inventaire._items())`), { done: 0, total: 1 });
+  /* 44h Nouvelle tournée dans le box : tout redevient « à compter ». */
+  run(`Inventaire.switchPool('general'); Inventaire._draft.filters.meats = new Set(); Inventaire._newRound(Date.now() + 1000);`);
+  eq('44h nouvelle tournée : rien de compté', run(`Inventaire.progress(Inventaire._items())`), { done: 0, total: 2 });
+  run(`Store.sb = null; Store.session = null; Inventaire._draft = null; Inventaire._drafts = {};`);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

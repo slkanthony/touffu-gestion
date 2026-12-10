@@ -151,6 +151,21 @@ Avec la clé *Lecture/Écriture* de l'étape 3, l'appli envoie le **stock** au s
 - **Tâches** : libres ou liées à un produit / un lot, pour une personne, pour toute l'équipe ou pour soi. La cloche prévient quand quelqu'un d'autre te confie ou modifie une tâche.
 - **Étiquettes** : bouton étiquette en haut à droite → on tape le produit → on touche le lot → on met les quantités par conditionnement → « Envoyer ». L'admin reçoit la demande dans la cloche (et en alerte de l'ordinateur si elle est activée dans Équipe → Étiquettes). « Copier » donne le texte à coller dans le skill d'impression. « Étiquettes faites » peut entrer les quantités en stock sur le lot (créé s'il n'existe pas, inscrit dans le tri de l'achat s'il vient d'un achat pas encore rangé) ; modifier ensuite les quantités ne corrige que la différence. Annulable avec « Annuler ».
 
+## 7 ter. Inventaire en plusieurs fois et envoi au site (2026-12-10)
+
+- **Stock → Inventaire** : choisis **Box** (stock général) ou **Stock événement** en haut. Filtre par **viande** (et par **emplacement** pour le stock événement, rangé dans Paramètres → Emplacements). Chaque puce montre où tu en es (ex. « Bœuf 8/14 »).
+- Pour chaque lot : le **stock de l'appli** est affiché à côté du champ. Tape ce que tu comptes, ou touche **« = »** si c'est juste. **Entrée** passe à la ligne suivante (Entrée sur un champ vide = « c'est juste »).
+- **Valider** n'enregistre **que les lignes saisies** ; le reste ne bouge pas. L'inventaire reste ouvert : tu continues plus tard, la progression est gardée (tournée partagée entre tes appareils). « Nouvelle tournée » remet tout à « à compter ».
+- Le stock n'est pas bloqué : si tu vends pendant que tu comptes, la vente est retirée du compté au moment de valider.
+- Les saisies **pas encore validées** restent sur l'appareil où tu les as tapées (« ← Retour au stock » les garde ; le bouton Inventaire affiche « n en cours »).
+- Après validation, l'appli propose **« Envoyer ces produits au site »** : seuls les SKU comptés partent sur WooCommerce (prix, textes et autres produits ne bougent pas). « Plus tard » : le bouton **« Envoyer au site (n) »** reste en haut de l'inventaire.
+
+## 7 quater. Utiliser l'appli sans ton serveur
+
+- Le dossier du dépôt GitHub **est** l'appli complète : rien n'est chargé depuis Internet sauf ta base Supabase. Double-clic sur `index.html` depuis une copie (PC, clé USB, autre ordinateur) : elle se connecte à ta base Supabase grâce à `js/config.js` et tu retrouves tes données, même si le serveur Proxmox est arrêté.
+- Les corrections sont publiées sur GitHub, pas dans le dossier de ton PC : pour mettre la copie de secours à jour, `git pull` dans ce dossier (ou « Code → Download ZIP » sur GitHub).
+- **Sans aucun réseau**, Supabase est injoignable : l'appli connectée ne peut pas charger tes données. Le mode local (sans `config.js`) marche hors ligne mais avec des données à part, propres au navigateur.
+
 ## 8. Prévu pour plus tard (déjà anticipé dans la structure)
 
 - **Codes-barres / scan** : chaque accessoire et variante peut recevoir une référence (`SKU`) ; la génération d'étiquettes A4 avec codes-barres et le scan en vente pourront être ajoutés sans refonte.

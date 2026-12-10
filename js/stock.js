@@ -31,7 +31,7 @@ const Stock = {
     // Inventaire en cours ? Restaurer depuis le brouillon (résiste au F5)
     if (typeof Inventaire !== 'undefined') {
       if (Inventaire._draft) return Inventaire.render();
-      if (!Inventaire._draft && Inventaire._restoreDraft && Inventaire._restoreDraft()) return Inventaire.render();
+      if (!Inventaire._draft && Inventaire._restoreDraft && Inventaire._restoreDraft(true)) return Inventaire.render();   // seulement si l'inventaire était ouvert (« Retour » garde la saisie sans rouvrir)
     }
     // Compat : les anciens onglets « faible-total » / « faible-event » sont fusionnés dans
     // un seul onglet « faible » (3 boutons Général/Événement/Total). On remappe avant tout
@@ -686,7 +686,7 @@ const Stock = {
           ${(() => { const t = this.tagFilterHTML(); return typeof t === 'string' ? t : t.btn; })()}
           ${f.pastMode ? `<button class="btn-cta btn-sm fit" onclick="Stock.togglePastMode()" title="Revenir à l'affichage du stock">🏷️ Mode pastilles ✖</button>` : U.seg([{ l: '▼ Tout déplier', js: 'Stock.foldAll(false)' }, { l: '▲ Tout réduire', js: 'Stock.foldAll(true)' }], { sm: true })}
           <span class="muted" style="margin-left:auto;">${list.length} produit(s) · ${list.reduce((a,p)=>a+p.variants.reduce((b,v)=>b+v.lots.reduce((c,l)=>c+U.num(l.qtyGeneral)+U.num(l.qtyEvent),0),0),0).toFixed(0)} unités en stock</span>
-          <button class="btn btn-ghost btn-sm" onclick="Inventaire.open()" title="Inventaire rapide">${U.icon('clipboard-list',{size:.95})} Inventaire</button>
+          ${(() => { const n = Inventaire.pendingCount ? Inventaire.pendingCount() : 0; return `<button class="btn btn-ghost btn-sm" onclick="Inventaire.open()" title="Inventaire : par type de viande ou par emplacement, en plusieurs fois">${U.icon('clipboard-list',{size:.95})} Inventaire${n ? ` <span class="badge warn num">${n} en cours</span>` : ''}</button>`; })()}
         </div>
       </div>
       ${(() => { const t = this.tagFilterHTML(); return typeof t === 'string' ? '' : `<div class="card" style="padding:12px 16px;">${t.panel}</div>`; })()}
