@@ -16,6 +16,7 @@ const Stock = {
 
   filters: { q: '', meat: 'all', variants: [], dluo: 'all', tags: {}, tagsOpen: false, variantsOpen: false, sort: 'meat', sortDir: 'asc', pastMode: false },
   _allVariantsCache: [],
+  _varDetOpen: {},   // vId -> true : infos de la variante dépliées (téléphone)
   _lotsOpen: {},   // vId -> true/false, remplace le défaut auto (ouvert si alerte DLUO)
   _prodOpen: {},   // pId -> true/false, mémorise les fiches produit dépliées entre deux re-rendus
   _matGroupOpen: {}, // clé produit matière -> true/false, idem pour les groupes de l'onglet Matières
@@ -801,6 +802,10 @@ const Stock = {
 
     // lots dépliables : repliés par défaut, l'utilisateur peut déplier via le chevron (mémorisé par variante).
     const open = this._lotsOpen[v.id] !== undefined ? this._lotsOpen[v.id] : false;
+    /* Téléphone (2026-12-10, demande d'Antho) : la ligne de la variante se réduit à son nom + un résumé ; toucher le nom ouvre les LOTS.
+       SKU, stocks, minimums, prix et actions sont repliés derrière le petit bouton « Infos » (mémorisé par variante). Ordinateur : rien ne change (CSS). */
+    const det = !!this._varDetOpen[v.id];
+    const mobSum = (t, g, e, unit) => `<span class="vc-sum num" aria-hidden="true">${U.qty(t)}${unit || ''} <span class="muted">· gén ${U.qty(g)} · évén ${U.qty(e)}</span></span><button type="button" class="vc-det${det ? ' on' : ''}" aria-expanded="${det}" title="${det ? 'Masquer' : 'Afficher'} SKU, minimums, prix et actions" onclick="event.stopPropagation();Stock.toggleVarDet('${v.id}')">${det ? 'Moins' : 'Infos'} <span class="vc-det-ch">▾</span></button>`;
 
     const lotsBox = !open ? '' : `<tr class="lots-row"><td colspan="11" style="padding:0;">
       <div class="lots-box">
@@ -839,8 +844,8 @@ const Stock = {
 
     if (this.isVirtual(p, v)) {
       const vq = this.virtualQty(p, v);
-      return `<tr class="virt-row" id="var-${v.id}">
-      <td class="col-name var-cell"><div class="vc"><span class="vc-ind"><span class="muted" title="Déclinaison sans stock propre de ${U.esc(Pricing.labelVariant(vq.par))}">↳</span></span><span style="width:22px;display:inline-block;"></span><b class="vc-name">${U.esc(label)}</b><span class="vc-badges"> <span class="badge info" style="font-size:.65rem;cursor:help;" title="Pas de stock propre : chaque vente retire ${vq.n} pièces de ${U.esc(Pricing.labelVariant(vq.par))}. Stock affiché = stock de ${U.esc(Pricing.labelVariant(vq.par))} ÷ ${vq.n}.">pris sur ${U.esc(Pricing.labelVariant(vq.par))} ÷ ${vq.n}</span>${!v.catalogVariantId ? ` <span class="badge warn" style="font-size:.65rem;cursor:help;" title="La fiche prix n'a pas de ligne « Lot de ${vq.n} pc » (prix du lot à saisir ici)">⚠ prix non lié</span>` : ''}</span></div></td>
+      return `<tr class="virt-row var-row${det ? ' v-det-open' : ''}" id="var-${v.id}">
+      <td class="col-name var-cell"><div class="vc"><span class="vc-ind"><span class="muted" title="Déclinaison sans stock propre de ${U.esc(Pricing.labelVariant(vq.par))}">↳</span></span><span style="width:22px;display:inline-block;"></span><b class="vc-name">${U.esc(label)}</b>${mobSum(vq.t, vq.g, vq.e, ' lots')}<span class="vc-badges"> <span class="badge info" style="font-size:.65rem;cursor:help;" title="Pas de stock propre : chaque vente retire ${vq.n} pièces de ${U.esc(Pricing.labelVariant(vq.par))}. Stock affiché = stock de ${U.esc(Pricing.labelVariant(vq.par))} ÷ ${vq.n}.">pris sur ${U.esc(Pricing.labelVariant(vq.par))} ÷ ${vq.n}</span>${!v.catalogVariantId ? ` <span class="badge warn" style="font-size:.65rem;cursor:help;" title="La fiche prix n'a pas de ligne « Lot de ${vq.n} pc » (prix du lot à saisir ici)">⚠ prix non lié</span>` : ''}</span></div></td>
       <td class="v-sku"><div class="sku-cell"><input value="${U.esc(v.sku||'')}" placeholder="SKU" title="${U.esc(v.sku||'SKU du lot')}" class="sku-input" onchange="Stock.setVarSku('${p.id}','${v.id}',this.value)">${v.sku ? '' : `<button class="btn-icon sku-gen" title="Générer le SKU automatiquement" onclick="Stock.proposeSku('${p.id}','${v.id}')">✨</button>`}</div></td>
       <td class="num muted v-ming" title="Les alertes de stock bas sont sur la variante principale">—</td>
       <td class="num muted v-mine" title="Les alertes de stock bas sont sur la variante principale">—</td>
@@ -858,8 +863,8 @@ const Stock = {
         <button class="btn-icon" title="Supprimer" onclick="Stock.delVariant('${p.id}','${v.id}')">🗑️</button>
       </span></div></td></tr>`;
     }
-    return `<tr id="var-${v.id}">
-      <td class="col-name var-cell"><div class="vc"><span class="vc-ind">${par ? `<span class="muted" title="Déclinaison de ${U.esc(Pricing.labelVariant(par))} — fiche prix et tags hérités" style="cursor:help;">↳</span>` : ''}</span><button class="btn-icon" title="${open?'Replier':'Déplier'} les lots" onclick="Stock.toggleLotsOpen('${v.id}',${open})" style="margin:0;">${open?'▾':'▸'}</button><b class="vc-name">${U.esc(label)}</b>${this._wTag(v)}<span class="vc-badges">${par && !v.catalogVariantId ? ` <span class="badge warn" style="font-size:.65rem;cursor:help;" title="${(par.catalogId||p.catalogId) ? `La fiche prix de ${U.esc(Pricing.labelVariant(par))} n'a pas de ligne « Lot de ${this.packQtyOf(v)} pc »` : `${U.esc(Pricing.labelVariant(par))} n'est liée à aucune fiche prix`}">⚠ prix non lié</span>` : ''}${isVrac?` <span class="badge info">vrac</span>`:''}${vDluoBadge}${v.catalogId ? (() => { const lc = Store.state.catalogM.find(c=>c.id===v.catalogId); return lc ? ` <a class="badge pk-link" href="#/catalogue/edit/${lc.id}" onclick="event.stopPropagation()" title="Lié à : ${U.esc(lc.name)} — clic : ouvrir la fiche" style="font-size:.65rem;background:var(--caramel);color:#fff;text-decoration:none;">💰</a>` : ''; })() : ''}${(() => { const u = this.usualPack(v); return u ? ` <span class="badge info" style="font-size:.65rem;cursor:help;" title="Sachet habituel : ${U.esc(u.name)} ${U.esc(u.dims)} — utilisé ${u.n} fois sur ${u.total} conditionnement(s)">📦 ${U.esc(u.dims || u.name)}</span>` : ''; })()}</span></div></td>
+    return `<tr class="var-row${det ? ' v-det-open' : ''}${open ? ' lots-open' : ''}" id="var-${v.id}">
+      <td class="col-name var-cell"><div class="vc"><span class="vc-ind">${par ? `<span class="muted" title="Déclinaison de ${U.esc(Pricing.labelVariant(par))} — fiche prix et tags hérités" style="cursor:help;">↳</span>` : ''}</span><button class="btn-icon" title="${open?'Replier':'Déplier'} les lots" onclick="Stock.toggleLotsOpen('${v.id}',${open})" style="margin:0;">${open?'▾':'▸'}</button><b class="vc-name" role="button" tabindex="0" title="${open?'Replier':'Déplier'} les lots" onclick="Stock.toggleLotsOpen('${v.id}',${open})" onkeydown="if(event.key==='Enter')Stock.toggleLotsOpen('${v.id}',${open})">${U.esc(label)}</b>${mobSum(qg + qe, qg, qe)}${this._wTag(v)}<span class="vc-badges">${par && !v.catalogVariantId ? ` <span class="badge warn" style="font-size:.65rem;cursor:help;" title="${(par.catalogId||p.catalogId) ? `La fiche prix de ${U.esc(Pricing.labelVariant(par))} n'a pas de ligne « Lot de ${this.packQtyOf(v)} pc »` : `${U.esc(Pricing.labelVariant(par))} n'est liée à aucune fiche prix`}">⚠ prix non lié</span>` : ''}${isVrac?` <span class="badge info">vrac</span>`:''}${vDluoBadge}${v.catalogId ? (() => { const lc = Store.state.catalogM.find(c=>c.id===v.catalogId); return lc ? ` <a class="badge pk-link" href="#/catalogue/edit/${lc.id}" onclick="event.stopPropagation()" title="Lié à : ${U.esc(lc.name)} — clic : ouvrir la fiche" style="font-size:.65rem;background:var(--caramel);color:#fff;text-decoration:none;">💰</a>` : ''; })() : ''}${(() => { const u = this.usualPack(v); return u ? ` <span class="badge info" style="font-size:.65rem;cursor:help;" title="Sachet habituel : ${U.esc(u.name)} ${U.esc(u.dims)} — utilisé ${u.n} fois sur ${u.total} conditionnement(s)">📦 ${U.esc(u.dims || u.name)}</span>` : ''; })()}</span></div></td>
       <td class="v-sku"><div class="sku-cell"><input value="${U.esc(v.sku||'')}" placeholder="SKU" title="${U.esc(v.sku||'SKU — lien WooCommerce ↔ calcul de prix')}" class="sku-input" onchange="Stock.setVarSku('${p.id}','${v.id}',this.value)">${v.sku ? '' : `<button class="btn-icon sku-gen" title="Générer le SKU automatiquement" onclick="Stock.proposeSku('${p.id}','${v.id}')">✨</button>`}</div></td>
       <td class="num v-ming"><div style="display:flex;align-items:center;justify-content:flex-end;gap:4px;"><input type="number" step="1" value="${low}" style="width:60px;" title="Stock min général" onchange="Stock.setVarMin('${p.id}','${v.id}','low',this.value)"><span style="font-size:.8rem;" aria-hidden="true">🛒</span><input type="checkbox" ${this.reorderOn(p, v) ? 'checked' : ''} title="Coché : ce format compte pour la commande (Faible stock). Décoché : il ne déclenche plus de commande (ex. 250G / 500G d'un produit acheté au kilo)." onchange="Stock.toggleReorder('${p.id}','${v.id}')" style="width:16px;height:16px;margin:0;cursor:pointer;"></div></td>
       <td class="num v-mine"><input type="number" step="1" value="${lowE}" style="width:60px;" title="Stock min événement" onchange="Stock.setVarMin('${p.id}','${v.id}','lowEvent',this.value)"></td>
@@ -882,6 +887,16 @@ const Stock = {
   toggleLotsOpen(vId, currentlyOpen) {
     this._lotsOpen[vId] = !currentlyOpen;
     this.renderM();
+  },
+  /* Téléphone : affiche / masque les infos de la variante (SKU, minimums, prix, actions). Sans redessiner la page. */
+  toggleVarDet(vId) {
+    this._varDetOpen[vId] = !this._varDetOpen[vId];
+    const tr = document.getElementById('var-' + vId);
+    if (!tr) return this.renderM();
+    const on = this._varDetOpen[vId];
+    tr.classList.toggle('v-det-open', on);
+    const b = tr.querySelector('.vc-det');
+    if (b) { b.classList.toggle('on', on); b.setAttribute('aria-expanded', String(on)); b.firstChild.textContent = on ? 'Moins ' : 'Infos '; }
   },
 
   // Ne redessine rien : juste mémoriser l'état pour le prochain re-rendu (voir productCard).

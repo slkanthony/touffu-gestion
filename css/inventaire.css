@@ -101,14 +101,35 @@
   .inv-prog { order: -1; flex-basis: 100%; }
   .inv-bar .btn-cta { flex: 1; }
   .inv-lbl { min-width: 0; flex-basis: 100%; }
-  .inv-row { grid-template-columns: 1fr 56px 52px 104px; grid-template-areas: "what what what what" "x cur same in"; row-gap: 6px; }
+  /* (2026-12-10) Le champ compté prend toute la place restante : grande cible au pouce, gros chiffres. */
+  .inv-row { grid-template-columns: 58px 58px minmax(0, 1fr); grid-template-areas: "what what what" "cur same in"; gap: 8px 10px; padding: 9px 10px; margin: 6px 0; }
   .inv-what { grid-area: what; }
   .inv-cur { grid-area: cur; }
   .inv-same { grid-area: same; }
   .inv-in { grid-area: in; }
-  :root[data-theme] .inv-same { height: 48px; width: 52px; }
-  :root[data-theme] .inv-qty { height: 52px; font-size: 1.35rem; }
+  .inv-var { font-size: 1rem; }
+  :root[data-theme] .inv-same { height: 56px; width: 58px; border-radius: 14px; }
+  :root[data-theme] .inv-qty { height: 56px; border-radius: 14px; }
+  :root[data-theme] .inv-row input.inv-qty:not([type="checkbox"]):not([type="radio"]) { font-size: 1.6rem; }   /* plus fort que la règle 16 px des champs (glass.css) */
+  .inv-qty::placeholder { font-size: 1rem; }
+  .inv-delta { top: -10px; font-size: .8rem; }
+  /* Moins de hauteur perdue avant la liste : texte d'intro masqué, filtres sur une ligne qui défile */
+  .inv-title p { display: none; }
+  .inv-title > .seg, .inv-title > [role="group"] { width: 100%; }
+  .inv-filters { padding: 10px 12px; gap: 8px; }
+  .inv-chips { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; }
+  .inv-chips::-webkit-scrollbar { display: none; }
+  .inv-chips:has(.inv-check) { flex-wrap: wrap; overflow: visible; }
+  .inv-chip { flex: 0 0 auto; min-height: 40px; }
+  .inv-lbl { flex-basis: auto; flex: 0 0 auto; }
+  .inv-group { padding: 10px; }
+  .inv-prod-head { font-size: 1rem; margin-top: 4px; }
+  /* Pendant la saisie : « Suivant » remplace « Retour au stock » dans la barre collée */
+  body.inv-typing .inv-bar .inv-next { display: inline-flex; flex: 1; justify-content: center; min-height: 44px; }
+  body.inv-typing .inv-bar .inv-back { display: none; }
+  .inv-bar .btn-cta { min-height: 44px; }
 }
+.inv-next { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .inv-prog-bar span, :root[data-theme] .inv-chip { transition: none; }
 }

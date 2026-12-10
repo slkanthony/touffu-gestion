@@ -265,6 +265,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 ### Tableau de bord : bloc héros et commandes en ligne
 - En haut : `.dash-top` = carte **héros** bleu nuit (`.card.hero` : chiffre d'affaires en grand, marge brute, bénéfice net, nombre de ventes, courbe mois par mois, période en pilule) + carte **Commandes en ligne** (`.woo-card`).
 - La carte héros garde le même bleu nuit dans les deux thèmes : c'est le point d'ancrage visuel de l'appli.
+- **Profil équipe** (2026-12-10) : pas de héros ni de chiffres d'affaires / valeurs / marges (ni floutés : absents). À la place, carte **Raccourcis** (`.team-home`, `css/equipe.css`) : tuiles en verre `.team-go` (icône caramel, titre + sous-titre, badge du nombre en attente) vers Stock, Inventaire, Tâches, Réception, Emplacements. Les tuiles Produits, Alertes stock et Dates critiques restent visibles en clair.
 
 ### Commandes du site : panier à composer, produit à associer, questionnaire (`js/woo-commandes.js`, 2026-12-09)
 - **Bandeau de composition** (`.card.woo-compose`) : en tête de Paniers pendant qu'on compose le panier d'une commande du site ; pastille d'icône ronde (`.woo-ico`), titre + client, actions à droite (`.woo-compose-act`, pleine largeur sur téléphone), bordure gauche caramel.
@@ -277,7 +278,12 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - En-tête standard + sélecteur `.seg` **Box / Stock événement** à droite. Sous le titre, **barre collée** (`.card.inv-bar`, juste sous la barre du haut : `--inv-top` calculé au rendu) : retour, **barre de progression** de la tournée (vert `--ok`), « Valider (n) » caramel, « Envoyer au site (n) » en verre.
 - Filtres en **puces pilule** `.inv-chip` avec compteur `compté/total` (contour vert quand tout est compté, caramel plein quand choisie) : Emplacement (stock événement), Viande, puis deux cases « reste à compter » / « lots à 0 ».
 - Une carte par groupe (viande ou emplacement), un produit = un titre, **une ligne par lot** `.inv-row` : variante + lot/DLUO + état (« à compter » orange, « compté le … » vert, « saisi, à valider ») | **stock de l'appli** en gros | bouton **« = »** (quantité juste, contour vert) | **champ compté** 48 px (52 px sur téléphone) avec l'écart en pastille. Sur téléphone : le nom sur toute la largeur, puis Appli · = · compté sur une ligne.
-- Clavier : Entrée = ligne suivante (champ vide + Entrée = quantité juste), Maj+Entrée = précédente ; le clavier numérique s'ouvre sur téléphone (`inputmode="decimal"`).
+- Clavier : Entrée = ligne suivante (champ vide + Entrée = quantité juste), Maj+Entrée = précédente ; pavé numérique sur téléphone (`inputmode="numeric"`, `decimal` pour le vrac).
+- **Téléphone** (2026-12-10) : Appli 58 px · « = » 58 px · champ compté sur tout le reste, 56 px de haut, chiffres en 1,6 rem. Texte d'intro masqué, puces de filtre sur une ligne qui défile. Pendant la saisie, la barre collée remplace « Retour au stock » par **« Suivant ↓ »** (le pavé numérique n'a pas de touche Entrée).
+
+### Stock sur téléphone : variante repliée (`js/stock.js` `variantRow`, `css/style.css` ≤ 700 px, 2026-12-10)
+- Une variante = une ligne courte : ▸ + **nom** (toucher le nom ouvre ses **lots**) + résumé `total · gén · évén` + petite pilule **« Infos ▾ »** (`.vc-det`).
+- SKU, stocks, minimums, prix d'achat / de vente, nombre de lots et actions de la variante sont **repliés par défaut** et n'apparaissent qu'avec « Infos » (classe `v-det-open`) ; le choix est mémorisé par variante. Ordinateur : tableau inchangé.
 
 ### Messages éphémères (`#toast`)
 - Pilule en verre en bas de l'écran, icône d'état à gauche, disparition automatique.
