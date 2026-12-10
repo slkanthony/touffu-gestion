@@ -1,0 +1,31 @@
+/* ============================================================
+   ARTISANAT : couleurs de sangle, garde-fou de X, quincaillerie (2026-12-10, js/accessoires.js)
+   Mise en page seulement : couleurs, rayons et ombres viennent des variables de
+   css/style.css et css/glass.css (DESIGN.md §2 et §4). La teinte d'une pastille de
+   couleur vient de U.CHART_COLORS (variable --pc posée sur l'élément, comme Team.dot).
+   ============================================================ */
+
+/* Pastille de couleur de sangle (toujours accompagnée de « Couleur N ») */
+.acc-cdot { display: inline-block; width: 12px; height: 12px; border-radius: 999px; background: var(--pc, var(--caramel)); box-shadow: 0 0 0 2px var(--glass-border); vertical-align: middle; flex: 0 0 auto; }
+.acc-cpick { display: inline-flex; align-items: center; gap: 6px; }
+select.acc-csel { width: auto; min-width: 112px; padding: 5px 28px 5px 10px; border-radius: 12px; font-size: .88rem; }
+
+/* Encadré « Couleurs de sangle » (fiche, fenêtre Modifier, fenêtre Fabriquer) */
+.acc-colors-box { padding: 10px 12px; margin: 0 0 8px; border-radius: var(--radius-sm); background: var(--well); border: 1px solid var(--glass-border); }
+.acc-fab-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 10px; }
+.acc-fab-part { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--glass-soft); text-transform: none; letter-spacing: 0; color: var(--texte); font-size: .88rem; }
+.acc-xrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* Garde-fou de X : alerte « X semble anormal » (rien n'est bloqué) */
+.acc-xwarn { margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--warn); background: var(--well); color: var(--texte); font-size: .86rem; line-height: 1.4; }
+.acc-xwarn-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.acc-xwarn-txt { color: var(--warn) !important; font-weight: 600; }
+
+/* Quincaillerie de la famille (fenêtre « Modifier la famille ») */
+.acc-hw-row { display: grid; grid-template-columns: minmax(0, 1fr) 90px 40px; gap: 8px; align-items: end; margin-top: 8px; }
+.acc-hw-note { font-size: .8rem; margin-top: 4px; }
+
+@media (max-width: 700px) {
+  select.acc-csel { min-width: 104px; font-size: 16px; }
+  .acc-hw-row { grid-template-columns: minmax(0, 1fr) 80px 40px; }
+}

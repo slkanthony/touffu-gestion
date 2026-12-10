@@ -286,6 +286,12 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - SKU, stocks, minimums, prix d'achat / de vente, nombre de lots et actions de la variante sont **repliés par défaut** et n'apparaissent qu'avec « Infos » (classe `v-det-open`) ; le choix est mémorisé par variante. Ordinateur : tableau inchangé.
 - Arrondis (2026-12-10) : ligne de variante et carte de lot en `--radius-sm`, encart des lots en `--radius` sur `--glass-soft` (un seul cadre, pas de cadre en double), aucun trait sous les cases.
 
+### Artisanat : couleurs de sangle, garde-fou de X, quincaillerie (`js/accessoires.js`, `css/artisanat.css`, 2026-12-10)
+- **Nombre de couleurs** : sélecteur `.seg` compact « 1 couleur · 2 · 3 · 4 couleurs » (`Accessoires._colorCountHTML`), dans un encadré en creux `.acc-colors-box` (`--well`). Même composant sur la fiche, dans « Modifier » et dans « Fabriquer » (pour cette fabrication seulement).
+- **Couleur d'une partie** (segment fixe ou longueur interne X) : pastille ronde `.acc-cdot` (teinte `U.CHART_COLORS[n-1]` via `--pc`) + menu « Couleur N » (`select.acc-csel`) à droite de la longueur. Le numéro est toujours écrit : la couleur seule ne porte pas l'information.
+- **Alerte « X semble anormal »** (`.acc-xwarn`) : encadré à bord `--warn` sous X, texte explicatif + bouton caramel « Mettre X à … » + bouton verre « C'est voulu » ; badge `.badge.warn` « ⚠️ X à vérifier » sur la ligne de la fiche et « ⚠️ X (n) » sur la ligne du produit. Rien n'est bloqué.
+- **Quincaillerie de la famille** : dans « Modifier la famille », une rangée `.acc-hw-row` par pièce (menu pièce · quantité · corbeille), bouton « ＋ Ajouter une pièce » dessous.
+
 ### Messages éphémères (`#toast`)
 - Pilule en verre en bas de l'écran, icône d'état à gauche, disparition automatique.
 
