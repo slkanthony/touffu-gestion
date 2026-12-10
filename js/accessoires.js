@@ -189,6 +189,7 @@ const Accessoires = {
     const rng = (arr, f) => { const lo = Math.min(...arr), hi = Math.max(...arr); return Math.abs(hi - lo) < 0.005 ? f(lo) : f(lo) + ' – ' + f(hi); };
     const widths = [...new Set(mem.map(a => this._widthOf(a)).filter(Boolean))];
     const sizes = [...mem].sort((x, y) => this._sizeRank(x) - this._sizeRank(y)).map(a => a.sizeLabel).filter((t, i, arr) => t && arr.indexOf(t) === i);
+    const nX = mem.filter(a => this._xCheck(a)).length, nSku = mem.filter(a => this._skuStale(a)).length;
     const nCrit = calcs.filter(c => c.critical).length, nOwn = total > 1 ? this._grpMembers(gid).filter(a => !this._follows(a)).length : 0;
     const gc = U.num(first.groupCoeff), open = !!this._grpOpen[gid], name = first.groupName || this._familyName(first);
     const notes = first.groupNotes ? `<div class="muted" style="font-size:.85rem;margin:0 0 10px;white-space:pre-line;">📝 ${U.esc(first.groupNotes)}</div>` : '';
@@ -199,7 +200,7 @@ const Accessoires = {
         <span class="type-col">${widths.map(w => `<span class="badge">${U.esc(w)}</span>`).join(' ') || '<span class="muted">—</span>'}</span>
         <span class="type-col"><span class="badge info">${U.esc(first.category || '')}</span></span>
         <span class="type-col"><span class="badge info">${mem.length === total ? total : mem.length + ' / ' + total} longueur${total > 1 ? 's' : ''}</span></span>
-        <span class="type-col">${nCrit ? `<span class="badge bad">${nCrit} coeff critique</span>` : ''}</span>
+        <span class="type-col">${nCrit ? `<span class="badge bad">${nCrit} coeff critique</span>` : ''}${nX ? ` <span class="badge warn" title="Longueur interne X à vérifier sur ${nX} fiche(s)">⚠️ X (${nX})</span>` : ''}${nSku ? ` <span class="badge warn" title="${nSku} SKU vide(s) ou qui ne suivent plus le nom de la fiche : bouton « ✨ SKU » de la famille">SKU (${nSku})</span>` : ''}</span>
         <span class="meta right sensitive" style="white-space:nowrap;">${rng(calcs.map(c => c.cost), U.eur)}</span>
         <span class="meta right" style="white-space:nowrap;"><b>${rng(calcs.map(c => c.priceTTC), U.eur)}</b></span>
       </summary>
@@ -250,13 +251,17 @@ const Accessoires = {
     U.modal({
       title: '✏️ Modifier la famille — ' + U.esc(f.groupName || ''), okLabel: 'Enregistrer',
       body: `<div class="frow" style="align-items:flex-start;">
-          <div class="fg" style="flex:1 1 150px;min-width:0;"><label style="${nw}">Nom du produit</label><input id="gm_name" value="${U.esc(f.groupName || this._familyName(f))}"></div>
+          <div class="fg" style="flex:1 1 150px;min-width:0;"><label style="${nw}">Nom du produit</label><input id="gm_name" value="${U.esc(f.groupName || this._familyName(f))}" oninput="Accessoires._gmRenRefresh()"></div>
           <div class="fg" style="flex:0 0 130px;min-width:0;"><label style="${nw}">Catégorie ${U.info('Appliquée à toutes les longueurs de la famille ; leurs SKU sont mis à jour.')}</label><select id="gm_cat">${cats.map(c => `<option ${c === f.category ? 'selected' : ''}>${U.esc(c)}</option>`).join('')}</select></div>
           <div class="fg" style="flex:0 0 100px;min-width:0;"><label style="${nw}">Largeur ${U.info("Change la largeur de sangle de TOUTES les longueurs : les sangles de chaque nomenclature passent à la nouvelle largeur, les coûts se recalculent, les SKU sont mis à jour. Tu n'as plus qu'à vérifier les prix.")}</label><select id="gm_w" onchange="Accessoires._gmName()">${ws.map(w => `<option ${w === w0 ? 'selected' : ''}>${U.esc(w)}</option>`).join('')}</select></div>
           <div class="fg" style="flex:0 0 115px;min-width:0;"><label style="${nw}">Coeff. commun</label><input id="gm_coef" type="number" step="0.01" min="0.01" value="${U.num(f.groupCoeff) ? Math.round(U.num(f.groupCoeff) * 100) / 100 : ''}"></div></div>
+        <div id="gm_ren">${this._gmRenHTML(mem, f.groupName || this._familyName(f), w0)}</div>
         <div class="fg"><label>🎨 Personnalisation ${U.info("Coche l'impression UV et / ou la gravure laser : elle est ajoutée au nom et au SKU de TOUTES les longueurs de la famille, avec son coût (ml d'encre / minutes). Décoche pour la retirer partout.")}</label>
           ${this._persoBlockHTML('gm', f, 'Accessoires._gmName()')}</div>
         <div class="fg"><label>Notes sur ce produit (optionnel)</label><textarea id="gm_notes" rows="3" placeholder="ex : modèle éducation, mousqueton laiton, à proposer avec la poignée…" style="width:100%;resize:vertical;">${U.esc(f.groupNotes || '')}</textarea></div>
+        <div class="fg"><label>🧩 Quincaillerie de toutes les ${this.isSizedFam(gid) ? 'tailles' : 'longueurs'} ${U.info("Mousquetons, boucles, anneaux D, rivets… : une ligne par pièce, avec la quantité pour UNE pièce fabriquée. Elle est appliquée à toutes les fiches de la famille (coût de revient et prix recalculés). Choisis de préférence la famille « Mousqueton 20mm » (coût moyen de toutes les finitions) : à « 🛠 Fabriquer », tu choisis la finition exacte (noir, laiton…) et elle est retirée du stock.")}</label>
+          <div id="gm_hw">${this._gmHwInit(mem)}</div>
+          <button class="btn-ghost btn-sm mt" type="button" onclick="Accessoires.gmHwAdd()">＋ Ajouter une pièce</button></div>
         ${this.isSizedFam(gid) ? `<div class="fg"><label>📐 Formule commune ${U.info("Les matières et le détail des longueurs (segments, sections, X, tour de cou de référence) sont communs à toutes les tailles : tu les règles une fois, ici, et elles sont appliquées à chaque taille.")}</label><div><button class="btn-ghost btn-sm" type="button" onclick="Accessoires.editFormula('${gid}')">✏️ Modifier la formule et les matières</button></div></div>` : ''}
         <p class="muted">${mem.length} ${this.isSizedFam(gid) ? 'taille' : 'longueur'}${mem.length > 1 ? 's' : ''} dans cette famille.</p>`,
       onOk: () => {
@@ -266,14 +271,17 @@ const Accessoires = {
         const { uv: uv1, laser: la1, theme: th1, uvMl, laMin } = this._persoRead('gm');
         const persoChanged = uv1 !== uv0 || la1 !== la0 || th1 !== th0, widthChanged = w1 !== w0, catChanged = !!cat && cat !== f.category;
         const amountChanged = (uv1 && Math.abs(uvMl - U.num(f.uvMl)) > 0.0001) || (la1 && Math.abs(laMin - U.num(f.laserMin)) > 0.0001);
-        const skuChange = persoChanged || widthChanged || catChanged;   // le SKU contient le type, la largeur et la personnalisation
+        const ren = U.chk('gm_ren_on') ? this._gmRenPlan(mem, name, w1) : [], renIds = new Set(ren.map(r => r.a.id));
+        const skuChange = persoChanged || widthChanged || catChanged || ren.length > 0;   // le SKU contient le type, la largeur, le nom et la personnalisation
         const taken = new Set(); let missing = 0;   // SKU déjà pris ailleurs (hors famille), + ceux attribués ici
         if (skuChange) {
           const ids = new Set(mem.map(a => a.id)); const add = x => { x = String(x || '').trim().toUpperCase(); if (x) taken.add(x); };
           Store.state.catalogA.forEach(x => { if (!ids.has(x.id)) add(x.sku); });
           Store.state.stockM.forEach(p => (p.variants || []).forEach(x => add(x.sku))); Store.state.catalogM.forEach(p => (p.variants || []).forEach(x => add(x.sku)));
         }
+        const hw = this._gmHwDirty ? this._gmHwLines() : null;
         const entry = this._grpTouch(mem, a => {
+          if (hw) { const keep = new Set([...this._strapIdxs(a), ...(a.bom || []).map((l, i) => l.secId ? i : -1).filter(i => i >= 0)]); a.bom = (a.bom || []).filter((l, i) => keep.has(i)).concat(hw.map(l => ({ ...l }))); }
           if (coefChanged && this._follows(a)) { a.coefficient = v; a.priceTTCManual = ''; }
           if (coefChanged) a.groupCoeff = v;
           a.groupName = name; if (cat) a.category = cat;
@@ -285,14 +293,88 @@ const Accessoires = {
             this._autoStrap(a);
           }
           if (persoChanged || amountChanged) { a.uv = uv1; a.uvMl = uv1 ? uvMl : 0; a.laser = la1; a.laserMin = la1 ? laMin : 0; if (th1) a.theme = true; else delete a.theme; }
+          if (renIds.has(a.id)) a.name = ren.find(r => r.a.id === a.id).to;
           if (persoChanged) a.name = this._persoName(a.name, uv1, la1, th1);
+          if (skuChange && !(persoChanged || widthChanged || catChanged) && (!renIds.has(a.id) || !this._isAutoSku(a, w0, f.category))) return;   // seul le nom change : un SKU tapé à la main n'est pas touché
           if (skuChange) { const base = Pricing.autoSkuAcc(a); let sku = base, n = 1; while (base && taken.has(sku.toUpperCase())) { n++; sku = base + '-' + n; } if (sku) taken.add(sku.toUpperCase()); a.sku = base ? sku : a.sku; }
         }, 'Famille modifiée — ' + name);
         this._grpOpen[gid] = true; U.closeModal();
-        U.toast('Famille enregistrée.' + (skuChange ? ' SKU mis à jour.' : '') + (missing ? ` ⚠️ ${missing} ligne(s) de sangle sans référence en ${w1} dans le stock : coût à vérifier.` : ''), missing > 0, entry.id);
+        U.toast('Famille enregistrée.' + (ren.length ? ` ${ren.length} fiche(s) renommée(s) ; SKU refaits : pense à les changer aussi sur le site et dans SumUp.` : '') + (hw ? ` Quincaillerie appliquée à ${mem.length} fiche(s).` : '') + (skuChange ? ' SKU mis à jour.' : '') + (missing ? ` ⚠️ ${missing} ligne(s) de sangle sans référence en ${w1} dans le stock : coût à vérifier.` : ''), missing > 0, entry.id);
       }
     });
   },
+  /* ── Fiches qui ne portent plus le nom du produit (Antho 2026-12-10, bug SKU : famille renommée « Collier Simple » mais fiches « Collier nomade — Taille L »,
+     ou familles dupliquées restées « Collier nomade (copie) (copie) » → SKU COLLIER-20MM-NOMADE-4). Nom de fiche = nom du produit (sans largeur ni personnalisation)
+     + « — Taille L » ou « — 1.2m » + personnalisation. Proposé dans « Modifier la famille », case cochée, avec l'aperçu. ── */
+  _famBase(name, w) { return String(name || '').replace(this._PERSO_RX, '').replace(this._widthRx(w), ' ').replace(/\s+/g, ' ').trim(); },
+  _gmRenPlan(mem, name, w) {
+    const nb = this._famBase(name, w); if (!nb) return [];
+    return mem.filter(a => U.normSearch(this._baseName(a)) !== U.normSearch(nb)).map(a => {
+      const len = this._lenOf(a), r = this._persoRank(a);
+      const to = this._persoName(nb + (a.sizeLabel ? ' — Taille ' + a.sizeLabel : len > 0 ? ' — ' + (Math.round(len * 100) / 100) + 'm' : ''), !!(r & 1), !!(r & 2), !!(r & 4));
+      return { a, to };
+    }).filter(x => x.to !== x.a.name);
+  },
+  _gmRenHTML(mem, name, w) {
+    const plan = this._gmRenPlan(mem, name, w); this._gmRenMem = mem; this._gmRenW = w;
+    if (!plan.length) return '';
+    return `<label class="acc-colors-box" style="display:block;cursor:pointer;text-transform:none;letter-spacing:0;color:var(--texte);"><input id="gm_ren_on" type="checkbox" checked style="width:auto;"> <b>Renommer ${plan.length} fiche${plan.length > 1 ? 's' : ''} d'après le nom du produit</b> <span class="muted">(et refaire leur SKU automatique)</span>
+      <div class="muted" style="font-size:.82rem;margin-top:4px;">${plan.slice(0, 4).map(x => `${U.esc(x.a.name)} → <b>${U.esc(x.to)}</b>`).join('<br>')}${plan.length > 4 ? '<br>…' : ''}</div></label>`;
+  },
+  _gmRenRefresh() { const el = document.getElementById('gm_ren'); if (el && this._gmRenMem) el.innerHTML = this._gmRenHTML(this._gmRenMem, U.val('gm_name'), U.val('gm_w') || this._gmRenW); },
+  /* SKU « automatique » = vide, ou au format TYPE-LARGEUR-… (jamais un SKU tapé à la main) */
+  _isAutoSku(a, w, cat) {
+    const sku = String(a.sku || '').trim().toUpperCase(); if (!sku) return true;
+    const pre = [Pricing.slugify(cat || a.category), Pricing.slugify(w || this._widthOf(a))].filter(Boolean).join('-');
+    return !!pre && (sku === pre || sku.startsWith(pre + '-'));
+  },
+  /* SKU qui ne suit plus le nom de la fiche (format automatique seulement, suffixe de doublon -2, -3 ignoré) */
+  _skuStale(a) {
+    if (!this._isAutoSku(a)) return false;
+    const want = Pricing.autoSkuAcc(a), now = String(a.sku || '').trim().toUpperCase();
+    return !now || (want && now !== want && now.replace(/-\d+$/, '') !== want);
+  },
+
+  /* ── Quincaillerie commune d'une famille (Antho 2026-12-10) : toutes les lignes de la nomenclature qui ne sont pas de la sangle (ni une section) ──
+     `_gmHw` = [{ key: familyKey | 'mat:'+materialId, qty, n: nombre de fiches qui l'ont déjà }]. Rien n'est changé sur les fiches tant que la liste n'est pas touchée (`_gmHwDirty`). */
+  _hwLines(a) { const st = new Set(this._strapIdxs(a)); return (a.bom || []).filter((l, i) => !st.has(i) && !l.secId && (l.familyKey || l.materialId)); },
+  _gmHwInit(mem) {
+    const m = new Map();
+    mem.forEach(a => this._hwLines(a).forEach(l => { const k = l.familyKey || 'mat:' + l.materialId; if (!m.has(k)) m.set(k, { key: k, qty: U.num(l.qty) || 1, n: 0 }); m.get(k).n++; }));
+    this._gmHw = [...m.values()]; this._gmHwN = mem.length; this._gmHwDirty = false;
+    this._gmHwW = this._widthOf(mem[0]);
+    return this._gmHwHTML();
+  },
+  _hwOptions() {
+    const fams = this.families().filter(f => !Store.isSangleKind(f.kind));
+    const mats = Store.state.materials.filter(m => !Store.isSangleKind(m.kind));
+    return { fams, mats };
+  },
+  _gmHwHTML() {
+    const { fams, mats } = this._hwOptions(), N = this._gmHwN || 0;
+    if (!fams.length) return '<p class="muted mb0">Aucune quincaillerie dans Stock → Matières premières : ajoute d\'abord tes mousquetons, boucles… pour pouvoir les mettre ici.</p>';
+    const rows = (this._gmHw || []).map((h, i) => {
+      const opt = (k, lbl, cur) => `<option value="${U.esc(k)}" ${k === cur ? 'selected' : ''}>${U.esc(lbl)}</option>`;
+      const famOpts = fams.map(f => opt(f.key, `${f.label}${f.bySize ? ' (toutes finitions)' : ''} — moy. ${U.eur(f.avgCost)}`, h.key)).join('');
+      const matOpts = mats.map(m => opt('mat:' + m.id, `${m.name} — ${U.eur(this.matCost(m))}`, h.key)).join('');
+      return `<div class="acc-hw-row"><div class="fg mb0"><select id="gm_hw_k_${i}" onchange="Accessoires.gmHwSet(${i},'key',this.value)"><option value="">— choisis la pièce —</option><optgroup label="Familles (coût moyen)">${famOpts}</optgroup><optgroup label="Une référence précise">${matOpts}</optgroup></select></div>
+        <div class="fg mb0"><label>Qté</label><input type="number" step="1" min="0" value="${U.num(h.qty) || ''}" onchange="Accessoires.gmHwSet(${i},'qty',this.value)"></div>
+        <button class="btn-icon" type="button" title="Retirer cette pièce de toute la famille" onclick="Accessoires.gmHwDel(${i})">🗑️</button></div>
+        ${h.n && h.n < N ? `<div class="muted acc-hw-note">Sur ${h.n} fiche${h.n > 1 ? 's' : ''} sur ${N} : à l'enregistrement, elle sera mise sur toutes.</div>` : ''}`;
+    }).join('');
+    return rows || '<p class="muted mb0">Aucune pièce pour l\'instant : le coût de revient ne compte que la sangle et ton temps.</p>';
+  },
+  _gmHwRedraw() { const el = document.getElementById('gm_hw'); if (el) el.innerHTML = this._gmHwHTML(); },
+  gmHwAdd() {
+    const { fams } = this._hwOptions(), w = this._normWidth(this._gmHwW || '');
+    const used = new Set((this._gmHw || []).map(h => h.key));
+    const sug = fams.find(f => f.bySize && f.size === w && /mousqueton/i.test(f.label) && !used.has(f.key)) || fams.find(f => f.bySize && f.size === w && !used.has(f.key));
+    (this._gmHw = this._gmHw || []).push({ key: sug ? sug.key : '', qty: 1, n: 0 });
+    this._gmHwDirty = true; this._gmHwRedraw();
+  },
+  gmHwSet(i, k, v) { const h = (this._gmHw || [])[i]; if (!h) return; if (k === 'qty') h.qty = U.num(v); else h.key = v; this._gmHwDirty = true; },
+  gmHwDel(i) { (this._gmHw || []).splice(i, 1); this._gmHwDirty = true; this._gmHwRedraw(); },
+  _gmHwLines() { return (this._gmHw || []).filter(h => h.key && U.num(h.qty) > 0).map(h => h.key.startsWith('mat:') ? { materialId: h.key.slice(4), qty: U.num(h.qty) } : { familyKey: h.key, qty: U.num(h.qty) }); },
   /* Nom proposé dans « Modifier la famille » : suit la largeur et les cases UV / laser (« Longe 16mm — Personnalisation UV »). */
   _gmName() {
     const el = document.getElementById('gm_name'); if (!el) return;
@@ -412,6 +494,7 @@ const Accessoires = {
       }
       if (!groups[key]) groups[key] = { key, label, kind: m.kind, unit: m.unit, materials: [], totalCost: 0, totalCostHT: 0 };
       groups[key].materials.push(m);
+      if (!Store.isSangleKind(m.kind) && m.unit === 'piece') groups[key].unit = 'piece';   // quincaillerie : une seule fiche à la pièce suffit (une matière saisie « en m » par erreur ne fait pas passer le mousqueton pour de la sangle)
       groups[key].totalCost += this.matCost(m); groups[key].totalCostHT += U.num(m.costUnit);
     }
     // Familles « type + taille » (Mousquetons 20mm = moyenne de TOUS les mousquetons 20mm, toutes finitions/produits confondus) pour les catégories à la pièce
@@ -421,7 +504,7 @@ const Accessoires = {
       if (Store.isSangleKind(m.kind) || m.unit !== 'piece') continue;
       const size = this._sizeOf(m); if (!size) continue;
       const key = 'size:' + (m.kind || 'autre') + ':' + size;
-      (bySize[key] = bySize[key] || { key, label: (kindLabel[m.kind] || 'Matière') + ' ' + size, kind: m.kind, unit: 'piece', size, bySize: true, materials: [], totalCost: 0, totalCostHT: 0, prods: new Set() });
+      (bySize[key] = bySize[key] || { key, label: (kindLabel[m.kind] || (m.kind ? this._optCap(String(m.kind).replace(/-/g, ' ')) : 'Matière')) + ' ' + size, kind: m.kind, unit: 'piece', size, bySize: true, materials: [], totalCost: 0, totalCostHT: 0, prods: new Set() });
       const g = bySize[key]; g.materials.push(m); g.totalCost += this.matCost(m); g.totalCostHT += U.num(m.costUnit); g.prods.add(m.product || m.name);
     }
     Object.values(bySize).forEach(g => { if (g.prods.size >= 2) groups[g.key] = g; });
@@ -623,25 +706,21 @@ const Accessoires = {
     Store.save('catalogA'); App.rerender();
   },
 
-  toggleBicolor(id) {
+  /* Nombre de couleurs / couleur d'une partie, directement sur la fiche (bloc « Longueurs de fabrication ») */
+  setColorsInline(id, n) {
     const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
     const snap = Store.snapshot('catalogA', a);
-    a.bicolor = !a.bicolor;
-    this._applyColors(a);
-    this._autoStrap(a);
+    this._setColors(a, n); this._applyColors(a); this._autoStrap(a);
     this._fabOpen[id] = true;
-    Store.commitSnapshot(snap, 'accessoires', (a.bicolor ? 'Bicolor activé' : 'Bicolor désactivé') + ' — ' + a.name);
+    Store.commitSnapshot(snap, 'accessoires', (a.colors > 1 ? a.colors + ' couleurs de sangle' : '1 couleur de sangle') + ' — ' + a.name);
     Store.save('catalogA'); App.rerender();
   },
-
-  toggleBicolorEnds(id) {
+  setPartColorInline(id, part, c) {
     const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
     const snap = Store.snapshot('catalogA', a);
-    a.bicolorEnds = !a.bicolorEnds;
-    this._applyColors(a);
-    this._autoStrap(a);
+    this._setPartColor(a, part, c); this._applyColors(a); this._autoStrap(a);
     this._fabOpen[id] = true;
-    Store.commitSnapshot(snap, 'accessoires', (a.bicolorEnds ? '3 couleurs (extrémités différentes)' : '2 couleurs') + ' — ' + a.name);
+    Store.commitSnapshot(snap, 'accessoires', 'Couleur de sangle modifiée — ' + a.name);
     Store.save('catalogA'); App.rerender();
   },
 
@@ -655,9 +734,46 @@ const Accessoires = {
     Store.save('catalogA'); App.rerender();
   },
 
-  /* Nombre de COULEURS de sangle (Antho 2026-10-13) : 1 ; bicolor = 2 (couleur 1 = segments fixes rabat + poignée, couleur 2 = longueur interne) ;
-     bicolor + « extrémités de couleurs différentes » (`a.bicolorEnds`, ≥ 2 segments) = 3 (couleur 1 = 1er segment, couleur 2 = les autres segments, couleur 3 = longueur interne). */
-  _colorCount(a) { return a.bicolor ? ((a.bicolorEnds && (a.fabSegments || []).length >= 2) ? 3 : 2) : 1; },
+  /* ═══ Couleurs de sangle (Antho 2026-12-10 : de 1 à 4 couleurs, chaque partie choisit sa couleur) ═══
+     `a.colors` = nombre de couleurs (1 à 4) ; `a.fabSegments[i].color` = couleur du segment ; `a.xColor` = couleur de la longueur interne X.
+     Fiches d'avant (sans `colors`) : bicolor = 2 couleurs (segments = couleur 1, X = couleur 2) ; bicolor + `bicolorEnds` = 3 (1er segment = 1, autres = 2, X = 3).
+     `a.bicolor` reste tenu à jour (= 2 couleurs ou plus) : il sert aux filtres « Bicolor » du stock et du site. */
+  MAX_COLORS: 4,
+  _colorModel(a) {
+    const segs = (a && a.fabSegments) || [], cl = (c, n) => Math.min(n, Math.max(1, Math.round(U.num(c)) || 1));
+    if (U.num(a && a.colors) >= 1) { const n = cl(a.colors, this.MAX_COLORS); return { n, seg: segs.map(s => n === 1 ? 1 : cl(s.color, n)), x: n === 1 ? 1 : cl(a.xColor || n, n) }; }
+    if (!(a && a.bicolor)) return { n: 1, seg: segs.map(() => 1), x: 1 };
+    if (a.bicolorEnds && segs.length >= 2) return { n: 3, seg: segs.map((s, i) => i === 0 ? 1 : 2), x: 3 };
+    return { n: 2, seg: segs.map(() => 1), x: 2 };
+  },
+  _colorCount(a) { return this._colorModel(a).n; },
+  /* Écrit le modèle sur la fiche (`colors`, `color` de chaque segment, `xColor`) : à faire avant de changer la couleur d'une partie. */
+  _materializeColors(a) {
+    const m = this._colorModel(a);
+    a.colors = m.n; a.bicolor = m.n >= 2; delete a.bicolorEnds;
+    (a.fabSegments || []).forEach((s, i) => { s.color = m.seg[i]; });
+    a.xColor = m.x;
+  },
+  /* Nouveau nombre de couleurs : répartition proposée = X dans la DERNIÈRE couleur, 1er segment couleur 1, 2e segment couleur 2… (les segments en plus prennent l'avant-dernière). Chaque partie se change ensuite à la main. */
+  _setColors(a, n) {
+    n = Math.min(this.MAX_COLORS, Math.max(1, Math.round(U.num(n)) || 1));
+    a.colors = n; a.bicolor = n >= 2; delete a.bicolorEnds;
+    (a.fabSegments || []).forEach((s, i) => { s.color = n === 1 ? 1 : Math.min(i + 1, n - 1); });
+    a.xColor = n;
+  },
+  _setPartColor(a, part, c) {   // part = index du segment, ou 'x' pour la longueur interne
+    this._materializeColors(a);
+    const v = Math.min(a.colors, Math.max(1, Math.round(U.num(c)) || 1));
+    if (part === 'x') a.xColor = v; else if ((a.fabSegments || [])[part]) a.fabSegments[part].color = v;
+  },
+  /* Pastille de couleur (palette des graphiques) + numéro : la couleur seule ne porte jamais l'information */
+  colorDot(c) { return `<span class="acc-cdot" style="--pc:${U.CHART_COLORS[(c - 1) % U.CHART_COLORS.length]}" aria-hidden="true"></span>`; },
+  _colorSelHTML(id, cur, n, onchange) {
+    return `<select id="${id}" class="acc-csel" onchange="${onchange}" title="Couleur de sangle de cette partie">${Array.from({ length: n }, (_, k) => `<option value="${k + 1}" ${cur === k + 1 ? 'selected' : ''}>Couleur ${k + 1}</option>`).join('')}</select>`;
+  },
+  _colorCountHTML(n, js) {
+    return U.seg([1, 2, 3, 4].map(k => ({ l: k === 1 ? '1 couleur' : k + ' couleurs', on: n === k, js: js.replace('#', k) })), { sm: true, scroll: true, label: 'Nombre de couleurs de sangle' });
+  },
   /* Colliers (Antho 2026-11-01) : la formule (segments, sections, X pour le tour de cou de RÉFÉRENCE `productLength`) est commune à toutes les tailles ; chaque taille a sa FOURCHETTE de tour de cou
      (`a.sizeRange`, ex. « 38–45 cm »). Le COÛT d'une taille est celui du haut de sa fourchette : X est ramené à ce tour de cou (X + haut − référence). Sans taille, fourchette ou référence : X tel quel. */
   _rangeOf(a) {
@@ -671,17 +787,16 @@ const Accessoires = {
   /* Quantités de sangle déduites des « Longueurs de fabrication » : [total] ou, par couleur, [segments…, interne] (en m, arrondi au mm) */
   _strapTargets(a, nStrap) {
     const segs = (a.fabSegments || []).map(s => U.num(s.value)), segTotal = segs.reduce((x, y) => x + y, 0);
-    const interne = this._xEff(a), r = x => x > 0 ? Math.round(x / 100 * 1000) / 1000 : 0, n = this._colorCount(a);
-    if (n >= 2 && nStrap >= n) return n === 3 ? [r(segs[0] || 0), r(segTotal - (segs[0] || 0)), r(interne)] : [r(segTotal), r(interne)];
+    const interne = this._xEff(a), r = x => x > 0 ? Math.round(x / 100 * 1000) / 1000 : 0, m = this._colorModel(a);
+    if (m.n >= 2 && nStrap >= m.n) { const t = new Array(m.n).fill(0); segs.forEach((v, i) => { t[m.seg[i] - 1] += v; }); t[m.x - 1] += interne; return t.map(r); }
     return [r(segTotal + interne)];
   },
   /* Nom court de la partie de la laisse qui porte la couleur c (d'après le nom des segments) */
   _colorTitle(a, c) {
-    const all = a.fabSegments || [], n = this._colorCount(a), clean = l => String(l || '').replace(/\s*\([^)]*\)/g, '').trim() || 'segment';
-    if (c === n) return 'longueur interne';
-    if (n === 2) return all.map(s => clean(s.label)).join(' + ') || 'segments';
-    if (c === 1) return clean(all[0] && all[0].label);
-    return all.length > 2 ? all.slice(1).map(s => clean(s.label)).join(' + ') : clean(all[1] && all[1].label);
+    const m = this._colorModel(a), clean = l => String(l || '').replace(/\s*\([^)]*\)/g, '').trim() || 'segment';
+    const parts = (a.fabSegments || []).map((s, i) => m.seg[i] === c ? clean(s.label) : '').filter(Boolean);
+    if (m.x === c) parts.push('longueur interne');
+    return parts.join(' + ') || 'aucune partie';
   },
   _colorParts(a) {
     const n = this._colorCount(a); if (n < 2) return [];
@@ -689,7 +804,7 @@ const Accessoires = {
   },
   _colorSubText(a) {
     const p = this._colorParts(a);
-    return p.length ? p.map(x => `Couleur ${x.k} = ${x.title}`).join(' · ') : 'Coche si la laisse utilise des sangles de couleurs différentes.';
+    return p.length ? p.map(x => `Couleur ${x.k} = ${x.title}`).join(' · ') : 'Une seule sangle. Choisis 2, 3 ou 4 couleurs si la pièce mélange des sangles de couleurs différentes.';
   },
   /* Met les lignes de sangle de la nomenclature en accord avec le nombre de couleurs (ajoute / retire des lignes, numérote 1, 2, 3) */
   _applyColors(a) {
@@ -747,7 +862,7 @@ const Accessoires = {
     this._strapTargets(a, idxs.length).forEach((q, k) => {
       const l = a.bom[idxs[k]];
       if (!l || l.qtyManual) return;
-      if ((a.bicolor && idxs.length >= 2) || q > 0) l.qty = Math.round(q * 100) / 100;   // 2 décimales (au cm près) comme tout l'affichage
+      if ((this._colorCount(a) >= 2 && idxs.length >= 2) || q > 0) l.qty = Math.round(q * 100) / 100;   // 2 décimales (au cm près) comme tout l'affichage
     });
   },
   /* À l'ouverture d'une fiche existante : une quantité de sangle différente du calcul est considérée « saisie à la main » (on ne la change pas en douce). */
@@ -757,6 +872,43 @@ const Accessoires = {
       const l = a.bom[idxs[k]];
       if (l && q > 0 && Math.abs(U.num(l.qty) - q) > 0.0051) l.qtyManual = true;
     });
+  },
+
+  /* ═══ Garde-fou de X (Antho 2026-12-10) ═══ Dans une famille, les longueurs qui ont les MÊMES segments fixes gardent normalement le même écart « longueur produit − X »
+     (ex. Laisse Classique : 37,5 cm). Une fiche qui s'en écarte de plus de 1 cm, alors qu'au moins 2 autres longueurs sont d'accord entre elles, est signalée. Rien n'est imposé :
+     « C'est voulu » la fait taire (`a.xOk` = son écart accepté). Tailles de collier : pas de contrôle (X suit le tour de cou de référence). */
+  _xOff(x) { return Math.round((U.num(x.productLength) * 100 - U.num(x.internalLength)) * 10) / 10; },
+  _xCheck(a) {
+    if (!a || !a.groupId || a.sizeLabel || !(U.num(a.productLength) > 0)) return null;
+    const sig = x => JSON.stringify((x.fabSegments || []).map(s => Math.round(U.num(s.value) * 10)));
+    const me = sig(a), peers = Store.state.catalogA.filter(x => x.id !== a.id && x.groupId === a.groupId && !x.sizeLabel && U.num(x.productLength) > 0 && sig(x) === me);
+    if (peers.length < 2) return null;
+    const cnt = {}; peers.forEach(x => { const o = this._xOff(x); cnt[o] = (cnt[o] || 0) + 1; });
+    const [best, n] = Object.entries(cnt).sort((p, q) => q[1] - p[1])[0], ref = parseFloat(best);
+    if (n < 2 || n < peers.length * 0.6) return null;   // pas d'écart commun net entre les autres longueurs
+    const mine = this._xOff(a);
+    if (Math.abs(mine - ref) <= 1 || (a.xOk !== undefined && Math.abs(U.num(a.xOk) - mine) < 0.05)) return null;
+    return { ref, mine, n, xWant: Math.max(0, Math.round((U.num(a.productLength) * 100 - ref) * 10) / 10) };
+  },
+  _xAlertTxt(k) { return `⚠️ X semble anormal : sur ${k.n} autres longueurs de cette famille, longueur − X = ${U.lenTxt(k.ref)} ; ici ${U.lenTxt(k.mine)}. Avec le même écart, X vaudrait ${U.lenTxt(k.xWant)}.`; },
+  _xAlertHTML(a) {
+    const k = this._xCheck(a); if (!k) return '';
+    return `<div class="acc-xwarn" role="alert">${this._xAlertTxt(k)}<div class="acc-xwarn-act"><button class="btn-cta btn-sm" type="button" onclick="Accessoires.fixX('${a.id}')">Mettre X à ${U.lenTxt(k.xWant)}</button><button class="btn-ghost btn-sm" type="button" onclick="Accessoires.okX('${a.id}')" title="Garder cette valeur : l'alerte ne s'affichera plus pour cette fiche">C'est voulu</button></div></div>`;
+  },
+  fixX(id) {
+    const a = Store.state.catalogA.find(x => x.id === id), k = this._xCheck(a); if (!k) return;
+    const snap = Store.snapshot('catalogA', a);
+    a.internalLength = k.xWant; delete a.xOk; this._autoStrap(a); this._fabOpen[id] = true;
+    const entry = Store.commitSnapshot(snap, 'accessoires', `X aligné sur la famille (${U.lenTxt(k.xWant)}) — ${a.name}`);
+    Store.save('catalogA'); App.rerender();
+    U.toast(`X = ${U.lenTxt(k.xWant)} : sangle et coût recalculés.`, false, entry && entry.id);
+  },
+  okX(id) {
+    const a = Store.state.catalogA.find(x => x.id === id); if (!a) return;
+    const snap = Store.snapshot('catalogA', a);
+    a.xOk = this._xOff(a); this._fabOpen[id] = true;
+    Store.commitSnapshot(snap, 'accessoires', 'X gardé tel quel — ' + a.name);
+    Store.save('catalogA'); App.rerender();
   },
 
   _migrateInternalLength(a) {
@@ -839,7 +991,7 @@ const Accessoires = {
         <span class="type-col">${widths.map(w => `<span class="badge${w === a.mainWidth && widths.length > 1 ? ' info' : ''}">${w === a.mainWidth && widths.length > 1 ? '★ ' : ''}${U.esc(w)}</span>`).join(' ') || '<span class="muted">—</span>'}</span>
         <span class="type-col"><span class="badge info">${U.esc(a.category)}</span></span>
         <span class="type-col">${this._lenOf(a) > 0 ? U.qty(this._lenOf(a)) + ' m' : '<span class="muted">—</span>'}</span>
-        <span class="type-col">${c.critical ? '<span class="badge bad">coeff critique</span>' : ''}${a.groupId && !this._follows(a) && Store.state.catalogA.filter(x => x.groupId === a.groupId).length > 1 ? ' <span class="badge warn" title="Coefficient ou prix propre à cette longueur (différent du coefficient commun de la famille)">propre</span>' : ''}</span>
+        <span class="type-col">${c.critical ? '<span class="badge bad">coeff critique</span>' : ''}${this._xCheck(a) ? ' <span class="badge warn" title="La longueur interne X ne suit pas l\'écart des autres longueurs de la famille : ouvre la fiche">⚠️ X à vérifier</span>' : ''}${a.groupId && !this._follows(a) && Store.state.catalogA.filter(x => x.groupId === a.groupId).length > 1 ? ' <span class="badge warn" title="Coefficient ou prix propre à cette longueur (différent du coefficient commun de la famille)">propre</span>' : ''}</span>
         <span class="meta right sensitive" style="white-space:nowrap;">${U.eur(c.cost)}</span>
         <span class="meta right"><b>${U.eur(c.priceTTC)}</b></span>
       </summary>
@@ -850,6 +1002,7 @@ const Accessoires = {
             <h2 style="font-size:.9rem;">Nomenclature</h2>
             <div class="table-wrap"><table><thead><tr><th class="col-name">Matière</th><th class="num">Qté</th><th class="num">Coût</th></tr></thead>
               <tbody>${bomRows || '<tr><td colspan="3" class="muted">Aucune matière.</td></tr>'}${strapTotalRow}
+              ${!this._hwLines(a).length && /laisse|longe|collier|harnais/i.test(a.category || '') ? `<tr><td colspan="3" class="muted" style="font-size:.85rem;">🧩 Aucune pièce (mousqueton, boucle…) : ajoute-les à toute la famille avec « Modifier » du produit.</td></tr>` : ''}
               <tr><td>Main d'œuvre (<input type="number" step="1" value="${U.num(a.laborMinutes)}" class="acc-inline-input" onchange="Accessoires.setAccInline('${a.id}','laborMinutes',this.value)"> min à <span class="sensitive">${U.eur(Store.state.settings.laborRate)}/h</span>)</td><td></td><td class="num sensitive">${U.eur(c.laborCost)}</td></tr>
               ${U.num(a.extraCost) ? `<tr><td>Autres coûts</td><td></td><td class="num sensitive">${U.eur(a.extraCost)}</td></tr>` : ''}
               ${U.num(c.laserCost) ? `<tr><td>🔦 Gravure laser <span class="muted">(${U.qty(a.laserMin)} min × ${U.eur(Pricing.laserCostPerHour() / 60)}/min)</span></td><td></td><td class="num sensitive">${U.eur(c.laserCost)}</td></tr>` : ''}
@@ -929,17 +1082,18 @@ const Accessoires = {
     const prodLen = U.num(a.productLength);
     const fabOpen = this._fabOpen[a.id] || false;
     const segTotal = segs.reduce((sum, s) => sum + U.num(s.value), 0);
+    const cm = this._colorModel(a);
+    const csel = (part, cur) => cm.n >= 2 ? `<span class="acc-cpick">${this.colorDot(cur)}${this._colorSelHTML(`cs_${a.id}_${part}`, cur, cm.n, `Accessoires.setPartColorInline('${a.id}',${part === 'x' ? "'x'" : part},this.value)`)}</span>` : '';
 
-    // -- Colonne gauche : Produit fini + Longueur interne + Bicolor --
+    // -- Colonne gauche : Produit fini + Longueur interne + couleurs --
     let left = `<div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Produit fini</div>`;
     left += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
       ${U.lenSplit('pl_' + a.id, prodLen * 100, { change: `Accessoires.setAccProdLen('${a.id}',U.lenCm('pl_${a.id}')/100)` })}</div>`;
     left += `<div style="padding:12px;border-radius:8px;background:rgba(100,180,255,0.07);border:1px dashed rgba(100,180,255,0.25);">
       <div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Longueur interne (X)</div>
       <div style="display:flex;align-items:center;gap:8px;">
-        ${U.lenSplit('il_' + a.id, interne, { change: `Accessoires.setAccInternalLen('${a.id}',U.lenCm('il_${a.id}'))` })}</div></div>`;
-    left += `<div style="margin-top:12px;"><label style="cursor:pointer;font-size:.85rem;display:flex;align-items:center;gap:6px;"><input type="checkbox" ${a.bicolor ? 'checked' : ''} onchange="Accessoires.toggleBicolor('${a.id}')"> <span>🎨 Bicolor (2 sangles)</span></label></div>`;
-    if (a.bicolor && segs.length >= 2) left += `<div style="margin-top:6px;"><label style="cursor:pointer;font-size:.82rem;display:flex;align-items:center;gap:6px;"><input type="checkbox" ${a.bicolorEnds ? 'checked' : ''} onchange="Accessoires.toggleBicolorEnds('${a.id}')"> <span>Extrémités de couleurs différentes (3 couleurs)</span></label></div>`;
+        ${U.lenSplit('il_' + a.id, interne, { change: `Accessoires.setAccInternalLen('${a.id}',U.lenCm('il_${a.id}'))` })}${csel('x', cm.x)}</div>${this._xAlertHTML(a)}</div>`;
+    left += `<div style="margin-top:12px;"><div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Couleurs de sangle</div>${this._colorCountHTML(cm.n, `Accessoires.setColorsInline('${a.id}',#)`)}</div>`;
 
     // -- Colonne droite : Segments fixes --
     let right = `<div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Segments fixes</div>`;
@@ -947,6 +1101,7 @@ const Accessoires = {
       right += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
         <input type="text" value="${U.esc(s.label)}" placeholder="Nom" class="acc-inline-input" style="flex:1;min-width:110px;" onchange="Accessoires.setAccSegLabel('${a.id}',${i},this.value)">
         ${U.lenSplit(`sg_${a.id}_${i}`, s.value, { change: `Accessoires.setAccSegment('${a.id}',${i},U.lenCm('sg_${a.id}_${i}'))` })}
+        ${csel(i, cm.seg[i])}
         <button class="btn-icon" onclick="Accessoires.delAccFabSeg('${a.id}',${i})" title="Supprimer">×</button></div>`;
     });
     right += `<div style="margin-top:6px;"><button class="btn-ghost btn-sm" onclick="Accessoires.addAccFabSeg('${a.id}')">＋ Segment</button></div>`;
@@ -955,7 +1110,7 @@ const Accessoires = {
     let bottom = '';
     if (this._colorCount(a) >= 2) {
       bottom = `<div style="display:flex;gap:12px;margin-top:12px;flex-wrap:wrap;">${this._colorParts(a).map(p => `<div style="flex:1;min-width:150px;text-align:center;padding:10px;border-radius:6px;background:var(--th-bg);border:1px solid var(--input-border);">
-          <div class="muted" style="font-size:.75rem;text-transform:uppercase;letter-spacing:.03em;">Couleur ${p.k} — ${U.esc(p.title)}</div>
+          <div class="muted" style="font-size:.75rem;text-transform:uppercase;letter-spacing:.03em;">${this.colorDot(p.k)} Couleur ${p.k} — ${U.esc(p.title)}</div>
           <b style="font-size:1.15rem;">${U.qty(p.qty)} m</b></div>`).join('')}</div>`;
     } else if (totalStrap > 0) {
       bottom = `<div style="margin-top:12px;padding:10px 16px;border-radius:6px;background:var(--th-bg);border:1px solid var(--input-border);display:flex;justify-content:space-between;align-items:center;">
@@ -1021,7 +1176,7 @@ const Accessoires = {
   /* SKU proposé d'après le formulaire (type, largeur principale, nom, longueur du produit fini, UV / laser), unique parmi les autres fiches. */
   _formSku() {
     const a = this._a, ws = a.strapWidths || [];
-    const base = Pricing.autoSkuAcc({ category: U.val('a_cat'), name: U.val('a_name'), mainWidth: a.mainWidth || ws[0] || '', productLength: U.lenCm('a_prodLen') / 100, uv: U.chk('a_uv'), laser: U.chk('a_laser'), sizeLabel: U.val('a_sizeLabel') });
+    const base = Pricing.autoSkuAcc({ category: U.val('a_cat'), name: U.val('a_name'), mainWidth: a.mainWidth || ws[0] || '', productLength: U.lenCm('a_prodLen') / 100, uv: U.chk('a_uv') || U.chk('a_theme'), theme: U.chk('a_theme'), laser: U.chk('a_laser'), sizeLabel: U.val('a_sizeLabel') });   // le thème UV compte (sinon « Générer » donnait le SKU de la version « Personnalisation UV » + -2)
     const taken = this._takenSkus(a.id); let sku = base, n = 1;
     while (base && taken.has(sku)) { n++; sku = base + '-' + n; }
     return { base, sku, n };
@@ -1099,16 +1254,17 @@ const Accessoires = {
       <div style="margin-top:12px;padding:12px;border-radius:8px;border:1px solid var(--input-border);background:var(--th-bg);">
         <div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:8px;">Détail des longueurs</div>
         <div style="font-weight:700;font-size:.9rem;margin-bottom:6px;">Section principale <span class="muted" style="font-weight:400;font-size:.8rem;">— calculée avec X (sangle ${U.esc(a.mainWidth || (a.strapWidths || [])[0] || 'principale')})</span></div>
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;padding:4px 10px;border:1px solid var(--caramel);border-radius:8px;margin-bottom:6px;text-transform:none;letter-spacing:0;color:var(--texte);">
-          <input id="a_bicolor" type="checkbox" style="width:15px;height:15px;flex:0 0 auto;" ${a.bicolor ? 'checked' : ''} onchange="Accessoires.onBicolor()">
-          <span><b style="font-size:.85rem;">🎨 Bicolor — sangles de couleurs différentes</b><br><span class="muted" id="a_bicolor_sub" style="font-size:.72rem;">${this._colorSubText(a)}</span></span>
-        </label>
+        <div class="acc-colors-box">
+          <div style="font-weight:600;font-size:.85rem;margin-bottom:6px;">🎨 Couleurs de sangle ${U.info("Combien de sangles de couleurs différentes dans cette pièce (1 à 4). Ensuite, choisis la couleur de chaque partie (segments fixes et longueur interne X) dans son petit menu : à la fabrication, l'appli additionne les longueurs de chaque couleur et te demande quelle sangle utiliser pour chacune.")}</div>
+          <div id="a_colors_wrap">${this._colorCountHTML(this._colorCount(a), 'Accessoires.onColors(#)')}</div>
+          <div class="muted" id="a_bicolor_sub" style="font-size:.78rem;margin-top:6px;">${this._colorSubText(a)}</div>
+        </div>
         <div id="a_segs_wrap">${this._fabSegsInnerHTML(segs)}</div>
         <div id="a_secs_wrap">${this._secsHTML()}</div>
         <button class="btn-ghost btn-sm mt" type="button" onclick="Accessoires.addSection()" title="Une section en plus, non liée à X (ex. surpiqûre) : elle a sa propre largeur de sangle et ses propres longueurs">＋ Ajouter une section</button>
         <div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--input-border);">
-          <div class="fg"><label>Longueur interne — X</label><div>${U.lenSplit('a_internLen', interne, { change: 'Accessoires.syncStrap()' })}</div></div>
-          <div id="a_xnote" class="muted" style="font-size:.8rem;margin-top:4px;">${this._xNoteTxt(a)}</div>
+          <div class="fg"><label>Longueur interne — X</label><div class="acc-xrow">${U.lenSplit('a_internLen', interne, { change: 'Accessoires.syncStrap()' })}<span id="a_xcolor_wrap">${this._xColorHTML()}</span></div></div>
+          <div id="a_xnote" class="muted${this._xCheck(a) ? ' acc-xwarn-txt' : ''}" style="font-size:.8rem;margin-top:4px;">${[this._xNoteTxt(a), this._xCheck(a) ? this._xAlertTxt(this._xCheck(a)) : ''].filter(Boolean).join(' ')}</div>
         </div>
       </div>`;
   },
@@ -1117,7 +1273,8 @@ const Accessoires = {
   _formulaSig(a) {
     const sg = (a.fabSegments || []).map(s => [String(s.label || ''), U.num(s.value)]);
     const sc = (a.fabSections || []).filter(s => s.label || this._secTotalCm(s) > 0).map(s => [s.id, String(s.label || ''), s.width || '', (s.segs || []).map(g => [String(g.label || ''), U.num(g.value)])]);
-    return JSON.stringify([sg, sc, !!a.bicolor, !!a.bicolorEnds, U.num(a.internalLength), U.num(a.productLength),
+    const cm = this._colorModel(a);
+    return JSON.stringify([sg, sc, cm.n, cm.seg, cm.x, U.num(a.internalLength), U.num(a.productLength),
       (a.bom || []).map(l => this.bomLineUnit(l) === 'm' ? [l.familyKey || '', l.materialId || '', l.strapColor || 0, l.secId || ''] : [l.familyKey || '', l.materialId || '', U.num(l.qty)])]);
   },
   _copyFormula(src, d) {
@@ -1125,6 +1282,7 @@ const Accessoires = {
     d.fabSegments = cp(src.fabSegments || []);
     if ((src.fabSections || []).length) d.fabSections = cp(src.fabSections); else delete d.fabSections;
     d.bicolor = !!src.bicolor; if (src.bicolorEnds) d.bicolorEnds = true; else delete d.bicolorEnds;
+    if (U.num(src.colors) >= 1) { d.colors = src.colors; d.xColor = src.xColor; } else { delete d.colors; delete d.xColor; }
     d.internalLength = src.internalLength; d.productLength = src.productLength;
     d.bom = (src.bom || []).map(cp);   // matières communes : sangles ET pièces (mousquetons, rivets…)
     d.bom.forEach(l => { if (this.bomLineUnit(l) === 'm') delete l.qtyManual; });   // la sangle de chaque taille vient de la formule, pas d'une quantité saisie sur une autre taille
@@ -1226,18 +1384,36 @@ const Accessoires = {
   },
 
   _fabSegsInnerHTML(segs) {
+    const cm = this._colorModel(Object.assign({}, this._a || {}, { fabSegments: segs || [] }));
     return (segs || []).map((s, i) => `<div class="frow" style="gap:8px;align-items:flex-end;margin-top:6px;">
       <div class="fg" style="flex:2;"><input id="a_seg_label_${i}" value="${U.esc(s.label)}" placeholder="ex: Rabat" style="width:100%;" onchange="Accessoires.syncStrap()"></div>
-      <div class="fg" style="flex:0 0 auto;">${U.lenSplit('a_seg_val_' + i, s.value, { change: 'Accessoires.syncStrap()' })}</div>
-      <div class="fg" style="flex:0;"><button class="btn-icon" type="button" onclick="Accessoires.delFabSeg(${i})">×</button></div>
-    </div>${i === 0 ? this._endsToggleHTML(segs) : ''}`).join('') + `<button class="btn-ghost btn-sm mt" type="button" onclick="Accessoires.addFabSeg()">＋ Ajouter un segment</button>`;
+      <div class="fg" style="flex:0 0 auto;min-width:0;"><div class="acc-xrow">${U.lenSplit('a_seg_val_' + i, s.value, { change: 'Accessoires.syncStrap()' })}${cm.n >= 2 ? `<span class="acc-cpick">${this.colorDot(cm.seg[i])}${this._colorSelHTML('a_seg_color_' + i, cm.seg[i], cm.n, 'Accessoires.onPartColor()')}</span>` : ''}</div></div>
+      <div class="fg" style="flex:0 0 auto;min-width:0;"><button class="btn-icon" type="button" onclick="Accessoires.delFabSeg(${i})">×</button></div>
+    </div>`).join('') + `<button class="btn-ghost btn-sm mt" type="button" onclick="Accessoires.addFabSeg()">＋ Ajouter un segment</button>`;
   },
 
-  /* Petite case entre le 1er et le 2e segment : « ces extrémités n'ont pas la même couleur » → 3 couleurs (visible seulement en bicolor, avec ≥ 2 segments) */
-  _endsToggleHTML(segs) {
-    if (!(this._a && this._a.bicolor && segs.length >= 2)) return '';
-    return `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:6px 0 0 6px;font-size:.84rem;text-transform:none;letter-spacing:0;color:var(--texte);"><input id="a_bicolorEnds" type="checkbox" ${this._a.bicolorEnds ? 'checked' : ''} onchange="Accessoires.onBicolorEnds()"> <span>Ces 2 sangles ne sont pas de la même couleur <span class="muted">(→ 3 couleurs)</span></span></label>`;
+  /* Menu de couleur de X (fenêtre Modifier), visible à partir de 2 couleurs */
+  _xColorHTML() {
+    const cm = this._colorModel(this._a || {}); if (cm.n < 2) return '';
+    return `<span class="acc-cpick">${this.colorDot(cm.x)}${this._colorSelHTML('a_xcolor', cm.x, cm.n, 'Accessoires.onPartColor()')}</span>`;
   },
+  /* Relit les menus de couleur du formulaire (segments + X) */
+  _readColors() {
+    const a = this._a; if (!a) return;
+    const segs = a.fabSegments || [], hasSel = document.getElementById('a_xcolor') || segs.some((s, i) => document.getElementById('a_seg_color_' + i));
+    if (!hasSel) return;
+    this._materializeColors(a);
+    segs.forEach((s, i) => { const el = document.getElementById('a_seg_color_' + i); if (el) s.color = Math.min(a.colors, Math.max(1, parseInt(el.value, 10) || 1)); });
+    const x = document.getElementById('a_xcolor'); if (x) a.xColor = Math.min(a.colors, Math.max(1, parseInt(x.value, 10) || 1));
+  },
+  _redrawColors() {
+    const a = this._a; if (!a) return;
+    const w = document.getElementById('a_colors_wrap'); if (w) w.innerHTML = this._colorCountHTML(this._colorCount(a), 'Accessoires.onColors(#)');
+    const el = document.getElementById('a_segs_wrap'); if (el) el.innerHTML = this._fabSegsInnerHTML(a.fabSegments || []);
+    const xw = document.getElementById('a_xcolor_wrap'); if (xw) xw.innerHTML = this._xColorHTML();
+  },
+  onColors(n) { this._readFabSegs(); this._setColors(this._a, n); this._redrawColors(); this.syncStrap(); },
+  onPartColor() { this._readFabSegs(); this._redrawColors(); this.syncStrap(); },
   _readFabSegs() {
     const segs = this._a.fabSegments || [];
     for (let i = 0; i < segs.length; i++) {
@@ -1245,6 +1421,7 @@ const Accessoires = {
       if (lbl) segs[i].label = lbl.value.trim();
       if (document.getElementById('a_seg_val_' + i + '_m')) segs[i].value = U.lenCm('a_seg_val_' + i);
     }
+    this._readColors();
   },
 
   addFabSeg() {
@@ -1424,7 +1601,7 @@ const Accessoires = {
         if (!a.fabSections.length) delete a.fabSections;
         a.productLength = U.lenCm('a_prodLen') / 100;
         a.internalLength = U.lenCm('a_internLen');
-        a.bicolor = !!document.getElementById('a_bicolor')?.checked;
+        if (U.num(a.colors) >= 1) a.bicolor = a.colors >= 2;   // tenu à jour pour les filtres « Bicolor »
         // lignes sans référence ignorées ; champs de travail du formulaire retirés ; sangle recalculée d'après les longueurs
         const nBefore = (a.bom || []).length;
         a.bom = (a.bom || []).filter(l => l.familyKey || l.materialId).map(l => { const c = { ...l }; delete c._cat; delete c.tpl; return c; });
@@ -1612,7 +1789,7 @@ const Accessoires = {
     if (document.getElementById('a_sizeLabel')) a.sizeLabel = U.val('a_sizeLabel');
     this._applyColors(a);
     this._autoStrap(a);
-    const xn = document.getElementById('a_xnote'); if (xn) xn.textContent = this._xNoteTxt(a);
+    const xn = document.getElementById('a_xnote'); if (xn) { const k = this._xCheck(a); xn.textContent = [this._xNoteTxt(a), k ? this._xAlertTxt(k) : ''].filter(Boolean).join(' '); xn.classList.toggle('acc-xwarn-txt', !!k); }
     (a.fabSections || []).forEach((s, si) => { const t = document.getElementById('a_sec_tot_' + si); if (t) t.innerHTML = this._secTotTxt(s); });
     const sub = document.getElementById('a_bicolor_sub'); if (sub) sub.textContent = this._colorSubText(a);
     this.drawBom();
@@ -1633,18 +1810,6 @@ const Accessoires = {
       const nk = l.familyKey.slice(0, k) + ':' + ws[0];
       if (fams.some(f => f.key === nk)) l.familyKey = nk;
     });
-  },
-
-  /* Bicolor : les sangles de chaque couleur apparaissent tout de suite dans « Matières utilisées ». */
-  onBicolor() {
-    this._a.bicolor = !!document.getElementById('a_bicolor')?.checked;
-    this._readFabSegs();
-    const el = document.getElementById('a_segs_wrap'); if (el) el.innerHTML = this._fabSegsInnerHTML(this._a.fabSegments || []);
-    this.syncStrap();
-  },
-  onBicolorEnds() {
-    this._a.bicolorEnds = !!document.getElementById('a_bicolorEnds')?.checked;
-    this.syncStrap();
   },
 
   /* Lignes « modèle » du type d'accessoire (Paramètres → Segments et pièces de fabrication) : catégorie + quantité, référence à choisir. */
@@ -1683,7 +1848,7 @@ const Accessoires = {
           : `🔗 Calculée d'après la section « ${U.esc(sec.label || 'sans nom')} » ci-dessus (${U.qty(t)} m)`;
       }
 
-      const chip = l.strapColor ? `🎨 Couleur ${l.strapColor} — ${U.esc(this._colorTitle(this._a, l.strapColor))}` : sec ? `📏 Section « ${U.esc(sec.label || 'sans nom')} »${sec.width ? ' — ' + U.esc(sec.width) : ''}` : '';
+      const chip = l.strapColor ? `${this.colorDot(l.strapColor)} Couleur ${l.strapColor} — ${U.esc(this._colorTitle(this._a, l.strapColor))}` : sec ? `📏 Section « ${U.esc(sec.label || 'sans nom')} »${sec.width ? ' — ' + U.esc(sec.width) : ''}` : '';
       return `<div style="margin-bottom:8px;${chip ? 'padding:6px 8px;border-left:4px solid var(--caramel);background:var(--th-bg);border-radius:6px;' : ''}">${chip ? `<div style="font-weight:700;font-size:.9rem;color:var(--caramel);margin-bottom:4px;">${chip}</div>` : ''}<div class="frow" style="align-items:flex-end;">
         <div class="fg"><label>Catégorie</label>
           <select onchange="Accessoires.setBomCat(${i},this.value)">
@@ -2007,17 +2172,28 @@ const Accessoires = {
       return `<div class="card" style="padding:8px 12px;margin-bottom:6px;color:var(--alerte);">⚠ Famille introuvable : ${U.esc(b.label)}</div>`;
     }).join('');
   },
-  /* Case « Ces 2 sangles ne sont pas de la même couleur » DANS la fenêtre Fabriquer (Antho 2026-10-14) : pour CETTE fabrication seulement (la fiche ne change pas),
-     bascule entre 2 et 3 couleurs → un bloc de choix de sangle en plus. Les sangles déjà choisies sont gardées par numéro de couleur. */
-  _fabToggleEnds() {
+  /* Couleurs DANS la fenêtre Fabriquer (Antho 2026-12-10, remplace la case « 3 couleurs ») : pour CETTE fabrication seulement (la fiche ne change pas), on peut passer
+     de 1 à 4 couleurs et changer la couleur de chaque partie → un bloc de choix de sangle par couleur. Les sangles déjà choisies sont gardées par numéro de couleur. */
+  _fabColorsHTML() {
+    const c = this._fabSrcAcc; if (!c || this._mainStrapIdx(c) < 0 || !((c.fabSegments || []).length || U.num(c.internalLength) > 0)) return '';
+    const cm = this._colorModel(c), clean = l => String(l || '').replace(/\s*\([^)]*\)/g, '').trim() || 'segment';
+    const parts = cm.n >= 2 ? (c.fabSegments || []).map((s, i) => [i, clean(s.label), cm.seg[i]]).concat([['x', 'Longueur interne (X)', cm.x]]) : [];
+    return `<div class="acc-colors-box"><div style="font-weight:600;font-size:.85rem;margin-bottom:6px;">🎨 Couleurs de sangle <span class="muted" style="font-weight:400;">— pour cette fabrication</span></div>
+      ${this._colorCountHTML(cm.n, 'Accessoires._fabColors(#)')}
+      ${parts.length ? `<div class="acc-fab-parts">${parts.map(([k, label, cur]) => `<label class="acc-fab-part"><span>${U.esc(label)}</span><span class="acc-cpick">${this.colorDot(cur)}${this._colorSelHTML('fab_pc_' + k, cur, cm.n, `Accessoires._fabPartColor(${k === 'x' ? "'x'" : k},this.value)`)}</span></label>`).join('')}</div>` : ''}</div>`;
+  },
+  _fabRecolor(fn) {
     const a = this._fabSrcAcc; if (!a) return;
     const keep = {}; this._fabBom.forEach((b, i) => { if (b.color && b.type === 'family') { const el = document.getElementById('fab_mat_' + i); if (el) keep[b.color] = el.value; } });
-    const c = JSON.parse(JSON.stringify(a)); c.bicolorEnds = !!(document.getElementById('fab_ends') || {}).checked;
+    const c = JSON.parse(JSON.stringify(a)); fn(c);
     this._applyColors(c); this._autoStrap(c);
-    this._fabBuild(c);
+    this._fabSrcAcc = c; this._fabBuild(c);
     this._fabBom.forEach(b => { if (b.color && b.type === 'family' && keep[b.color] && b.materials.some(m => m.id === keep[b.color])) b.selectedId = keep[b.color]; });
     const w = document.getElementById('fab_bom_wrap'); if (w) w.innerHTML = this._fabBomHTML() || '<p class="muted">Aucune matière dans la nomenclature.</p>';
+    const cw = document.getElementById('fab_colors_wrap'); if (cw) cw.innerHTML = this._fabColorsHTML();
   },
+  _fabColors(n) { this._fabRecolor(c => this._setColors(c, n)); },
+  _fabPartColor(part, v) { this._fabRecolor(c => this._setPartColor(c, part, v)); },
 
   /* ---------- pièces « prêtes à finir » ajoutées à la main (Antho 2026-10-17) ----------
      Pièces faites d'avance mais pas terminées (porte-clés imprimés non personnalisés, sangles prédécoupées…) : même structure que les autres accessoires (général / événement / seuil, mêmes filtres)
@@ -2055,8 +2231,8 @@ const Accessoires = {
     const n = a ? this._colorCount(a) : 1;
     if (n < 2) return [{ k: 1, label: 'Sangle', hint: '' }];
     const hint = k => this._colorTitle(a, k);   // texte entre parenthèses = écran de saisie seulement (« longueur interne », « Rabat + Poignée »), jamais sur le devis
-    const out = [{ k: n, label: 'Sangle principale', hint: hint(n) }];   // plusieurs couleurs : « Sangle principale (longueur interne) » + « Sangle secondaire (Rabat + Poignée) »
-    for (let k = 1; k < n; k++) out.push({ k, label: n > 2 ? 'Sangle secondaire ' + k : 'Sangle secondaire', hint: hint(k) });
+    const xk = this._colorModel(a).x, out = [{ k: xk, label: 'Sangle principale', hint: hint(xk) }];   // plusieurs couleurs : « Sangle principale » = couleur de la longueur interne X, les autres = secondaires
+    let j = 0; for (let k = 1; k <= n; k++) if (k !== xk) { j++; out.push({ k, label: n > 2 ? 'Sangle secondaire ' + j : 'Sangle secondaire', hint: hint(k) }); }
     return out;
   },
   optLines(a, o) {
@@ -2185,7 +2361,7 @@ const Accessoires = {
     this._fabBuild(src);
     const bomHTML = this._fabBomHTML();
     const customTxt = custom ? `tour de cou ${U.lenTxt(custom.neck)}${custom.client ? ' · pour ' + custom.client : ''}${custom.note ? ' · ' + custom.note : ''}` : '';
-    const endsBox = src.bicolor && (src.fabSegments || []).length >= 2 ? `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:6px 0 0;font-size:.84rem;text-transform:none;letter-spacing:0;"><input id="fab_ends" type="checkbox" ${src.bicolorEnds ? 'checked' : ''} onchange="Accessoires._fabToggleEnds()"> <span>Ces 2 sangles ne sont pas de la même couleur <span class="muted">(→ 3 couleurs, pour cette fabrication)</span></span></label>` : '';
+    const endsBox = `<div id="fab_colors_wrap">${this._fabColorsHTML()}</div>`;
 
     // pièces « prêtes à finir » (ajoutées à la main) en stock : on peut en partir (elles perdent n pièces, le stock fini de l'accessoire en gagne n)
     const srcOpts = Store.state.catalogA.filter(x => x.manual && x.id !== a.id).flatMap(x => [['stockGeneral', 'Général'], ['stockEvent', 'Événement']]
