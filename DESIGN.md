@@ -284,6 +284,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 ### Stock sur téléphone : variante repliée (`js/stock.js` `variantRow`, `css/style.css` ≤ 700 px, 2026-12-10)
 - Une variante = une ligne courte : ▸ + **nom** (toucher le nom ouvre ses **lots**) + résumé `total · gén · évén` + petite pilule **« Infos ▾ »** (`.vc-det`).
 - SKU, stocks, minimums, prix d'achat / de vente, nombre de lots et actions de la variante sont **repliés par défaut** et n'apparaissent qu'avec « Infos » (classe `v-det-open`) ; le choix est mémorisé par variante. Ordinateur : tableau inchangé.
+- Arrondis (2026-12-10) : ligne de variante et carte de lot en `--radius-sm`, encart des lots en `--radius` sur `--glass-soft` (un seul cadre, pas de cadre en double), aucun trait sous les cases.
 
 ### Messages éphémères (`#toast`)
 - Pilule en verre en bas de l'écran, icône d'état à gauche, disparition automatique.
