@@ -97,12 +97,12 @@ const Inventaire = {
           ).join('');
           const isMeatOpen = this._meatOpen[loc.id];
           const opts = allMts.map(m =>
-            `<div class="ac-item" onmousedown="event.preventDefault();Inventaire.toggleMeatType('${lid}','${U.esc(m)}')"
+            `<div class="ac-item" onmousedown="event.preventDefault();Inventaire.toggleMeatType('${lid}','${U.esc(m)}',true)"
               style="${mts.includes(m) ? 'font-weight:700;color:var(--caramel);' : ''}">
               ${mts.includes(m) ? U.icon('check',{size:.8}) + ' ' : ''} ${U.esc(m)}
             </div>`
           ).join('');
-          return `<div class="autocomplete" style="flex:1;min-width:140px;">
+          return `<div class="autocomplete" style="flex:1;min-width:140px;"${isMeatOpen ? ` data-onclose="Inventaire._closeMeatDrops"` : ''}>
             <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:3px 6px;border:1px solid var(--input-border);border-radius:var(--radius,8px);min-height:34px;background:var(--fond-carte);">
               ${chips}
               <button type="button" onclick="Inventaire._toggleMeatDrop('${lid}')"
@@ -342,7 +342,9 @@ const Inventaire = {
     Params.render();
   },
 
-  toggleMeatType(lid, meat) {
+  /* close = choix fait dans la liste : elle se referme (Antho 2026-12-10, « le menu reste là »). */
+  toggleMeatType(lid, meat, close) {
+    if (close) this._meatOpen[lid] = false;
     const loc = (Store.state.inventory.inventoryLocations || []).find(l => l.id === lid);
     if (!loc) return;
     if (!loc.meatTypes) loc.meatTypes = [];
@@ -354,9 +356,20 @@ const Inventaire = {
   },
 
   _toggleMeatDrop(lid) {
-    this._meatOpen[lid] = !this._meatOpen[lid];
+    const on = !this._meatOpen[lid];
+    this._closeMeatDrops();
+    this._meatOpen[lid] = on;
     const el = document.getElementById('meatDrop_' + lid);
-    if (el) el.style.display = this._meatOpen[lid] ? 'block' : 'none';
+    if (el) { el.style.display = on ? 'block' : 'none'; if (el.parentNode) { if (on) el.parentNode.setAttribute('data-onclose', 'Inventaire._closeMeatDrops'); else el.parentNode.removeAttribute('data-onclose'); } }
+  },
+  /* Clic / toucher en dehors : toutes les listes « + viande » se referment (voir data-onclose dans utils.js). */
+  _closeMeatDrops() {
+    Object.keys(this._meatOpen).forEach(k => {
+      if (!this._meatOpen[k]) return;
+      this._meatOpen[k] = false;
+      const el = document.getElementById('meatDrop_' + k);
+      if (el) { el.style.display = 'none'; if (el.parentNode) el.parentNode.removeAttribute('data-onclose'); }
+    });
   },
 
   renameLoc(id, name) {

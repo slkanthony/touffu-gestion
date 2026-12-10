@@ -300,6 +300,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Tester chaque page à 360–390 px de large (téléphone) et 1440 px (ordinateur).
 
 ### Règles téléphone communes (`css/glass.css`, bloc « TÉLÉPHONE : CONFORT TACTILE », ≤ 860 px)
+- **Toucher à côté** (2026-12-10, écrans tactiles seulement, `js/utils.js`) : quitte le champ en cours de saisie (le clavier se ferme) et referme les listes déroulantes. Jamais les fenêtres (modales). Sur ordinateur, un clic à côté ne quitte rien de plus que d'habitude. Une liste de choix se referme dès qu'on a choisi.
 Elles s'appliquent à toutes les pages ; une nouvelle page n'a rien à ajouter, mais ne doit pas les contredire :
 - **Champs en 16 px minimum** (`input`, `select`, `textarea`) : en dessous, l'iPhone zoome sur le champ touché et la page reste agrandie, ce qui obligeait à glisser de côté. Ne jamais redescendre une taille de champ sous 16 px sur téléphone.
 - Boutons d'au moins 40 px de haut, sélecteurs `.seg` 42 px, cases à cocher 22 px, options de menus 42 px.
