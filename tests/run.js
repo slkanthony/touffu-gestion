@@ -860,6 +860,10 @@ eq('38c n° de commande gardé', wb.rec.woo.number, '1042');
 sandbox.__o2 = { id: 502, number: '1043', status: 'processing', billing: { first_name: 'Léa', last_name: 'Petit', email: 'lea@exemple.test', phone: '' }, shipping: {}, items: [] };
 eq('38d nouveau client créé', run(`WooCmd.toBasket(__o2).rec.name`), 'Léa Petit');
 eq('38d fiche ajoutée', run(`Store.state.clients.length`), 2);
+/* Commandes du site (2026-12-12) : total TTC, dont port, sans port ; lien vers la commande WordPress. */
+sandbox.__o9 = { id: 700, number: '1050', status: 'processing', total: '62.50', shipping_total: '5.90', discount_total: '0', billing: { first_name: 'Ana', last_name: 'C' }, shipping: {}, items: [{ name: 'Mariage', sku: 'x', qty: 1, subtotal: '56.60', total: '56.60' }], shipping_lines: [{ method: 'Livraison' }] };
+eq('38e montants : total, port, produits sans port', run(`WooCmd.amounts(WooCmd.toBasket(__o9).rec)`), { total: 62.5, ship: 5.9, produits: 56.6 });
+eq('38e lien vers la commande WordPress', run(`WooCmd.adminUrl(602)`), 'https://www.touffu-shop.com/wp-admin/post.php?post=602&action=edit');
 
 /* ══════════ 39. ACHATS : ajouter un taux de TVA (2026-12-09) ══════════ */
 reset();
