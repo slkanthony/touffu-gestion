@@ -21,7 +21,7 @@ const Stock = {
   _prodOpen: {},   // pId -> true/false, mémorise les fiches produit dépliées entre deux re-rendus
   _matGroupOpen: {}, // clé produit matière -> true/false, idem pour les groupes de l'onglet Matières
 
-  perem: { q: '', meat: 'all', variants: [], variantsOpen: false, view: 'general', horizon: '3', excluded: [], sort: 'days', sortDir: 'asc' },
+  perem: { q: '', meat: 'all', variants: [], variantsOpen: false, view: 'general', horizon: '3', excluded: [], sort: 'meat', sortDir: 'asc' },
   _peremVariantsCache: [],
 
   // Onglet unifié « Faible stock » : view = 'general' | 'event' | 'total' (3 gros boutons).
@@ -2573,7 +2573,9 @@ const Stock = {
     // Le tri choisi ordonne les blocs (date : produit dont le lot expire le plus tôt en tête ; stock : total du produit…) et les lignes dans chaque bloc.
     const dir = f.sortDir === 'desc' ? -1 : 1;
     const byProd = new Map();
-    rows.forEach(r => { let g = byProd.get(r.p.id); if (!g) byProd.set(r.p.id, g = { p: r.p, rows: [] }); g.rows.push(r); });
+    // Tri « Statut » : on abandonne le regroupement par produit seul — un produit dont les lots ont des statuts différents est scindé en un bloc par statut (Antho 2026-12-12)
+    const bucket = d => d < 0 ? 0 : d <= 30 ? 1 : d <= 90 ? 2 : d <= 180 ? 3 : 4;
+    rows.forEach(r => { const gk = f.sort === 'status' ? r.p.id + '|' + bucket(r.days) : r.p.id; let g = byProd.get(gk); if (!g) byProd.set(gk, g = { p: r.p, rows: [] }); g.rows.push(r); });
     const inner = (a, b) => f.sort === 'variant' ? dir * U.sortFr(a.label, b.label)
       : f.sort === 'stock' ? dir * (viewQty(a) - viewQty(b))
       : (f.sort === 'days' || f.sort === 'status') ? dir * (a.days - b.days)   // le statut suit strictement la DLUO restante
@@ -2593,7 +2595,8 @@ const Stock = {
     const sortHead = (key, label) => `<span class="sortable ${f.sort===key?'active':''}" onclick="Stock.setPeremSort('${key}')">${label} ${f.sort===key?(f.sortDir==='asc'?'▲':'▼'):'⇕'}</span>`;
 
     document.getElementById('stockBody').innerHTML = `
-      <div class="card" style="padding:12px 16px;">
+      <div class="print-only print-head"><h2>⏳ Péremptions — ${f.view === 'event' ? 'stock événement' : f.view === 'both' ? 'stock total (général + événement)' : 'stock général'}</h2><p>${f.horizon === 'multi' ? 'Produits à plusieurs numéros de lot' : f.horizon === 'expired' ? 'Lots expirés' : f.horizon === 'all' ? 'Tous les lots datés' : 'Lots expirant dans ' + f.horizon + ' mois'} · imprimé le ${U.frDate(new Date().toISOString().slice(0, 10))}</p></div>
+      <div class="card no-print" style="padding:12px 16px;">
         <label style="display:block;margin-bottom:6px;">Stock à vérifier</label>
         <div style="margin-bottom:12px;">${U.seg([['general', '🏬 Stock Général'], ['event', '🎪 Stock Événement'], ['both', '🧺 Général + événement (total)']].map(([k, l]) => ({ l, on: f.view === k, js: `Stock._setPeremView('${k}')` })), { full: true, scroll: true, label: 'Stock à vérifier' })}</div>
         <div class="grid c4">
@@ -2611,7 +2614,7 @@ const Stock = {
           <span class="muted" style="margin-left:auto;">${rows.length} lot(s)</span>
         </div>
       </div>
-      <div class="card">
+      <div class="card print-card">
         <div class="perem-mob no-print">${this._peremMobHTML(groups, viewQty, viewLabel)}</div>
         <div class="table-wrap perem-desk"><table>
           <thead><tr><th class="no-print"><input type="checkbox" ${allChecked?'checked':''} onchange="Stock.peremSetAllSel(this.checked)"></th><th class="col-name">${sortHead('name','Produit')}</th><th>${sortHead('meat','Type viande')}</th><th>${sortHead('variant','Variante')}</th><th>N° lot</th><th>${sortHead('days','Date péremption')}</th><th class="num">${sortHead('stock','Stock ('+viewLabel+')')}</th><th>${sortHead('status','Statut')}</th><th class="no-print"></th></tr></thead>
@@ -2748,7 +2751,13 @@ const Stock = {
     const groups = [], gmap = {};
     rows.forEach(r => { if (!gmap[r.pk]) { gmap[r.pk] = { pk: r.pk, rows: [] }; groups.push(gmap[r.pk]); } gmap[r.pk].rows.push(r); });
     // Tri « Statut » : l'ordre de la 1re ligne ne suffit pas (un produit mixte rupture + stock faible se glissait parmi les ruptures) → les blocs sont rangés par leur statut d'ensemble
-    if (f.sort === 'status') this._faibleSortGroups(groups, f.sortDir === 'desc' ? -1 : 1, r => this._faibleLevel(stockOf(r), minOf(r)));
+    if (f.sort === 'status') {
+      // Chaque variante va dans le bloc de SON statut : un produit avec une variante en rupture et une en stock faible est scindé en deux blocs (Antho 2026-12-12)
+      const lvl = r => this._faibleLevel(stockOf(r), minOf(r)), split = [], smap = {};
+      groups.forEach(g => g.rows.forEach(r => { const k = g.pk + '|' + lvl(r); if (!smap[k]) { smap[k] = { pk: g.pk, rows: [] }; split.push(smap[k]); } smap[k].rows.push(r); }));
+      groups.length = 0; groups.push(...split);
+      this._faibleSortGroups(groups, f.sortDir === 'desc' ? -1 : 1, lvl);
+    }
     const sortHead = (key, label) => `<span class="sortable ${f.sort === key ? 'active' : ''}" onclick="Stock.setFaibleSort('${key}')">${label} ${f.sort === key ? (f.sortDir === 'asc' ? '▲' : '▼') : '⇕'}</span>`;
     const btn = (v, l) => ({ l, on: view === v, js: `Stock._setFaibleView('${v}')` });
 
@@ -2816,7 +2825,8 @@ const Stock = {
       : `<p class="muted help mb0">Coche les produits à recommander puis « Générer la commande ». En vue « total », le stock général + événement est comparé au <b>mini général</b> (le mini événement sert seulement à recharger ta boîte de marché). Le bouton 🚫 d'une ligne retire ce format des commandes (ex. 250G / 500G d'un produit acheté au kilo) ; la même case est dans Stock → Mastication.</p>`;
 
     document.getElementById('stockBody').innerHTML = `
-      <div class="card" style="padding:12px 16px;">
+      <div class="print-only print-head"><h2>📉 Faible stock — ${view === 'event' ? 'stock événement' : view === 'total' ? 'stock total (général + événement)' : 'stock général'}</h2><p>Imprimé le ${U.frDate(new Date().toISOString().slice(0, 10))}</p></div>
+      <div class="card no-print" style="padding:12px 16px;">
         <label style="display:block;margin-bottom:6px;">Stock à vérifier</label>
         <div style="margin-bottom:12px;">${U.seg([btn('general', '🏬 Stock Général'), btn('event', '🎪 Stock Événement'), btn('total', '🧺 Général + événement (total)')], { full: true, scroll: true, label: 'Stock à vérifier' })}</div>
         ${filters}
@@ -2831,7 +2841,7 @@ const Stock = {
             <span class="muted" style="margin-left:auto;">${rows.length} ligne(s)</span>
           </div>`}
       </div>
-      <div class="card"><div class="perem-mob no-print">${mob}</div><div class="table-wrap perem-desk">${table}</div></div>`;
+      <div class="card print-card"><div class="perem-mob no-print">${mob}</div><div class="table-wrap perem-desk">${table}</div></div>`;
   },
   /* Le format compte-t-il pour la commande ? Choix d'Antho (`v.noReorder` true / false) sinon règle par défaut (2026-10-19) :
      un format AU GRAMME de 250 g ou plus qui a un format au gramme plus petit dans le même produit (250G / 500G / 1KG à côté d'un 100G) ne déclenche pas de commande — le produit est acheté au kilo et détaillé.
