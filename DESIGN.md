@@ -242,6 +242,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Libellé au-dessus du champ (`.fg > label`), champs arrondis 12px, fond légèrement translucide, anneau de focus caramel.
 - Les choix courts (2 à 5 options) en sélecteur segmenté `.seg`, pas en liste déroulante.
 - Menus déroulants et listes de suggestions : un seul habillage (fin de `css/glass.css`, « Menus déroulants ») : verre quasi opaque, bord caramel, coins arrondis, lignes sans rayures, choix actuel caramel plein. Les `<select>` sont habillés tout seuls (`U.nsel`).
+- **Un menu ouvert passe toujours devant les blocs suivants** (2026-12-12) : chaque carte en verre forme sa propre pile d'affichage, donc le panneau d'un menu maison (`<details class="multiselect">`, `U.customSelect`, `U.multiSelect`, `details.pack-picker`, `.autocomplete .ac-list`) passait sous la carte suivante. Règle en fin de `css/glass.css` : la carte (ou le pli `details.fold`, ou le bloc de page) qui contient un menu ouvert monte à `z-index: 70` (sous la barre du haut et les fenêtres) et un pli cesse de couper ce qui dépasse. Un nouveau type de menu à panneau dans la page doit être ajouté à cette règle, ou posé sur `<body>` en `position: fixed` comme `U.nsel` et `#clCombo`.
 - **Jamais de `<datalist>`** : son menu est dessiné par le navigateur (blanc, hors DA). Pour un champ à suggestions : `<input data-clcombo="dl:<id du datalist>" autocomplete="off">` (le `<datalist>` sert juste de réservoir d'options, sans attribut `list=`).
 
 ### Modales
@@ -337,6 +338,7 @@ Checklist à cocher avant de considérer le travail terminé :
 - [ ] Mode visite : les données sensibles sont bien masquées (`.sensitive`).
 - [ ] Aucune ressource chargée depuis Internet (polices, scripts, images) : tout reste dans le dépôt.
 - [ ] Si un nouveau composant a été créé, il est ajouté au §7 de ce fichier.
+- [ ] Chaque menu déroulant ouvert passe devant le bloc suivant (§7, règle « menu ouvert ») et n'est coupé par aucun bloc.
 - [ ] `node tests/run.js` passe toujours.
 
 ---
