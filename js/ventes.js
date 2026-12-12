@@ -1448,14 +1448,13 @@ const Ventes = {
           <span class="hc-cb"><input type="checkbox" class="hist-cb" ${this._histSel[s.id] ? 'checked' : ''} title="Sélectionner" onclick="event.stopPropagation();Ventes.toggleHistSel('${s.id}',this.checked)"></span>
           <span class="hc-tg"><button class="btn-icon hist-tg" title="${open ? 'Replier' : 'Voir les articles'}">${open ? '▾' : '▸'}</button></span>
           <span class="hc-date sh-date">${U.frDateTime(s.ts)}</span>
-          <span class="hc-kind"><span class="badge info">${kindLbl(s)}</span></span>
-          <span class="hc-orig">${originBadge(s) || '<span class="muted">manuelle</span>'}</span>
+          <span class="hc-kind"><span class="badge info">${kindLbl(s)}</span>${originBadge(s) ? ' ' + originBadge(s) : ''}</span>
           <span class="hc-ev">${s.eventName ? `<span class="sh-event" title="${U.esc(s.eventName)}${s.customerName ? ' — client : ' + U.esc(Clients.show(s.customerName)) : ''}">🎪 ${U.esc(s.eventName)}</span>` : s.customerName ? `<span title="Client">👤 ${U.esc(Clients.show(s.customerName))}</span>` : '<span class="muted">—</span>'}</span>
           <span class="hc-pay">${this.paymentLabel(s)}</span>
           <span class="hc-prod muted" title="${U.esc(s.items.map(i => i.name).join(', '))}">${nTodo && !s.cancelled ? `<button class="btn-ghost btn-sm hc-todo" title="${nTodo} article(s) pas encore déduit(s) du stock" onclick="Ventes.openTodo()">🧩 ${nTodo}</button> ` : ''}${s.items.length ? U.esc(s.items[0].name) + (s.items.length > 1 ? ` <b>+${s.items.length - 1}</b>` : '') : '—'}</span>
           <span class="hc-n">${s.items.length}</span>
           <span class="hc-tot"><b>${U.eur(s.total)}</b>${s.cancelled || s.historical ? '' : `<br><span class="sensitive ${Pricing.saleProfit(s).net >= 0 ? 'pos' : 'neg'}" style="font-size:.72rem;" title="Bénéfice net de cette commande (après coûts, frais et cotisations)">net ${U.eur(Pricing.saleProfit(s).net)}</span>`}</span>
-          <span class="hc-act"><span class="a1">${!s.cancelled ? `<button class="btn-ghost btn-sm" title="${this._isEventSale(s) ? 'Événement, frais de stand, consommables, prix' : 'Frais d envoi, consommables (carton), prix'}" onclick="Ventes.editEventTicket('${s.id}')">${this._isEventSale(s) ? '🎪 Modifier' : '✏️ Modifier'}</button>` : ''}</span><span class="a2">${s.cancelled ? '<span class="badge bad">annulée</span>' : s.historical ? '' : `<button class="btn-ghost btn-sm" title="Annuler la sortie et remettre le stock (la vente reste, marquée annulée)" onclick="Ventes.cancelSale('${s.id}')">Annuler</button>`}</span><span class="a3"><button class="btn-ghost btn-sm" title="Supprimer de l'historique" onclick="Ventes.deleteSales('${s.id}')">🗑</button></span></span>
+          <span class="hc-act"><span class="a1">${!s.cancelled ? `<button class="btn-ghost btn-sm" title="${this._isEventSale(s) ? 'Événement, frais de stand, consommables, prix' : 'Frais d envoi, consommables (carton), prix'}" onclick="Ventes.editEventTicket('${s.id}')">${this._isEventSale(s) ? '🎪' : '✏️'} <span class="bt-l">Modifier</span></button>` : ''}</span><span class="a2">${s.cancelled ? '<span class="badge bad">annulée</span>' : s.historical ? '' : `<button class="btn-ghost btn-sm" title="Annuler la sortie et remettre le stock (la vente reste, marquée annulée)" onclick="Ventes.cancelSale('${s.id}')">Annuler</button>`}</span><span class="a3"><button class="btn-ghost btn-sm" title="Supprimer de l'historique" onclick="Ventes.deleteSales('${s.id}')">🗑</button></span></span>
         </div></td></tr>`;
       if (!open) return head;
       const kind = this._saleKind(s);
@@ -1479,16 +1478,16 @@ const Ventes = {
           ${this._isRealEvent(s) ? field('Déplacement', `<span class="sensitive" title="Détail km / carburant / péages : bouton 🎪 Modifier">${U.eur(s.travelCost)}</span>`) : ''}
           ${this._isRealEvent(s) ? field('Frais en espèces', `<input type="checkbox" ${s.eventFeeCash ? 'checked' : ''} title="Coché : stand, repas et déplacement payés en liquide (ne sortent pas de la banque)" onchange="Ventes.setEventFeeCash('${s.id}',this.checked)">`) : ''}
         </div></td></tr>`;
-      const items = s.items.map((i, ix) => `<tr class="sale-open ${s.cancelled ? 'dim' : ''}">
-        <td class="col-name" style="text-align:left;"><b>${U.esc(i.name)}</b>${i.kind === 'C' ? this._consoDimsTxt(i.pId) : ''}${U.num(i.pack) >= 2 ? ` <span class="badge info">${U.qty(i.packs)} lot${i.packs > 1 ? 's' : ''} de ${i.pack}</span>` : ''}</td>
-        <td>${i.label ? U.esc(i.label) : '—'}</td>
-        <td>${i.sku ? `<span class="tag">${U.esc(i.sku)}</span>` : '—'}</td>
-        <td>${i.todo === 'open' ? `<span class="badge warn">🧩 à traiter</span>` : i.deducted === false ? `<span class="badge info">${i.todo === 'caOnly' ? '💶 CA seul' : '✔ fait à la main'}</span>` : i.lotLabel ? `<span class="tag">${U.esc(i.lotLabel)}</span>` : '—'}</td>
-        <td class="num">${U.qty(i.qty)}</td>
-        <td class="num">${U.eur(i.price)}</td>
-        <td class="num sensitive" style="white-space:nowrap;">${this._itemCostCell(i, s.cancelled ? '' : s.id, ix)}</td>
-        <td class="num"><b>${U.eur(i.price * i.qty)}</b></td>
-        <td class="num sensitive">${this._itemMarginCell(i)}</td>
+      const items = s.items.map((i, ix) => `<tr class="sale-open hist-item ${s.cancelled ? 'dim' : ''}">
+        <td class="col-name hi-name" style="text-align:left;"><b>${U.esc(i.name)}</b>${i.kind === 'C' ? this._consoDimsTxt(i.pId) : ''}${U.num(i.pack) >= 2 ? ` <span class="badge info">${U.qty(i.packs)} lot${i.packs > 1 ? 's' : ''} de ${i.pack}</span>` : ''}</td>
+        <td class="hi-var" data-l="Variante">${i.label ? U.esc(i.label) : '—'}</td>
+        <td class="hi-sku" data-l="SKU">${i.sku ? `<span class="tag">${U.esc(i.sku)}</span>` : '—'}</td>
+        <td class="hi-lot" data-l="Lot / DLUO">${i.todo === 'open' ? `<span class="badge warn">🧩 à traiter</span>` : i.deducted === false ? `<span class="badge info">${i.todo === 'caOnly' ? '💶 CA seul' : '✔ fait à la main'}</span>` : i.lotLabel ? `<span class="tag">${U.esc(i.lotLabel)}</span>` : '—'}</td>
+        <td class="num hi-q" data-l="Qté">${U.qty(i.qty)}</td>
+        <td class="num hi-pu" data-l="Prix U.">${U.eur(i.price)}</td>
+        <td class="num sensitive hi-cu" data-l="Coût U." style="white-space:nowrap;">${this._itemCostCell(i, s.cancelled ? '' : s.id, ix)}</td>
+        <td class="num hi-tot" data-l="Total"><b>${U.eur(i.price * i.qty)}</b></td>
+        <td class="num sensitive hi-mg" data-l="Marge">${this._itemMarginCell(i)}</td>
       </tr>`).join('');
       return head + detail + summaryRow + `<tr class="hist-items-h sale-open"><th class="col-name" style="text-align:left;">Produit</th><th>Variante</th><th>SKU</th><th>Lot / DLUO</th><th class="num">Qté</th><th class="num">Prix U.</th><th class="num sensitive" title="Coût de revient par unité vendue (figé à la vente)">Coût U.</th><th class="num">Total</th><th class="num sensitive" title="Marge brute de la ligne : prix de vente − coût de revient (et en % du prix)">Marge</th></tr>` + items + `<tr class="hist-fold-foot sale-open sale-last"><td colspan="9"><button class="btn-ghost btn-sm" onclick="Ventes.toggleHistOpen('${s.id}',true)">▴ Replier cette vente (${s.items.length} article(s))</button></td></tr><tr class="sale-gap"><td colspan="9"></td></tr>`;
     };
@@ -1506,7 +1505,7 @@ const Ventes = {
       if (grouped) {
         const sum = group.filter(x => !x.cancelled).reduce((a, x) => a + U.num(x.total), 0);
         rowsArr.push(`<tr class="hist-group-sub"><td colspan="9"><div class="hist-row">
-          <span class="hc-cb"></span><span class="hc-tg"></span><span class="hc-date"></span><span class="hc-kind"></span><span class="hc-orig"></span>
+          <span class="hc-cb"></span><span class="hc-tg"></span><span class="hc-date"></span><span class="hc-kind"></span>
           <span class="hc-ev">🎪 Total ${U.esc(s0.eventName)}</span><span class="hc-pay muted">${group.length} tickets</span><span class="hc-prod"></span><span class="hc-n"></span>
           <span class="hc-tot"><b>${U.eur(sum)}</b></span><span class="hc-act"></span>
         </div></td></tr>`);
@@ -1539,7 +1538,7 @@ const Ventes = {
         <span class="muted">Origine :</span><select onchange="if(this.value){Ventes.setSaleOrigin(Ventes._selIds(),this.value)}"><option value="">— changer —</option><option value="online">🌐 En ligne</option><option value="direct">🏪 Directe</option><option value="event">🎪 Événement</option></select>
         <button class="btn-danger btn-sm" onclick="Ventes.deleteSales(Ventes._selIds())">🗑 Supprimer la sélection</button>
         <button class="btn-ghost btn-sm" onclick="Ventes._histSel={};Ventes.render()">✕ Désélectionner</button></div>` : ''}
-      <div class="table-wrap"><table class="sales-hist"><tbody>${pageList.length ? (() => { const hs = (key, label, cls) => `<span class="${cls}${key ? ' sortable' + (f.sort === key ? ' active' : '') : ''}"${key ? ` onclick="Ventes.setHistorySort('${key}')"` : ''}>${label}${key ? (f.sort === key ? (f.dir === 'asc' ? ' ▲' : ' ▼') : ' ⇕') : ''}</span>`; return `<tr class="hist-head"><td colspan="9"><div class="hist-row"><span class="hc-cb"></span><span class="hc-tg"></span>${hs('date', 'Date', 'hc-date')}${hs('', 'Canal', 'hc-kind')}${hs('', 'Origine', 'hc-orig')}${hs('', 'Événement', 'hc-ev')}${hs('payment', 'Paiement', 'hc-pay')}${hs('name', 'Produits', 'hc-prod')}${hs('', 'Art.', 'hc-n')}${hs('total', 'Total', 'hc-tot')}<span class="hc-act"></span></div></td></tr>`; })() : ''}${rowsHtml || '<tr><td colspan="9" class="muted">Aucune vente pour ces filtres.</td></tr>'}</tbody></table></div>
+      <div class="table-wrap"><table class="sales-hist"><tbody>${pageList.length ? (() => { const hs = (key, label, cls) => `<span class="${cls}${key ? ' sortable' + (f.sort === key ? ' active' : '') : ''}"${key ? ` onclick="Ventes.setHistorySort('${key}')"` : ''}>${label}${key ? (f.sort === key ? (f.dir === 'asc' ? ' ▲' : ' ▼') : ' ⇕') : ''}</span>`; return `<tr class="hist-head"><td colspan="9"><div class="hist-row"><span class="hc-cb"></span><span class="hc-tg"></span>${hs('date', 'Date', 'hc-date')}${hs('', 'Canal', 'hc-kind')}${hs('', 'Événement', 'hc-ev')}${hs('payment', 'Paiement', 'hc-pay')}${hs('name', 'Produits', 'hc-prod')}${hs('', 'Art.', 'hc-n')}${hs('total', 'Total', 'hc-tot')}<span class="hc-act"></span></div></td></tr>`; })() : ''}${rowsHtml || '<tr><td colspan="9" class="muted">Aucune vente pour ces filtres.</td></tr>'}</tbody></table></div>
       ${pager}`;
   },
 

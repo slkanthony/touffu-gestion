@@ -994,10 +994,27 @@ document.addEventListener('keydown', (e) => {
       });
     });
   }
+  /* Ordinateur et tablette (2026-12-12, Antho : « ça m'oblige à scroller de gauche à droite ») : un tableau plus large que sa carte ne défile plus de côté.
+     1er palier `fit1` : marges et texte resserrés, titres de colonnes sur 2 lignes, champs rétrécis. S'il déborde encore, 2e palier `fit2` : fiches empilées
+     (comme sur téléphone, en grille). Recalculé quand la fenêtre change de taille ou qu'un pli s'ouvre. Seuls les tableaux de plus de 12 colonnes (stk-wide) défilent. */
+  const over = w => w.scrollWidth > w.clientWidth + 2;
+  function fit(t) {
+    if (window.innerWidth <= 700 || t.matches('table.stk-wide, table.sales-hist') || t.closest('table.sales-hist')) return;
+    const w = t.closest('.table-wrap'); if (!w || !w.clientWidth) return;
+    if (!t.classList.contains('fit1') && !t.classList.contains('fit2') && !over(w)) return;
+    if (!t.classList.contains('fit1')) { t.classList.add('fit1'); }
+    if (over(w) && t.classList.contains('stk') && !t.classList.contains('fit2')) t.classList.add('fit2');
+  }
   let busy = false;
-  function run() { busy = false; document.querySelectorAll('.table-wrap table').forEach(prep); }
+  function run() { busy = false; const ts = document.querySelectorAll('.table-wrap table'); ts.forEach(prep); ts.forEach(fit); }
   function sched() { if (!busy) { busy = true; requestAnimationFrame(run); } }
-  function start() { new MutationObserver(sched).observe(document.body, { childList: true, subtree: true }); sched(); }
+  let rz = 0, lastW = window.innerWidth;
+  function refit() { if (window.innerWidth === lastW) return; lastW = window.innerWidth; document.querySelectorAll('table.fit1, table.fit2').forEach(t => t.classList.remove('fit1', 'fit2')); sched(); }
+  function start() {
+    new MutationObserver(sched).observe(document.body, { childList: true, subtree: true }); sched();
+    window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(refit, 120); });
+    document.addEventListener('toggle', sched, true);   // un pli (<details>) qui s'ouvre : ses tableaux deviennent mesurables
+  }
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();
 
