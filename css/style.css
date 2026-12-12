@@ -1960,9 +1960,15 @@ details.fold.pan-adv .fold-body { padding-bottom: 10px; }
 .pt-twin-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 0; border-bottom: 1px dashed var(--card-border); }
 .pt-twin-row:last-child { border-bottom: 0; }
 /* Stats : avec ou sans poils (barre sans = caramel clair, avec = caramel) */
-.tw-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--card-border); }
+.tw-bar { display: flex; height: 20px; border-radius: 10px; overflow: hidden; background: var(--card-border); }
 .tw-bar .tw-sans { background: var(--gris); }
 .tw-bar .tw-avec { background: var(--caramel); }
+.tw-bar span { display: flex; align-items: center; justify-content: center; font-size: .72rem; font-weight: 700; color: #fff; min-width: 0; overflow: hidden; white-space: nowrap; }
+.tw-legend { display: block; font-weight: 400; font-size: .72rem; margin-top: 2px; }
+.tw-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 4px 0 0; vertical-align: baseline; }
+.tw-dot.tw-avec { margin-left: 8px; }
+.tw-dot.tw-sans { background: var(--gris); }
+.tw-dot.tw-avec { background: var(--caramel); }
 /* Pastille séparée du produit lié */
 .pt-lbl .pt-sep { color: var(--caramel); text-transform: none; letter-spacing: 0; font-weight: 700; }
 /* Paniers : produits écartés de ce panier */
