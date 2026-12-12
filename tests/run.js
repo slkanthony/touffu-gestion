@@ -1251,7 +1251,38 @@ function t51() {
   eq('51g mars de l\'an dernier', run(`Stats._yearSeries(Stats._salesAgg()).find(x => x.label === String(${y - 1})).data[2]`), 20);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => {
+
+/* ══════════ 52. STATISTIQUES : PÉRIODES, FRAIS D'ENVOI (2026-12-12) ══════════
+   Antho : pas assez de choix de périodes (et « Cette année » doublonnait « 12 derniers mois »), stats sur les frais d'envoi absentes. */
+function t52() {
+  reset({});
+  sandbox.__old = new Date(y - 2, 5, 10, 12).getTime();
+  sandbox.__prev = new Date(y - 1, 2, 10, 12).getTime();
+  run(`Store.state.sales = [
+    { id: 'a', ts: __old, payment: 'cash', total: 10, items: [] },
+    { id: 'b', ts: __prev, payment: 'cash', total: 20, shippingCost: 6, shippingFeeCollected: 6, items: [{ kind: 'M', pId: 'x', vId: 'y', price: 20, qty: 1, cost: 8 }] },
+    { id: 'c', ts: __now, payment: 'cash', total: 30, shippingCost: 8, shippingFeeCollected: 0, items: [] },
+    { id: 'd', ts: __now, payment: 'cash', total: 40, items: [] }];`);
+  const opts = run(`Stats._periodOpts().map(o => o.v)`);
+  eq('52a options : année en cours, 3 et 6 mois, années passées, depuis le début', opts, ['year', 'm3', 'm6', 'y:' + (y - 1), 'y:' + (y - 2), 'all']);
+  eq('52a plus de « 12 derniers mois »', opts.includes('12m'), false);
+  eq('52b année précise : 12 mois', run(`Compta._months('y:${y - 1}').filter(k => k.startsWith('${y - 1}')).length`), 12);
+  eq('52b année précise : ses ventes seulement', run(`Stats._moneyAgg('y:${y - 1}').T.ca`), 20);
+  eq('52c 3 derniers mois = 3 mois', run(`Compta._months('m3').length`), Math.min(3, now.getMonth() + 1 + 12 + 12));
+  run(`Stats.tab = 'sales'; Stats.salesKind = 'all'; Stats.salesPeriod = 'y:${y - 2}';`);
+  eq('52d ventes d\'une année passée', run(`Stats._salesAgg().nSales`), 1);
+  run(`Stats.salesPeriod = 'm3';`);
+  eq('52d ventes des 3 derniers mois', run(`Stats._salesAgg().nSales`), 2);
+  run(`Stats.salesPeriod = 'lastyear';`);
+  eq('52d ancienne valeur « année dernière » toujours comprise', run(`Stats._salesAgg().nSales`), 1);
+  const sh = run(`Stats._shipStats(Store.state.sales)`);
+  eq('52e envois = commandes avec coût ou port', sh.nShipped, 2);
+  eq('52e coût payé / port encaissé', [sh.cost, sh.collected], [14, 6]);
+  eq('52e coût moyen', sh.avgCost, 7);
+  eq('52e port facturé sur 1 envoi, solde −8', [sh.nCharged, sh.net], [1, -8]);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
