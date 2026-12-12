@@ -1298,7 +1298,33 @@ eq('53b réponse vide', run(`Ship.trackNorm(null).events.length`), 0);
 eq('53a lien admin de la commande', run(`WooCmd.adminUrl(1234)`), 'https://www.touffu-shop.com/wp-admin/post.php?post=1234&action=edit');
 eq('53a pas de lien sans identifiant numérique', run(`WooCmd.adminUrl('')`), '');
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => {
+/* ---------- 54 : vente saisie à la main + n° de commande → la commande du site complète la vente (2026-12-12) ---------- */
+run(`Store.state.clients = [{ id: 'c9', name: 'Marc Durand', phone: '', email: 'marc@exemple.test', note: '', dogs: [] }];`);
+sandbox.__o54 = { id: 115324, number: '115324', status: 'completed', total: 45.9, shipping_total: 5.9, coupons: [], boxtal: [{ k: '_bw_shipping_order', v: 'BX-777' }],
+  billing: { first_name: 'Marc', last_name: 'Durand', email: 'marc@exemple.test', phone: '0611223344' }, shipping: { address_1: '8 rue Haute', postcode: '33000', city: 'Bordeaux' } };
+let s54 = run(`(() => { const s = { id: 'v54', ts: 1, delivery: 'livraison', customerName: '', shippingChargedToCustomer: false, shippingFeeCollected: 0, items: [], total: 40 }; const d = WooCmd.applyToSale(s, __o54); return { s, d }; })()`);
+eq('54a lien et identifiant de la commande', [s54.s.wooOrder, s54.s.wooId], ['115324', 115324]);
+eq('54a client vide rempli (fiche retrouvée par email)', s54.s.customerName, 'Marc Durand');
+eq('54a fiche client complétée', run(`[Store.state.clients.length, Store.state.clients[0].city, Store.state.clients[0].phone]`), [1, 'Bordeaux', '0611223344']);
+eq('54b port payé par le client repris', [s54.s.shippingChargedToCustomer, s54.s.shippingFeeCollected], [true, 5.9]);
+eq('54b réf. Boxtal reprise', s54.s.boxtalRef, 'BX-777');
+eq('54b total et articles inchangés', [s54.s.total, s54.s.items.length], [40, 0]);
+eq('54c résumé lisible', s54.d.length, 3);
+s54 = run(`(() => { const s = { id: 'v55', ts: 1, delivery: 'retrait', customerName: 'Lucie', boxtalRef: 'MINE', discountCode: 'X', items: [], total: 10 }; const d = WooCmd.applyToSale(s, Object.assign({}, __o54, { coupons: ['NOEL'] })); return { s, d }; })()`);
+eq('54d client, réf. et code déjà saisis gardés ; pas de port hors livraison', [s54.s.customerName, s54.s.boxtalRef, s54.s.discountCode, s54.s.shippingFeeCollected], ['Lucie', 'MINE', 'X', undefined]);
+eq('54d rien à compléter', s54.d, []);
+
+async function t54() {
+  /* Ancienne Edge Function (action inconnue) → la commande est prise dans la table woo_commandes ; introuvable partout → notFound */
+  run(`Store.sb = { functions: { invoke: async (n, o) => o.body.numero === '9' ? { data: null, error: { message: 'x', context: { json: async () => ({ ok: false, notFound: true }) } } } : { data: { ok: false, error: 'requête non reconnue' } } },
+    from: () => ({ select: () => ({ or: (q) => ({ limit: async () => ({ data: /115324/.test(q) ? [{ data: { id: 115324, number: '115324' } }] : [] }) }) }) }) };`);
+  eq('54e repli sur la table si la fonction ne connaît pas l\'action', (await run(`WooCmd.fetchOrder('#115324')`)).order.id, 115324);
+  eq('54e commande introuvable', await run(`WooCmd.fetchOrder('9')`), { notFound: true });
+  eq('54e numéro invalide', await run(`WooCmd.fetchOrder('12a')`), { error: 'numéro invalide' });
+  run(`Store.sb = null;`);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

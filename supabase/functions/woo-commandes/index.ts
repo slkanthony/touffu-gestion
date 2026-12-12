@@ -8,6 +8,8 @@
 // 3) POST { action: "stock", items: [{ sku, stock }] } envoyé PAR L'APPLI (admin ou équipe) :
 //    retrouve chaque produit / variation du site par son UGS (SKU) et met son stock à jour (gestion du stock activée).
 // 5) POST { action: "suivi", ref } envoyé PAR L'APPLI (admin) : interroge l'API Boxtal (suivi d'un envoi) et renvoie la réponse brute (2026-12-12).
+// 6) POST { action: "commande", numero } envoyé PAR L'APPLI (admin) : relit UNE commande du site (par n° de commande) et la renvoie, sans la ranger
+//    dans woo_commandes (sinon elle redeviendrait un panier en attente) — sert à compléter une vente saisie avant l'intégration (2026-12-12).
 // 4) POST { action: "terminer", id } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
 //
 // Secrets à définir dans Supabase (Edge Functions → Secrets) :
@@ -238,6 +240,27 @@ async function terminer(req: Request, id: unknown) {
   return json({ ok: true, status: o.status });
 }
 
+// Une commande précise, par son numéro (= identifiant sur WooCommerce, sauf extension de numérotation : on cherche alors par numéro).
+async function commande(req: Request, numero: unknown) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const num = String(numero ?? "").trim().replace(/^#/, "");
+  if (!/^\d{1,12}$/.test(num)) return json({ ok: false, error: "numéro de commande invalide" }, 400);
+  const H = { Authorization: api.auth };
+  const r = await fetch(`${api.base}/orders/${num}`, { headers: H });
+  if (r.ok) {
+    const o = await r.json();
+    if (o && String(o.number || o.id) === num) return json({ ok: true, order: slim(o) });
+  } else if (r.status !== 404) return json({ ok: false, error: `WooCommerce a répondu ${r.status}` }, 502);
+  const s = await fetch(`${api.base}/orders?search=${encodeURIComponent(num)}&per_page=20`, { headers: H });
+  if (!s.ok) return json({ ok: false, error: `WooCommerce a répondu ${s.status}` }, 502);
+  // deno-lint-ignore no-explicit-any
+  const o = ((await s.json()) || []).find((x: any) => String(x?.number || x?.id) === num);
+  if (!o) return json({ ok: false, notFound: true, error: `commande n° ${num} introuvable sur le site` }, 404);
+  return json({ ok: true, order: slim(o) });
+}
+
 // Suivi d'un envoi Boxtal (API v3) : l'appli envoie la référence, la fonction ajoute la clé secrète et renvoie la réponse brute.
 async function suivi(req: Request, ref: unknown) {
   if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
@@ -275,6 +298,7 @@ Deno.serve(async (req) => {
     if (body.action === "stock") return await envoyerStock(req, body.items);
     if (body.action === "suivi") return await suivi(req, body.ref);
     if (body.action === "terminer") return await terminer(req, body.id);
+    if (body.action === "commande") return await commande(req, body.numero);
     return json({ ok: false, error: "requête non reconnue" }, 400);
   } catch (e) {
     console.error("woo-commandes", e);

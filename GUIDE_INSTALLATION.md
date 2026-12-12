@@ -145,6 +145,11 @@ Avec la clé *Lecture/Écriture* de l'étape 3, l'appli envoie le **stock** au s
 - Dans une vente livrée (Historique → ouvrir), champ **Suivi Boxtal** : la référence d'envoi est reprise toute seule des champs Boxtal de la commande du site quand il y en a, sinon tu la saisis. Bouton **📦 Suivi** : statut, référence du colis et étapes datées.
 - Prérequis : créer une application **API v3** sur developer.boxtal.com, puis dans Supabase → Edge Functions → Secrets ajouter `BOXTAL_KEY` et `BOXTAL_SECRET`, et **redéployer `woo-commandes`**. Les commandes déjà reçues n'ont pas les champs Boxtal : « Rattraper » les relit.
 
+### N° de commande saisi dans une vente → synchro de la commande (2026-12-12)
+- Pour une vente saisie à la main (souvent avant l'intégration), tape le n° dans **Commande du site** puis Entrée (ou clique ailleurs) : l'appli relit la commande sur le site et complète la vente : **client** (s'il est vide) et sa fiche (adresse, téléphone, email vides), **port payé par le client** (vente en livraison), **référence Boxtal** et **code promo** s'ils sont vides. Articles et total ne bougent pas. Bouton **🔄** à côté du lien pour relire plus tard.
+- Numéro introuvable : il reste enregistré et un message te le signale. Si la commande est déjà liée à une autre vente ou a un panier en attente, l'appli te prévient (doublon possible).
+- Prérequis : la **version du 2026-12-12 de l'Edge Function** (action `commande`) : redéployer `woo-commandes`. Sans elle, seules les commandes déjà reçues ou rattrapées (table `woo_commandes`) sont trouvées.
+
 ---
 
 ## 7 bis. Équipe : to-do list et demandes d'étiquettes (2026-12-09)
