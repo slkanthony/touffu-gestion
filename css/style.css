@@ -1278,7 +1278,8 @@ input.dsel-trig.open { border-color: var(--caramel); box-shadow: 0 0 0 3px rgba(
 .dsel-link:hover { background: rgba(166,113,83,.14); }
 .hist-periods input.dsel-trig { width: 150px; }
 /* Historique : colonnes fixes alignées + ligne de titres (2026-09-29) */
-.sales-hist .hist-row { display: grid; grid-template-columns: 22px 20px 104px 80px 88px minmax(110px, 1fr) 112px minmax(130px, 1.3fr) 32px 80px 212px; align-items: center; column-gap: 8px; }
+/* Colonnes de l'historique : voir le bloc « Historique des ventes sans défilement » en fin de fichier (2026-12-12). */
+.sales-hist .hist-row { display: grid; grid-template-columns: 22px 20px 108px 96px minmax(90px, 1fr) minmax(84px, .8fr) minmax(100px, 1.3fr) 32px 88px auto; align-items: center; column-gap: 8px; }
 .sales-hist .hist-row > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sales-hist .hist-row .hc-n, .sales-hist .hist-row .hc-tot { text-align: right; font-variant-numeric: tabular-nums; }
 .sales-hist .hist-row .hc-act { display: flex; gap: 5px; justify-content: flex-end; overflow: visible; }
@@ -1289,16 +1290,9 @@ input.dsel-trig.open { border-color: var(--caramel); box-shadow: 0 0 0 3px rgba(
 .sales-hist tr.hist-head .hist-row > span { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--gris); }
 .sales-hist tr.hist-head .sortable { cursor: pointer; }
 .sales-hist tr.hist-head .sortable.active { color: var(--caramel); }
-@media (max-width: 1100px) {
-  .sales-hist .hist-row { display: flex; flex-wrap: wrap; gap: 6px 12px; }
-  .sales-hist .hist-row > span { overflow: visible; }
-  .sales-hist .hist-row .hc-act { margin-left: auto; }
-  .sales-hist tr.hist-head { display: none; }
-}
-.sales-hist .hist-row .hc-act { display: grid; grid-template-columns: 98px 72px 34px; gap: 4px; justify-items: end; }
+.sales-hist .hist-row .hc-act { display: flex; gap: 4px; justify-content: flex-end; align-items: center; }
 .sales-hist .hist-row .hc-act > span { display: flex; justify-content: flex-end; }
 .sales-hist .hist-row .hc-todo { padding: 1px 6px; font-size: .78rem; margin-right: 4px; }
-@media (max-width: 1100px) { .sales-hist .hist-row .hc-act { display: flex; } }
 .sales-hist tr.hist-fold-foot > td { text-align: center; padding: 6px; background: rgba(166,113,83,.06); border-bottom: 2px solid var(--caramel); }
 /* Boutons secondaires (.btn-ghost) : contour marron comme les fenêtres, fond inchangé (2026-09-29) */
 .btn-ghost, :root[data-theme="dark"] .btn-ghost { border: 2px solid var(--caramel); }
@@ -2026,4 +2020,73 @@ details.fold.pan-adv .fold-body { padding-bottom: 10px; }
   :root[data-theme] .prod-fold table.stk td { border-bottom: 0; }
   :root[data-theme] .prod-fold td.var-cell .vc-det { min-height: 32px; height: 32px; padding: 0 12px; }
   .prod-fold td.var-cell .vc > .muted { order: 0; }
+}
+
+/* ---------- Tableaux trop larges pour leur carte (ordinateur / tablette, 2026-12-12) ----------
+   Classes posées par js/utils.js (bloc « Tableaux sur téléphone ») seulement quand le tableau déborde de sa carte : plus jamais de défilement de côté.
+   fit1 = resserré (titres sur 2 lignes, marges réduites, champs plus étroits) ; fit2 = fiches empilées en grille, comme sur téléphone. */
+@media (min-width: 701px) {
+  .table-wrap table.fit1 th { white-space: normal; line-height: 1.25; padding: 7px 6px; font-size: .66rem; letter-spacing: .3px; vertical-align: bottom; }
+  .table-wrap table.fit1 td { padding: 7px 6px; font-size: .84rem; }
+  .table-wrap table.fit1 td input[type="number"] { width: 68px !important; min-width: 0; padding-left: 8px; padding-right: 6px; }
+  .table-wrap table.fit1 td input:not([type="number"]):not([type="checkbox"]):not([type="radio"]), .table-wrap table.fit1 td select { max-width: 150px; min-width: 0; }
+  .table-wrap table.fit1 td:has(.sku-input) { min-width: 110px; }
+  .table-wrap table.fit1 td.var-cell, .table-wrap table.fit1 th.var-cell { padding-left: 30px !important; }
+
+  table.stk.fit2, table.stk.fit2 > tbody, table.stk.fit2 > tfoot { display: block; width: 100%; }
+  table.stk.fit2 > thead { display: none; }
+  table.stk.fit2 > tbody > tr, table.stk.fit2 > tfoot > tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 14px; width: 100%; margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--card-border); border-radius: var(--radius-sm, 12px); background: var(--glass-soft, rgba(255,255,255,.025)); }
+  table.stk.fit2 td { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; border: 0; padding: 4px 0; text-align: left; white-space: normal; min-width: 0 !important; width: auto !important; background: transparent !important; }
+  table.stk.fit2 td[data-l]:not([data-l=""])::before { content: attr(data-l); color: var(--gris); font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+  table.stk.fit2 td.col-name, table.stk.fit2 td.var-cell, table.stk.fit2 td[data-l=""], table.stk.fit2 td[colspan], table.stk.fit2 td:last-child { grid-column: 1 / -1; }
+  table.stk.fit2 td.col-name, table.stk.fit2 td.var-cell { font-weight: 700; padding-left: 0 !important; }
+  table.stk.fit2 td.col-name::before, table.stk.fit2 td.var-cell::before { display: none !important; }
+  table.stk.fit2 td[data-l=""], table.stk.fit2 td:last-child { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+  table.stk.fit2 td > .stk-v { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+  table.stk.fit2 td input:not([type="checkbox"]):not([type="radio"]), table.stk.fit2 td select { max-width: 100%; }
+}
+
+/* ---------- Historique des ventes sans défilement (Ventes, 2026-12-12) ----------
+   Antho : la liste obligeait à glisser de gauche à droite (boutons Modifier / Annuler coupés). La colonne « Origine » est fondue dans « Canal »
+   (badge seulement quand la vente vient d'un import), puis les colonnes se retirent avec la largeur : jamais de défilement de côté. */
+.sales-hist .hist-row .hc-kind { display: flex; flex-wrap: wrap; gap: 3px; overflow: visible; }
+.sales-hist .hist-row .hc-act .btn-sm { white-space: nowrap; }
+@media (max-width: 1240px) {   /* boutons d'action plus courts : crayon seul (le titre reste au survol) */
+  .sales-hist .hist-row .hc-act .bt-l { display: none; }
+  table.sales-hist tr.sale-head.sale-open .hc-date { font-size: inherit; }
+  .sales-hist .hist-row { grid-template-columns: 22px 20px 104px 92px minmax(80px, 1fr) minmax(78px, .8fr) minmax(90px, 1.3fr) 30px 84px auto; column-gap: 6px; }
+}
+@media (max-width: 1020px) {   /* tablette : sans « Paiement » ni « Art. » (visibles en dépliant la vente) */
+  .sales-hist .hist-row { grid-template-columns: 22px 20px 100px 88px minmax(80px, 1fr) minmax(90px, 1.3fr) 84px auto; }
+  .sales-hist .hist-row .hc-pay, .sales-hist .hist-row .hc-n { display: none; }
+}
+@media (max-width: 860px) {   /* téléphone : une fiche par vente — date + canal + total, client, produits + actions */
+  .sales-hist tr.hist-head { display: none; }
+  .sales-hist tr.sale-head > td, .sales-hist tr.hist-group-sub > td { padding: 10px 8px; }
+  .sales-hist .hist-row { grid-template-columns: 26px auto minmax(0, 1fr) auto; grid-template-areas: "cb date kind tot" "cb ev ev tot" "cb prod prod prod" "cb act act act"; column-gap: 8px; row-gap: 4px; align-items: center; }
+  .sales-hist .hist-row .hc-cb { grid-area: cb; align-self: start; padding-top: 2px; }
+  .sales-hist .hist-row .hc-date { grid-area: date; }
+  .sales-hist .hist-row .hc-kind { grid-area: kind; }
+  .sales-hist .hist-row .hc-ev { grid-area: ev; }
+  .sales-hist .hist-row .hc-prod { grid-area: prod; }
+  .sales-hist .hist-row .hc-tot { grid-area: tot; align-self: start; }
+  .sales-hist .hist-row .hc-act { grid-area: act; }
+  .sales-hist .hist-row .hc-tg, .sales-hist .hist-row .hc-pay, .sales-hist .hist-row .hc-n { display: none; }
+  .sales-hist .hist-row .hc-act .btn-sm { min-height: 40px; }
+  .sales-hist .hist-row .hc-act .btn-icon { min-width: 40px; min-height: 40px; }
+  .sales-hist .hist-row .hc-act .a3 .btn-sm { padding-left: 10px; padding-right: 10px; }
+  .sales-hist tr.sale-detail .sh-info { gap: 8px 14px; }
+  .sales-hist tr.sale-detail .sh-field { flex-wrap: wrap; }
+  .sales-hist tr.sale-detail input[type="text"] { width: 100% !important; max-width: 100%; }
+  /* le tableau entier passe en blocs : plus aucune ligne (articles, détails) ne peut l'élargir au-delà de l'écran */
+  table.sales-hist, table.sales-hist > tbody, table.sales-hist > tbody > tr, table.sales-hist > tbody > tr > td { display: block; width: 100%; box-sizing: border-box; }
+  .sales-hist tr.sale-detail .sh-field { max-width: 100%; min-width: 0; }
+  .sales-hist tr.sale-detail .sh-field :is(input, select) { max-width: 100%; min-width: 0; }
+  .sales-hist tr.hist-items-h { display: none !important; }
+  table.sales-hist > tbody > tr.hist-item { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 10px; padding: 8px 12px; border-top: 1px solid var(--row-border); }
+  table.sales-hist > tbody > tr.hist-item > td { width: auto; padding: 2px 0; border: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+  .sales-hist tr.hist-item td.hi-name { grid-column: 1 / -1; }
+  table.sales-hist tr.hist-item.sale-open > td { box-shadow: none !important; }
+  table.sales-hist tr.hist-item.sale-open { box-shadow: inset 5px 0 0 var(--caramel), inset -5px 0 0 var(--caramel); }
+  .sales-hist tr.hist-item td[data-l]::before { content: attr(data-l); display: block; color: var(--gris); font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
 }

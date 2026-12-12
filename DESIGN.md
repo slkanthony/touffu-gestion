@@ -318,6 +318,8 @@ Elles s'appliquent à toutes les pages ; une nouvelle page n'a rien à ajouter, 
 - Fiches de lot (Stock) : stock général et événement côte à côte, puis deux grands boutons « → Événement » / « ← Général » pour les transferts.
 - Bouton flottant : seulement « remonter », en bas à droite.
 - Aucun défilement horizontal de la page : seul un tableau de plus de 12 colonnes (`table.stk-wide`, ex. chiffre d'affaires par mois) défile dans sa carte, 1re colonne figée. Les autres tableaux deviennent des fiches empilées (`table.stk`, automatique : bloc « Tableaux sur téléphone » de `js/utils.js`).
+- **Ordinateur et tablette aussi (2026-12-12, Antho : « ça m'oblige à scroller de gauche à droite »)** : aucun tableau ne défile de côté dans sa carte. Le même bloc de `js/utils.js` mesure chaque tableau : s'il déborde, classe `fit1` (marges et texte resserrés, titres sur 2 lignes, champs plus étroits) ; s'il déborde encore, `fit2` (fiches empilées en grille, comme sur téléphone). Recalculé au redimensionnement et à l'ouverture d'un pli. Rien à ajouter pour une nouvelle page : mettre le tableau dans `.table-wrap` avec une ligne de titres `<thead>`.
+- **Historique des ventes** (`table.sales-hist`, 2026-12-12) : « Origine » est fondue dans « Canal » (badge seulement pour un import) ; ≤ 1240 px les boutons « Modifier » passent en crayon seul ; ≤ 1020 px « Paiement » et « Art. » se retirent (visibles en dépliant) ; ≤ 860 px une fiche par vente : date + canal + total, client, produits, puis Modifier / Annuler / Supprimer. Les articles d'une vente dépliée passent en mini-fiches. Ne jamais remettre de colonne à largeur fixe qui ferait dépasser la ligne.
 
 ---
 
