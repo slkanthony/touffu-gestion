@@ -120,7 +120,7 @@ const Ventes = {
   /* ── Ticket en cours mémorisé sur cet appareil (Antho 2026-10-13) : un F5 / une coupure ne fait plus perdre le panier envoyé en vente
      ni les lots déjà choisis. Effacé dès que le ticket est vide (validé ou vidé). Jamais envoyé à Supabase. ── */
   _DRAFT_KEY: 'touffu_ticketDraft',
-  _DRAFT_FIELDS: ['source', 'kind', 'cart', '_pro', '_basketId', '_basketOthers', '_fromComposer', 'customerName', 'balOn', 'thanksOn', 'discOn', 'discPct', 'discCode', '_discAuto', '_discFor', '_devisNo'],
+  _DRAFT_FIELDS: ['source', 'kind', 'cart', '_pro', '_basketId', '_basketOthers', '_fromComposer', 'customerName', 'balOn', 'thanksOn', 'discOn', 'discPct', 'discCode', '_discAuto', '_discFor', '_devisNo', '_woo'],
   _saveDraft() {
     try {
       if (!this.cart.length) { localStorage.removeItem(this._DRAFT_KEY); return; }
