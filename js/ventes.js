@@ -468,7 +468,7 @@ const Ventes = {
     const rp = U.num(rec.reduction); this.discOn = rp > 0; if (rp > 0) this.discPct = rp; this.discCode = rec.reductionCode || ''; this._discAuto = false; this._discFor = Clients.key(rec.name);   // réduction (+ code) du panier → réduction du ticket
     this.retourOpen = false; this.todoOpen = false; this.editTicketId = '';
     if (/^#\/ventes\/?$/.test(location.hash)) this.render(); else location.hash = '#/ventes';
-    U.toast(rec.kind === 'pro' ? 'Devis pro chargé dans le ticket (prix pro) — choisis le lot de chaque ligne, puis valide.' : 'Panier chargé dans le ticket — choisis le lot de chaque ligne, puis valide.');
+    U.toast(rec.kind === 'pro' ? 'Devis pro chargé dans le ticket (prix pro) — vérifie le lot de chaque ligne (pré-rempli s\'il n\'y en a qu\'un), puis valide.' : 'Panier chargé dans le ticket — vérifie le lot de chaque ligne (pré-rempli s\'il n\'y en a qu\'un), puis valide.');
   },
   /* Libellé de lot (« n° · jj/mm/aaaa », plusieurs lots séparés par « / ») → deux colonnes du ticket : Lot et DLUO. */
   _lotParts(label) {
@@ -482,6 +482,17 @@ const Ventes = {
     const u = this.units().find(x => x.key === c.key);
     const lots = u ? u.lots.filter(l => this.lotQtyS(l, c.src) > 0).sort((a, b) => (a.dluo || '9999').localeCompare(b.dluo || '9999')) : [];
     return { u, lots, shortest: lots[0] };
+  },
+  /* Ligne sans lot choisi (ex. venant d'un panier) : s'il n'y a qu'UN lot en stock dans la source de la ligne, il est pré-rempli ;
+     avec plusieurs lots, c'est toujours toi qui choisis (2026-12-12). */
+  _autoLots() {
+    this.cart.forEach(c => {
+      if (!c.needLot || c.lotId) return;
+      const { lots } = this._shortestLot(c);
+      if (lots.length !== 1) return;
+      const lot = lots[0];
+      c.lotId = lot.id; c.lotLabel = (lot.lotNumber || 'sans n°') + (lot.dluo ? ' · ' + U.frDate(lot.dluo) : '');
+    });
   },
   _lotPicker(c, i) {
     const { lots, shortest } = this._shortestLot(c);
@@ -512,6 +523,7 @@ const Ventes = {
     return b > 0 ? Math.round(Math.min(b, Math.max(0, total)) * 100) / 100 : b;
   },
   ticketCard() {
+    this._autoLots();
     const gross = this.cart.reduce((a, c) => a + c.price * c.qty, 0);
     const pct = Math.min(100, Math.max(0, U.num(this.discPct)));
     const disc = this.discOn ? Math.round(gross * pct) / 100 : 0;
@@ -543,6 +555,7 @@ const Ventes = {
 
   validate() {
     if (!this.cart.length) return;
+    this._autoLots();
     const miss = this.cart.filter(c => c.needLot && !c.lotId);
     if (miss.length) { U.alert('Choisis le lot de chaque ligne avant de valider :\n• ' + miss.map(c => c.name + (c.label ? ' ' + c.label : '')).join('\n• '), '⚠️ Lot manquant'); return; }
     // Commande du site (2026-12-09) : origine, mode de remise et paiement viennent de la commande → aucune question

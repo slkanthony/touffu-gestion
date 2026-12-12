@@ -1180,7 +1180,24 @@ function t48() {
   eq('48e quantité à la main : un seul menu de 2 m', run(`Accessoires._fabParts(__f).filter(p => p.group === 'Section principale').map(p => [p.label, p.qty])`), [['Sangle', 2]]);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 49. TICKET EN COURS : lot unique pré-rempli (2026-12-12) ══════════
+   Ligne venant d'un panier, stock événement : un seul lot dispo → choisi tout seul ; deux lots → à choisir ; lot vide dans ce stock ignoré. */
+function t49() {
+  reset();
+  sandbox.__stock = [prod({ variants: [
+    { id: 'v1', mode: 'size', value: 'S', enabled: true, lots: [{ id: 'L1', lotNumber: 'A1', dluo: '2027-01-01', qtyGeneral: 5, qtyEvent: 3 }, { id: 'L0', lotNumber: 'A0', dluo: '2026-12-20', qtyGeneral: 2, qtyEvent: 0 }] },
+    { id: 'v2', mode: 'size', value: 'M', enabled: true, lots: [{ id: 'L2', lotNumber: 'B1', dluo: '2027-02-01', qtyGeneral: 0, qtyEvent: 1 }, { id: 'L3', lotNumber: 'B2', dluo: '2027-03-01', qtyGeneral: 0, qtyEvent: 4 }] }] })];
+  run(`Store.state.stockM = __stock; Ventes.source = 'event';
+    Ventes.cart = [{ key: 'M|p1|v1', kind: 'M', pId: 'p1', vId: 'v1', lotId: '', lotLabel: '', src: 'event', needLot: true, qty: 1, price: 5 },
+                   { key: 'M|p1|v2', kind: 'M', pId: 'p1', vId: 'v2', lotId: '', lotLabel: '', src: 'event', needLot: true, qty: 1, price: 5 }];
+    Ventes._autoLots();`);
+  eq('49 un seul lot en stock événement : pré-rempli', run(`[Ventes.cart[0].lotId, Ventes.cart[0].lotLabel]`), ['L1', 'A1 · 01/01/2027']);
+  eq('49 plusieurs lots : laissé à choisir', run(`Ventes.cart[1].lotId`), '');
+  run(`Ventes.cart[0].lotId = ''; Ventes.cart[0].src = 'general'; Ventes._autoLots();`);
+  eq('49 deux lots en stock général : laissé à choisir', run(`Ventes.cart[0].lotId`), '');
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
