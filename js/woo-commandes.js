@@ -437,6 +437,7 @@ const WooCmd = {
     const b = o.billing || {}, s = o.shipping || {}, a = (s.address_1 || s.city) ? s : b;
     return {
       lines: (o.items || []).map(l => ({ name: l.name || '', sku: l.sku || '', qty: U.num(l.qty), total: U.num(l.total), subtotal: U.num(l.subtotal), meta: this._meta(l.meta) })),
+      boxtal: (o.boxtal || []).filter(m => m && m.k && m.v).map(m => ({ k: String(m.k), v: String(m.v) })),   // références d'expédition Boxtal (2026-12-12)
       meta: this._meta(o.meta),   // réponses du questionnaire (allergies, préférences…) — Edge Function 2026-12-09
       email: b.email || '', phone: b.phone || s.phone || '',
       addr: { name: ((a.first_name || '') + ' ' + (a.last_name || '')).trim(), company: a.company || '', l1: a.address_1 || '', l2: a.address_2 || '', postcode: a.postcode || '', city: a.city || '', country: a.country || '' },

@@ -585,3 +585,11 @@ button.badge.woo-link:hover, button.badge.woo-link:focus-visible { transform: tr
 }
 :root[data-theme] .card.inv-bar:has(details.multiselect[open], details.pack-picker[open], .autocomplete:focus-within) { z-index: 70; }
 :root[data-theme] details.fold:has(details.multiselect[open], details.pack-picker[open], .autocomplete:focus-within, .ac-list:not([style*="static"]):not([style*="none"])) { overflow: visible; }
+
+/* Suivi Boxtal dans la fiche vente (2026-12-12) : frise verticale des étapes du colis */
+.bx-field { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.bx-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.bx-list { list-style: none; margin: 10px 0 0; padding: 0 0 0 4px; border-left: 2px solid var(--glass-border); }
+.bx-ev { position: relative; display: flex; gap: 10px; padding: 0 0 12px 14px; }
+.bx-dot { position: absolute; left: -7px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--glass-border); }
+.bx-ev.now .bx-dot { background: var(--ok); box-shadow: 0 0 0 4px rgba(74,124,89,.25); }
