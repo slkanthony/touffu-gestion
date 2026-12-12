@@ -567,19 +567,18 @@ const WooCmd = {
     try {
       const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'rattraper', jours: 30 } });
       if (error || !data || !data.ok) { U.toast('Rattrapage impossible : ' + ((data && data.error) || (error && error.message) || 'erreur inconnue'), true); return; }
-      const m = await this.autoLink();   // AVANT sync() : une commande rapprochée d'une vente ne redevient pas un panier en attente
+      U.toast(`Site relu : ${data.n} commande${data.n > 1 ? 's' : ''} des 30 derniers jours vérifiée${data.n > 1 ? 's' : ''}.`);
+      await this.relier();   // AVANT sync() : une commande rapprochée d'une vente ne redevient pas un panier en attente
       await this.sync();
-      U.toast(`Site relu : ${data.n} commande${data.n > 1 ? 's' : ''} des 30 derniers jours vérifiée${data.n > 1 ? 's' : ''}.` + (m.linked ? ` ${m.linked} vente${m.linked > 1 ? 's' : ''} rapprochée${m.linked > 1 ? 's' : ''} de sa commande.` : ''));
-      if (m.linked) setTimeout(() => U.toast('🔗 ' + m.lines.join(' · ')), 2600);
     } catch (e) { U.toast('Rattrapage impossible : ' + (e.message || e), true); }
   },
 
   /* ---------- Rapprochement automatique ventes ↔ commandes du site (Antho 2026-12-12) ----------
      Au rattrapage, chaque commande du site pas encore liée à une vente est comparée aux ventes « en ligne » sans n° de commande :
      même client (nom approché : accents, casse, ordre des mots, petite faute), même montant (à 5 centimes près, avec ou sans le port)
-     et date à ± 3 jours. Une seule vente possible → liée toute seule (comme si le n° avait été tapé dans sa fiche) ;
+     et vente saisie entre 3 jours avant et 30 jours après la commande (Antho valide souvent le ticket quelques jours après : 11 j pour une commande réelle). Une seule vente possible → liée toute seule (comme si le n° avait été tapé dans sa fiche) ;
      plusieurs → Antho choisit ; aucune → rien ne change. */
-  MATCH_DAYS: 3, MATCH_TOL: 0.05,
+  MATCH_BEFORE: 3, MATCH_AFTER: 30, MATCH_TOL: 0.05,
   _words(s) { return this._nk(s).split(' ').filter(w => w.length > 1); },
   _lev(a, b) {
     if (a === b) return 0;
@@ -605,7 +604,8 @@ const WooCmd = {
   },
   sameDate(s, o) {
     const d = Date.parse(o.date || ''); if (!isFinite(d)) return false;
-    return Math.abs(U.num(s.ts) - d) <= this.MATCH_DAYS * 86400000;
+    const gap = U.num(s.ts) - d;   // > 0 : vente saisie après la commande (cas normal)
+    return gap >= -this.MATCH_BEFORE * 86400000 && gap <= this.MATCH_AFTER * 86400000;
   },
   _orderName(o) {
     const b = o.billing || {}, sh = o.shipping || {};
@@ -661,7 +661,7 @@ const WooCmd = {
     if (!this._can()) return res;
     const { data, error } = await Store.sb.from('woo_commandes').select('id,status,data').order('id', { ascending: false }).limit(500);
     if (error || !data) return res;
-    const since = Date.now() - 40 * 86400000;
+    const since = Date.now() - 120 * 86400000;
     const orders = data.map(r => Object.assign({}, r.data || {}, { id: r.id, status: r.status || (r.data || {}).status })).filter(o => Date.parse(o.date || '') >= since);
     const m = this.matchOrders(orders, Store.state.sales || []);
     for (const a of m.auto) { res.lines.push(await this._linkSale(a.s, a.o)); res.linked++; }
@@ -673,6 +673,19 @@ const WooCmd = {
     }
     if (res.linked) { Store.save('sales', 'clients', 'baskets', 'journal'); if (typeof App !== 'undefined' && App.rerender) App.rerender(); }
     return res;
+  },
+  /* Bouton « 🔗 Relier aux commandes du site » (page Ventes) et « Vérifier maintenant » : rapproche avec les commandes déjà reçues, et le dit toujours. */
+  async relier(quiet) {
+    if (!this._can()) { U.toast('Disponible en mode nuage, compte administrateur.', true); return; }
+    let m;
+    try { m = await this.autoLink(); } catch (e) { U.toast('Rapprochement impossible : ' + (e.message || e), true); return; }
+    if (m.linked) U.toast(`🔗 ${m.linked} vente${m.linked > 1 ? 's' : ''} reliée${m.linked > 1 ? 's' : ''} à sa commande du site : ` + m.lines.join(' · '));
+    else if (!quiet) {
+      const kind = s => (typeof Ventes !== 'undefined' && Ventes._saleKind) ? Ventes._saleKind(s) : s.channel;
+      const n = (Store.state.sales || []).filter(s => !s.cancelled && !s.wooOrder && kind(s) === 'online').length;
+      U.toast(n ? `Aucune commande du site ne correspond aux ${n} vente${n > 1 ? 's' : ''} en ligne sans n° de commande (même client, même montant, saisie jusqu'à 30 jours après la commande).` : 'Toutes les ventes en ligne sont déjà reliées à leur commande du site.');
+    }
+    return m;
   },
 
   /* ---------- Vente déjà saisie + n° de commande tapé dans sa fiche → synchro de CETTE commande (Antho 2026-12-12) ----------
@@ -754,8 +767,8 @@ const WooCmd = {
       <p class="muted" style="margin-top:0;">Chaque commande payée sur le site arrive toute seule dans <b>Paniers → Commandes du site</b> (client, adresse, articles par SKU, port, code promo). ${n ? `<b>${n}</b> en attente actuellement.` : ''}</p>
       ${this.lastErr ? `<p class="warn-txt">⚠️ Liaison indisponible : ${U.esc(this.lastErr)}.</p>` : this.lastRun ? `<p class="muted">Dernière vérification : ${U.frDateTime(this.lastRun)}.</p>` : ''}
       <div class="frow" style="gap:8px;flex-wrap:wrap;">
-        <button class="btn-ghost btn-sm fit" onclick="WooCmd.sync().then(() => App.rerender())">↻ Vérifier maintenant</button>
-        <button class="btn-ghost btn-sm fit" onclick="WooCmd.rattraper()" title="Relit les commandes des 30 derniers jours sur le site (au cas où une notification se serait perdue) et rapproche chaque commande de la vente déjà saisie : même client, même montant, date à ± 3 jours">⏮ Rattraper les 30 derniers jours</button>
+        <button class="btn-ghost btn-sm fit" onclick="WooCmd.relier().then(() => WooCmd.sync()).then(() => App.rerender())" title="Lit les nouvelles commandes et relie les ventes en ligne déjà saisies à leur commande du site">↻ Vérifier maintenant</button>
+        <button class="btn-ghost btn-sm fit" onclick="WooCmd.rattraper()" title="Relit les commandes des 30 derniers jours sur le site (au cas où une notification se serait perdue) et rapproche chaque commande de la vente déjà saisie : même client, même montant, vente saisie jusqu'à 30 jours après la commande">⏮ Rattraper les 30 derniers jours</button>
         <button class="btn-cta btn-sm fit" onclick="App.go('paniers')">Voir les paniers en attente</button>
       </div>
       <h2 style="margin-top:18px;">📦 Stock de l'appli → site</h2>

@@ -1342,11 +1342,13 @@ eq('55b montant port compris', m55([sale55({ id: 'a', total: 62.5 })]).auto, [[9
 eq('55b arrondi de 2 centimes toléré', m55([sale55({ id: 'a', total: 56.58 })]).auto, [[900, 'a']]);
 eq('55b vente + port encaissé = total', m55([sale55({ id: 'a', total: 57.6, shippingFeeCollected: 4.9 })]).auto, [[900, 'a']]);
 eq('55c montant différent : rien', m55([sale55({ id: 'a', total: 50 })]), { auto: [], choose: [] });
-eq('55c date à 4 jours : rien', m55([sale55({ id: 'a', ts: D0 + 4 * 86400000 })]), { auto: [], choose: [] });
+eq('55c vente saisie 11 jours après la commande : liée', m55([sale55({ id: 'a', ts: D0 + 11 * 86400000 })]).auto, [[900, 'a']]);
+eq('55c vente saisie 31 jours après : rien', m55([sale55({ id: 'a', ts: D0 + 31 * 86400000 })]), { auto: [], choose: [] });
+eq('55c vente 4 jours AVANT la commande : rien', m55([sale55({ id: 'a', ts: D0 - 4 * 86400000 })]), { auto: [], choose: [] });
 eq('55c vente directe (pas en ligne) : rien', m55([sale55({ id: 'a', channel: 'direct', source: 'general' })]), { auto: [], choose: [] });
 eq('55c vente annulée : rien', m55([sale55({ id: 'a', cancelled: true })]), { auto: [], choose: [] });
 eq('55c vente déjà liée à une autre commande : ignorée', m55([sale55({ id: 'a', wooOrder: '1099', wooId: 899 })]), { auto: [], choose: [] });
-eq('55c commande déjà liée à une vente : ignorée', m55([sale55({ id: 'a' }), sale55({ id: 'b', ts: D0 - 5 * 86400000, wooOrder: '1100', wooId: 900 })]), { auto: [], choose: [] });
+eq('55c commande déjà liée à une vente : ignorée', m55([sale55({ id: 'a' }), sale55({ id: 'b', ts: D0, wooOrder: '1100', wooId: 900 })]), { auto: [], choose: [] });
 eq('55d deux ventes possibles : au choix', m55([sale55({ id: 'a' }), sale55({ id: 'b', ts: D0 })]), { auto: [], choose: [[900, ['a', 'b']]] });
 eq('55d vente sans nom : au choix, jamais toute seule', m55([sale55({ id: 'a', customerName: '' })]), { auto: [], choose: [[900, ['a']]] });
 eq('55d nom trouvé + vente sans nom : la nommée est liée', m55([sale55({ id: 'a' }), sale55({ id: 'b', customerName: '' })]), { auto: [[900, 'a']], choose: [] });
