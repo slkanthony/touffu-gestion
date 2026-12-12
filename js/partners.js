@@ -135,13 +135,13 @@ const Partners = {
   },
   _code: '',   // filtre par code (toutes les listes) : '' = tous
   setCodeF(v) { this._code = v; Repertoire.render(); },
-  /* Clic sur une commande → fiche du client (Stats → Clients), commande sélectionnée */
+  /* Clic sur une commande → fiche du client (Répertoire → Clients), commande sélectionnée */
   goSale(id) {
     const s = (Store.state.sales || []).find(x => x.id === id); if (!s) return;
     const c = Clients.find(s.customerName);
     if (!c) { U.toast('Cette commande n\'a pas de client enregistré : rien à ouvrir.', true); return; }
     Clients._open[c.id] = true; Clients._ord[c.id] = s.id; Clients._q = '';
-    Stats.setTab('clients');
+    Repertoire.setTab('clients');   // l'onglet Clients a quitté les Statistiques pour le Répertoire
     setTimeout(() => { const f = document.querySelector('#clf_' + c.id + ' .cl-cols') || document.getElementById('clf_' + c.id); if (f) f.scrollIntoView({ block: 'center' }); }, 80);
   },
 

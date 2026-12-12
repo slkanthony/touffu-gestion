@@ -1197,7 +1197,40 @@ function t49() {
   eq('49 deux lots en stock général : laissé à choisir', run(`Ventes.cart[0].lotId`), '');
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 50. STATISTIQUES « REVENUS & DÉPENSES » = MÊMES CHIFFRES QUE LA COMPTA (2026-12-12) ══════════
+   Antho : « Rentabilité par activité » fausse. Cause : chaque écran comptait les charges fixes à sa façon (mois avec ventes seulement,
+   amortissement au taux d'aujourd'hui). Désormais la page Stats lit Compta.data sur les mêmes mois, et la rentabilité par activité
+   reçoit la liste des mois → amortissement daté mois par mois, comme la Compta. La somme des deux activités = le bénéfice net de la Compta.
+   Machine A (accessoires) 1 200 € / 2 ans achetée en janv. N−1 → 50 €/mois jusqu'en déc. N. Machine B (commune) 600 € / 1 an achetée en janv. N → 50 €/mois en N.
+   Ventes : mars N−1 mastication 20 € (coût 8, SumUp) ; ce mois-ci accessoire 30 € (coût 10, espèces). Outillage 24 € ce mois-ci. */
+function t50() {
+  reset({ uvEquip: [{ id: 'a', name: 'Machine A', price: 1200, years: 2, buyDate: (y - 1) + '-01-15', category: 'accessoires' }, { id: 'b', name: 'Machine B', price: 600, years: 1, buyDate: y + '-01-01', category: 'commun' }] });
+  sandbox.__mar = new Date(y - 1, 2, 10, 12).getTime();
+  run(`Store.state.sales = [
+         { id: 'm', ts: __mar, payment: 'sumup', total: 20, items: [{ kind: 'M', pId: 'x', vId: 'y', price: 20, qty: 1, cost: 8 }] },
+         { id: 'n', ts: __now, payment: 'cash', total: 30, items: [{ kind: 'A', pId: 'zz', price: 30, qty: 1, cost: 10 }] }];
+       Store.state.purchases = [{ id: 'f1', date: __day, supplierId: 's1', tax: 'TTC', lines: [{ id: 'l', cat: 'outillage', label: 'Outil test', qty: 1, price: 24 }] }];`);
+  const nMonths = 12 + now.getMonth() - 2 + 1;   // de mars N−1 au mois courant
+  const g = run(`Stats._moneyAgg('all')`);
+  eq('50a tous les mois depuis la 1re vente (même sans vente)', g.months.length, nMonths);
+  eq('50a amortissement daté sur la période', g.T.amort, 50 * nMonths + 50 * (now.getMonth() + 1));
+  eq('50b activité : charges fixes = amortissement de la Compta', g.act.masti.fixed + g.act.acc.fixed, g.T.amort + g.T.uv);
+  eq('50b activité : machine accessoires toute aux accessoires', g.act.acc.fixed >= 50 * nMonths, true);
+  eq('50c somme des deux activités = bénéfice net de la Compta', g.act.masti.net + g.act.acc.net, g.T.net);
+  eq('50c chiffre d\'affaires des activités = CA de la Compta', g.act.masti.ca + g.act.acc.ca, g.T.ca);
+  eq('50d année dernière : mois de mars à décembre', run(`Stats._moneyAgg('lastyear').months.length`), 10);
+  eq('50d année dernière : pas la vente de ce mois', run(`Stats._moneyAgg('lastyear').T.ca`), 20);
+  eq('50e cette année : sorties = outillage + cotisations', run(`(t => Math.round(t.out * 100) / 100)(Stats._moneyAgg('year').T)`), Math.round((24 + 30 * 0.212) * 100) / 100);
+  /* 50f Ventes : la période « année dernière » existe aussi pour l'onglet Ventes */
+  run(`Stats.tab = 'sales'; Stats.salesKind = 'all'; Stats.salesPeriod = 'lastyear';`);
+  eq('50f ventes de l\'année dernière', run(`Stats._salesAgg().nSales`), 1);
+  /* 50g graphique mois par mois, année par année : une série par année, 12 mois */
+  run(`Stats.salesPeriod = 'all'; Stats.salesMetric = 'ca';`);
+  eq('50g une série par année', run(`(r => [r.length, r.map(x => x.data.length)])(Stats._yearSeries(Stats._salesAgg()))`), [2, [12, 12]]);
+  eq('50g mars de l\'an dernier', run(`Stats._yearSeries(Stats._salesAgg()).find(x => x.label === String(${y - 1})).data[2]`), 20);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

@@ -18,9 +18,11 @@
 const Stats = {
   detail: null,      // drill-down affiché sous les graphiques
   _charts: {},
-  tab: 'price',       // 'price' (coeff/marges) | 'sales' (performance des ventes)
-  salesPeriod: 'all', // 'all' | 'year' | '12m'
-  salesKind: 'all',   // 'all' | 'mast' | 'acc' — filtre de l'onglet Ventes (volumes) ; l'onglet Chiffre d'affaires est toujours global
+  tab: 'ca',          // 'ca' (revenus & dépenses) | 'sales' (ventes) | 'price' (coeff/marges) | 'events' | 'pack'
+  salesPeriod: 'all', // 'all' | 'year' | 'lastyear' | '12m' (onglets Ventes et Revenus & dépenses)
+  salesKind: 'all',   // 'all' | 'mast' | 'acc' — filtre de l'onglet Ventes ; l'onglet Revenus & dépenses est toujours global
+  salesMetric: 'qty', // 'qty' | 'ca' — onglet Ventes : afficher les quantités ou le chiffre d'affaires
+  moneyView: 'cash',  // 'cash' (argent réel) | 'result' (bénéfice) — graphique entrées / sorties
   seasonProduct: '',  // clé produit pour la saisonnalité détaillée
   priceKind: 'mast',  // 'mast' | 'acc' : catégorie affichée dans l'onglet Prix & marges
   _dormantOpen: false,
@@ -37,19 +39,22 @@ const Stats = {
   _thr(acc) { const S = Store.state.settings; return U.num(acc ? (S.accCoeffThreshold || S.b2bCoeffThreshold) : S.b2bCoeffThreshold); },
   setSalesPeriod(v) { this.salesPeriod = v; this.seasonProduct = ''; this.render(); },
   setSalesKind(k) { this.salesKind = k; this.seasonProduct = ''; this.render(); },
-  _metric() { return this.tab === 'ca' ? 'ca' : 'qty'; },   // onglet Chiffre d'affaires = euros ; onglet Ventes = quantités
+  setSalesMetric(k) { this.salesMetric = k === 'ca' ? 'ca' : 'qty'; this.render(); },
+  _metric() { return this.tab === 'ca' || this.salesMetric === 'ca' ? 'ca' : 'qty'; },   // onglet Revenus = euros ; onglet Ventes = au choix
+  _periodOpts() { return [{ v: 'all', l: 'Tout l’historique' }, { v: 'year', l: 'Cette année' }, { v: 'lastyear', l: 'Année dernière' }, { v: '12m', l: '12 derniers mois' }]; },
   setSeasonProduct(v) { this.seasonProduct = v; this.render(); },
   toggleDormant() { this._dormantOpen = !this._dormantOpen; this.render(); },
 
   tabBar() {
-    const t = this.tab || 'price';
-    const tabs = [['price', '📊 Prix &amp; marges'], ['sales', '🛒 Ventes'], ['ca', '💶 Chiffre d&#39;affaires'], ['pack', '📦 Emballages'], ['events', '🎪 Événements']];
+    const t = this.tab || 'ca';
+    const tabs = [['ca', '💶 Revenus &amp; dépenses'], ['sales', '🛒 Ventes'], ['price', '📊 Prix &amp; marges'], ['events', '🎪 Événements'], ['pack', '📦 Emballages']];
     return `<div class="card">${U.seg(tabs.map(([k, l]) => ({ l, on: t === k, js: `Stats.setTab('${k}')` })), { full: true, scroll: true, label: 'Statistiques' })}</div>`;
   },
 
   render() {
-    U.syncFilters('stats', this, ['tab', 'salesPeriod', 'salesKind', 'seasonProduct', 'priceKind']);
-    if (this.tab === 'sales' || this.tab === 'ca') return this.renderSales();
+    U.syncFilters('stats', this, ['tab', 'salesPeriod', 'salesKind', 'salesMetric', 'moneyView', 'seasonProduct', 'priceKind']);
+    if (this.tab === 'ca') return this.renderMoney();
+    if (this.tab === 'sales') return this.renderSales();
     if (this.tab === 'pack') return this.renderPack();
     if (this.tab === 'events') return this.renderEvents();
     return this.renderPrice();
@@ -127,12 +132,33 @@ const Stats = {
       <div class="view-title"><h1>Statistiques</h1><span class="sub">rentabilité par événement</span></div>
       ${this.tabBar()}
       ${unnamed ? `<div class="card" style="border-left:4px solid #f5b041;"><p class="mb0">⚠️ <b>${unnamed}</b> vente(s) d'événement sans nom ne sont pas comptées ici. Nomme-les via <b>Ventes → historique → 🎪 Modifier</b>.</p></div>` : ''}
+      ${list.length ? `<div class="card sensitive"><h2>📊 Ce que chaque événement te rapporte</h2>
+        <p class="muted help">Toutes éditions confondues : la barre claire est le chiffre d'affaires, la barre pleine ce qu'il te reste une fois tout payé (marchandises, stand, repas, déplacement, frais, cotisations). En rouge : événement à perte.</p>
+        <div style="position:relative;height:${Math.max(200, Math.min(list.length, 15) * 46 + 50)}px;"><canvas id="eventsChart"></canvas></div></div>` : ''}
       <div class="card">
         <h2>🎪 Rentabilité par événement</h2>
         ${list.length ? U.fold('events', list.length, `<div class="table-wrap"><table class="pack-tbl"><thead><tr><th class="col-name" style="text-align:left;">${sh('name', 'Événement')}</th><th class="num">${sh('editions', 'Éditions')}</th><th class="num">${sh('days', 'Jours')}</th><th class="num">${sh('ca', 'CA')}</th><th class="num">${sh('cogs', 'Coût revient')}</th><th class="num">${sh('stand', 'Stand')}</th><th class="num">${sh('meal', 'Repas')}</th><th class="num">${sh('travel', 'Déplacement')}</th><th class="num">${sh('fee', 'Frais paiement')}</th><th class="num">${sh('conso', 'Conso.')}</th><th class="num">${sh('cotis', 'Cotisations')}</th><th class="num">${sh('net', 'Bénéfice net')}</th><th class="num">${sh('perDay', 'Bénéfice / jour')}</th><th class="num">${sh('basket', 'Panier moyen')}</th></tr></thead><tbody>${rows}</tbody></table></div>`, { unit: 'événements' }) + `
         <p class="muted help" style="font-size:.82rem;">Clique un événement pour voir ses éditions année par année (▲▼ = évolution du bénéfice net par rapport à l'édition précédente). <b>Couleurs :</b> les colonnes de coûts (précédées d'un « − ») sont simplement déduites du CA ; seul le <b>bénéfice net</b> est coloré — 🟢 vert = gagné, 🔴 rouge = perdu.</p>`
         : '<p class="muted">Aucun événement nommé pour l\'instant. Donne un nom à tes journées au moment du <b>Retour d\'événement</b>, ou via <b>🎪 Modifier</b> dans l\'historique des ventes.</p>'}
       </div>`);
+    this._drawEvents(list);
+  },
+  /* Graphique de l'onglet Événements : CA (clair) et bénéfice net (vert / rouge) par événement, du plus rentable au moins rentable. */
+  _drawEvents(list) {
+    const cv = document.getElementById('eventsChart'); if (!cv || typeof Chart === 'undefined') return;
+    Object.values(this._charts).forEach(c => c?.destroy()); this._charts = {};
+    const textColor = Theme.get() === 'dark' ? '#eee3d3' : '#1c2b33', rows = list.slice().sort((a, b) => b.tot.net - a.tot.net).slice(0, 15), r2 = v => Math.round(v * 100) / 100;
+    this._charts.events = new Chart(cv, {
+      type: 'bar',
+      data: { labels: rows.map(e => e.name), datasets: [
+        { label: "Chiffre d'affaires", data: rows.map(e => r2(e.tot.ca)), backgroundColor: '#6fa3c8' },
+        { label: 'Bénéfice net', data: rows.map(e => r2(e.tot.net)), backgroundColor: rows.map(e => e.tot.net >= 0 ? '#4a7c59' : '#c0564a') }
+      ] },
+      options: { indexAxis: 'y', maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 9, boxHeight: 9, padding: 14, font: { size: 11 } } },
+          tooltip: { callbacks: { label: c => ` ${c.dataset.label} : ${U.eur(c.parsed.x)}`, afterBody: items => { const e = rows[items[0].dataIndex]; return [`${e.editions} édition(s) · ${e.nDays} jour(s)`, `Bénéfice / jour : ${U.eur(e.perDay)}`]; } } } },
+        scales: { x: { ticks: { color: textColor, callback: v => U.eur(v, 0) } }, y: { ticks: { color: textColor, font: { size: 11 }, callback(v) { const t = this.getLabelForValue(v); return t.length > 24 ? t.slice(0, 23) + '…' : t; } } } } }
+    });
   },
 
   _packAgg() {
@@ -141,7 +167,8 @@ const Stats = {
     const inPeriod = iso => {
       if (period === 'all') return true;
       const t = new Date(iso).getTime();
-      return period === '12m' ? t >= now - 365 * 86400000 : t >= new Date(new Date().getFullYear(), 0, 1).getTime();
+      const y0 = new Date(new Date().getFullYear(), 0, 1).getTime();
+      return period === '12m' ? t >= now - 365 * 86400000 : period === 'lastyear' ? t >= new Date(new Date().getFullYear() - 1, 0, 1).getTime() && t < y0 : t >= y0;
     };
     const S = Store.state.settings;
     const consos = Store.state.consumables || [];
@@ -289,7 +316,7 @@ const Stats = {
 
   renderPack() {
     const agg = this._packAgg();
-    const periodOpts = [{ v: 'all', l: 'Tout l\'historique' }, { v: 'year', l: 'Cette année' }, { v: '12m', l: '12 derniers mois' }];
+    const periodOpts = this._periodOpts();
     App.mount(`
       <div class="view-title"><h1>Statistiques</h1><span class="sub">emballages — sachets, blisters & cartons</span></div>
       ${this.tabBar()}
@@ -429,16 +456,15 @@ const Stats = {
     const statsB2B = (p) => this.variantStats(p, true);
 
     let sumCoeff = 0, sumMargin = 0, nPub = 0, sumCoeffB2B = 0, sumMarginB2B = 0, nB2B = 0;
-    const meatCount = {}, supplierCount = {};
+    const meatCount = {}, supplierCount = {};   // { libellé: { sum, n } } : coeff public moyen des produits du groupe
+    const addAvg = (o, k, v) => { const e = o[k] || (o[k] = { sum: 0, n: 0 }); if (v != null) { e.sum += v; e.n++; } };
     products.forEach(p => {
       const sp = statsPublic(p);
       if (sp) { sumCoeff += sp.avg; sumMargin += sp.marginAvg; nPub++; }
       const sb = statsB2B(p);
       if (sb) { sumCoeffB2B += sb.avg; sumMarginB2B += sb.marginAvg; nB2B++; }
-      const meat = p.meatType || 'Non spécifié';
-      meatCount[meat] = (meatCount[meat] || 0) + 1;
-      const sup = p.mainSupplierId ? Store.supplierName(p.mainSupplierId) : 'Non spécifié';
-      supplierCount[sup] = (supplierCount[sup] || 0) + 1;
+      addAvg(meatCount, p.meatType || 'Non spécifié', sp ? sp.avg : null);
+      addAvg(supplierCount, p.mainSupplierId ? Store.supplierName(p.mainSupplierId) : 'Non spécifié', sp ? sp.avg : null);
     });
 
     const bins = this._bins();
@@ -461,8 +487,8 @@ const Stats = {
         <div class="kpi"><div class="v">${Object.keys(supplierCount).length}</div><div class="l">Fournisseurs</div></div>
       </div>
       <div class="grid c2 mt">
-        <div class="card"><h2>🥩 Répartition par type de viande</h2><div style="position:relative;height:260px;">${products.length ? '<canvas id="statsChartMeat"></canvas>' : '<p class="muted">Aucun produit.</p>'}</div></div>
-        <div class="card"><h2>🏬 Répartition par fournisseur</h2><div style="position:relative;height:260px;">${products.length ? '<canvas id="statsChartSupplier"></canvas>' : '<p class="muted">Aucun produit.</p>'}</div></div>
+        <div class="card sensitive"><h2>🥩 Coeff moyen par type de viande</h2>${this._avgBarBox('statsChartMeat', meatCount, products.length)}</div>
+        <div class="card sensitive"><h2>🏬 Coeff moyen par fournisseur</h2>${this._avgBarBox('statsChartSupplier', supplierCount, products.length)}</div>
       </div>
       <div class="grid c2 mt">
         <div class="card sensitive"><div class="chart-head"><h2>📊 Distribution des coefficients (Public)</h2></div><div style="position:relative;height:250px;">${products.length ? '<canvas id="statsChartCoeff"></canvas>' : '<p class="muted">Aucun produit.</p>'}</div></div>
@@ -570,14 +596,12 @@ const Stats = {
     const top = map => Object.values(map).sort((a, b) => b.m - a.m || b.n - a.n).slice(0, 10);
     return { source, nEvents: events.length, refs: top(refs), colors: top(colors) };
   },
-  _topAccessories() {
-    const g = {};
-    (Store.state.sales || []).filter(s => !s.cancelled).forEach(s => (s.items || []).forEach(i => {
-      if (i.kind !== 'A') return;
-      const key = i.pId || ('name:' + (i.name || '?')), r = g[key] || (g[key] = { pId: i.pId, name: i.name || '(sans nom)', qty: 0, ca: 0 });
-      r.qty += U.num(i.qty); r.ca += U.num(i.price) * U.num(i.qty);
-    }));
-    return Object.values(g).sort((a, b) => b.qty - a.qty || b.ca - a.ca).slice(0, 10);
+  /* Cadre du graphique « coeff moyen par groupe » : hauteur selon le nombre de barres (lisible même à 15 fournisseurs). */
+  _avgBarBox(id, groups, n) {
+    const k = Object.keys(groups).length;
+    if (!n || !k) return '<p class="muted">Rien à afficher.</p>';
+    return `<p class="muted help mb0" style="font-size:.8rem;">Coeff public moyen des fiches du groupe, du plus faible au plus fort. En rouge : sous ton seuil. Clique une barre pour voir les fiches.</p>
+      <div style="position:relative;height:${Math.max(180, Math.min(k, 16) * 30 + 40)}px;"><canvas id="${id}"></canvas></div>`;
   },
   /* Classement à barres (sans librairie) : rows = [{label, value, sub, href}]. */
   _rankCard(title, rows, fmt, empty, note) {
@@ -593,20 +617,17 @@ const Stats = {
     B2B._loadDiscounts();
     const statsPublic = a => this.accVariantStats(a, false), statsB2B = a => this.accVariantStats(a, true);
     let sumCoeff = 0, sumMargin = 0, nPub = 0, sumCoeffB2B = 0, sumMarginB2B = 0, nB2B = 0;
-    const catCount = {}, widthCount = {};
+    const catCount = {}, widthCount = {};   // { libellé: { sum, n } } : coeff public moyen des accessoires du groupe
+    const addAvg = (o, k, v) => { const e = o[k] || (o[k] = { sum: 0, n: 0 }); if (v != null) { e.sum += v; e.n++; } };
     items.forEach(a => {
       const sp = statsPublic(a); if (sp) { sumCoeff += sp.avg; sumMargin += sp.marginAvg; nPub++; }
       const sb = statsB2B(a); if (sb) { sumCoeffB2B += sb.avg; sumMarginB2B += sb.marginAvg; nB2B++; }
-      const cat = a.category || 'Non spécifié'; catCount[cat] = (catCount[cat] || 0) + 1;
-      const ws = B2B.accWidths(a); (ws.length ? ws : ['Non spécifié']).forEach(w => { widthCount[w] = (widthCount[w] || 0) + 1; });
+      addAvg(catCount, a.category || 'Non spécifié', sp ? sp.avg : null);
+      const ws = B2B.accWidths(a); (ws.length ? ws : ['Non spécifié']).forEach(w => addAvg(widthCount, w, sp ? sp.avg : null));
     });
     const bins = this._bins();
     const binCounts = (fn, key) => bins.map(b => { let n = 0; items.forEach(a => { const s = fn(a); if (s) n += s[key || 'coeffs'].filter(c => c >= b.min && c < b.max).length; }); return n; });
     const none = '<p class="muted">Aucun accessoire.</p>';
-    const top = this._topAccessories(), use = this._strapUsage();
-    const fabNote = use.source === 'fabrications'
-      ? `D'après tes ${use.nEvents} fabrication${use.nEvents > 1 ? 's' : ''} enregistrée${use.nEvents > 1 ? 's' : ''} (🛠 Fabriquer), en mètres de sangle.`
-      : `Aucune fabrication enregistrée : estimation = accessoires vendus × mètres de la fiche. La couleur n'est connue que si la fiche cite une sangle précise ; elle se remplit toute seule à chaque 🛠 Fabriquer.`;
     App.mount(`
       <div class="view-title"><h1>Statistiques</h1><span class="sub">coefficients & marges — public et B2B</span></div>
       ${this.tabBar()}${this._priceKindBar()}
@@ -620,8 +641,8 @@ const Stats = {
         <div class="kpi"><div class="v">${Object.keys(widthCount).filter(w => w !== 'Non spécifié').length}</div><div class="l">Largeurs de sangle</div></div>
       </div>
       <div class="grid c2 mt">
-        <div class="card"><h2>🐕 Répartition par catégorie</h2><div style="position:relative;height:260px;">${items.length ? '<canvas id="statsChartMeat"></canvas>' : none}</div></div>
-        <div class="card"><h2>📏 Répartition par largeur de sangle</h2><div style="position:relative;height:260px;">${items.length ? '<canvas id="statsChartSupplier"></canvas>' : none}</div>
+        <div class="card sensitive"><h2>🐕 Coeff moyen par catégorie</h2>${this._avgBarBox('statsChartMeat', catCount, items.length)}</div>
+        <div class="card sensitive"><h2>📏 Coeff moyen par largeur de sangle</h2>${this._avgBarBox('statsChartSupplier', widthCount, items.length)}
           <p class="muted" style="font-size:.78rem;margin:6px 0 0;">Un accessoire proposé en plusieurs largeurs est compté dans chacune.</p></div>
       </div>
       <div class="grid c2 mt">
@@ -633,11 +654,6 @@ const Stats = {
           </div>
           <div style="position:relative;height:250px;">${items.length ? '<canvas id="statsChartCoeffB2B"></canvas>' : none}</div>
         </div>
-      </div>
-      <div class="grid c3 mt">
-        ${this._rankCard('🏆 Accessoires les plus vendus', top.map(r => ({ label: r.name, value: r.qty, sub: U.eur(r.ca), href: r.pId ? '#/accessoires/' + r.pId : '' })), r => U.qty(r.value) + ' vendu' + (r.value > 1 ? 's' : ''), 'Aucun accessoire vendu pour le moment.', 'Toutes les ventes enregistrées (classement par quantité ; en petit : chiffre d\'affaires).')}
-        ${this._rankCard('📏 Sangles les plus utilisées', use.refs.map(r => ({ label: r.label, value: r.m })), r => U.qty(r.value) + ' m', 'Aucune sangle utilisée pour le moment.', fabNote)}
-        ${this._rankCard('🎨 Couleurs les plus utilisées', use.colors.map(r => ({ label: r.label, value: r.m })), r => U.qty(r.value) + ' m', 'Pas encore de couleur connue : elle est retenue à chaque 🛠 Fabriquer.', 'Toutes largeurs confondues. ' + fabNote)}
       </div>
       <div id="coeffList" class="mt print-target">${this._coeffListHTML('acc')}</div>
       <div id="statsDetail"></div>`);
@@ -666,36 +682,34 @@ const Stats = {
     Object.values(this._charts).forEach(c => c?.destroy());
     this._charts = {};
 
-    // onPick(label, groupe) : groupe = libellés regroupés dans la part « Autres » (sinon null) ; ctr.parts = compter les parts RÉELLES au centre
-    const buildPie = (id, counts, onPick, ctr) => {
+    /* Coeff moyen par groupe (viande / fournisseur, ou catégorie / largeur) : barres horizontales triées du plus faible au plus fort,
+       rouge sous le seuil, ligne pointillée du seuil. Remplace les anneaux « nombre de produits » (doublon du Tableau de bord, Antho 2026-12-12). */
+    const thrG = this._thr(acc);
+    const buildAvgBar = (id, groups, onPick) => {
       const canvas = document.getElementById(id); if (!canvas) return;
-      const all = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
-      const t = U.donutTop(all, all.map(l => counts[l])), labels = t.labels, data = t.data, oth = t.others.length ? labels.length - 1 : -1;
-      const pick = i => i === oth ? onPick(null, t.others) : onPick(labels[i], null);
+      const rows = Object.keys(groups).map(l => ({ l, n: groups[l].n, avg: groups[l].n ? groups[l].sum / groups[l].n : 0 })).filter(r => r.n > 0).sort((a, b) => a.avg - b.avg).slice(0, 16);
+      if (!rows.length) return;
+      const thrLine = { id: 'avgThr', afterDatasetsDraw: chart => {
+        if (!(thrG > 0)) return; const { ctx, chartArea: a, scales: { x } } = chart, px = x.getPixelForValue(thrG); if (px < a.left || px > a.right) return;
+        ctx.save(); ctx.strokeStyle = '#c0564a'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(px, a.top); ctx.lineTo(px, a.bottom); ctx.stroke(); ctx.restore(); } };
+      const valLbl = { id: 'avgVal', afterDatasetsDraw: chart => {
+        const { ctx } = chart; ctx.save(); ctx.fillStyle = textColor; ctx.font = '700 11px Quicksand, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+        chart.getDatasetMeta(0).data.forEach((bar, i) => ctx.fillText(rows[i].avg.toFixed(2).replace('.', ',') + '  · ' + rows[i].n, bar.x + 6, bar.y)); ctx.restore(); } };
       this._charts[id] = new Chart(canvas, {
-        type: 'doughnut',
-        plugins: [U.donutCenter(textColor, ctr.parts ? () => String(all.length) : null, ctr.label, ctr.parts)],
-        data: { labels, datasets: [{ data: U.donutShown(data), real: data, backgroundColor: U.donutColors(labels.length, oth >= 0) }] },
-        options: {
-          maintainAspectRatio: false,
-          plugins: { legend: { position: 'right', labels: { color: textColor, font: { family: 'Quicksand', size: 11 } }, onClick: (e, item) => pick(item.index) },
-            tooltip: { callbacks: { label: (c) => ` ${c.label} : ${U.qty(c.dataset.real[c.dataIndex])}`, afterLabel: (c) => c.dataIndex === oth ? t.others.slice(0, 12).map(l => '  · ' + l + ' : ' + U.qty(counts[l])).concat(t.others.length > 12 ? ['  …'] : []) : '' } } },
-          onClick: (evt, els) => { if (els.length) pick(els[0].index); }
-        }
+        type: 'bar', plugins: [thrLine, valLbl],
+        data: { labels: rows.map(r => r.l), datasets: [{ data: rows.map(r => Math.round(r.avg * 100) / 100), backgroundColor: rows.map(r => thrG > 0 && r.avg < thrG ? '#c0564a' : palette[0]) }] },
+        options: { indexAxis: 'y', maintainAspectRatio: false, layout: { padding: { right: 56 } },
+          plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` Coeff moyen ${rows[c.dataIndex].avg.toFixed(2).replace('.', ',')} · ${rows[c.dataIndex].n} fiche${rows[c.dataIndex].n > 1 ? 's' : ''}` } } },
+          scales: { x: { beginAtZero: true, ticks: { color: textColor, callback: v => Number(v).toFixed(1).replace('.', ',') } }, y: { ticks: { color: textColor, font: { size: 11 }, callback(v) { const t = this.getLabelForValue(v); return t.length > 22 ? t.slice(0, 21) + '…' : t; } } } },
+          onClick: (evt, els) => { if (els.length) onPick(rows[els[0].index].l); } }
       });
     };
-    if (acc) {   // accessoires : camembert 1 = catégorie, camembert 2 = largeur de sangle (stockés sous les mêmes ids de canvas)
-      const isIn = (v, label, grp) => grp ? grp.includes(v) : v === label, ttl = (label, grp) => grp ? 'Autres (' + grp.join(', ') + ')' : label;
-      buildPie('statsChartMeat', meatCount, (label, grp) =>
-        this.showAccDetail(a => isIn(a.category || 'Non spécifié', label, grp), `Catégorie : ${ttl(label, grp)}`, statsPublic), { label: 'accessoires' });
-      buildPie('statsChartSupplier', supplierCount, (label, grp) =>
-        this.showAccDetail(a => { const w = B2B.accWidths(a); return (w.length ? w : ['Non spécifié']).some(x => isIn(x, label, grp)); }, `Largeur de sangle : ${ttl(label, grp)}`, statsPublic), { label: 'largeurs', parts: true });
+    if (acc) {
+      buildAvgBar('statsChartMeat', meatCount, label => this.showAccDetail(a => (a.category || 'Non spécifié') === label, `Catégorie : ${label}`, statsPublic));
+      buildAvgBar('statsChartSupplier', supplierCount, label => this.showAccDetail(a => { const w = B2B.accWidths(a); return (w.length ? w : ['Non spécifié']).includes(label); }, `Largeur de sangle : ${label}`, statsPublic));
     } else {
-      const isIn = (v, label, grp) => grp ? grp.includes(v) : v === label, ttl = (label, grp) => grp ? 'Autres (' + grp.join(', ') + ')' : label;
-      buildPie('statsChartMeat', meatCount, (label, grp) =>
-        this.showDetail(p => isIn(p.meatType || 'Non spécifié', label, grp), `Viande : ${ttl(label, grp)}`, statsPublic), { label: 'produits' });
-      buildPie('statsChartSupplier', supplierCount, (label, grp) =>
-        this.showDetail(p => isIn(p.mainSupplierId ? Store.supplierName(p.mainSupplierId) : 'Non spécifié', label, grp), `Fournisseur : ${ttl(label, grp)}`, statsPublic), { label: 'fournisseurs', parts: true });
+      buildAvgBar('statsChartMeat', meatCount, label => this.showDetail(p => (p.meatType || 'Non spécifié') === label, `Viande : ${label}`, statsPublic));
+      buildAvgBar('statsChartSupplier', supplierCount, label => this.showDetail(p => (p.mainSupplierId ? Store.supplierName(p.mainSupplierId) : 'Non spécifié') === label, `Fournisseur : ${label}`, statsPublic));
     }
 
     // Seuil critique (S.b2bCoeffThreshold) : bande rouge à gauche + ligne pointillée « Seuil x,xx » (plugin maison, pas de librairie).
@@ -899,9 +913,10 @@ const Stats = {
   _salesAgg() {
     const period = this.salesPeriod || 'all';
     const now = Date.now();
-    const cut = now - 365 * 86400000;
-    const yearStart = new Date(new Date().getFullYear(), 0, 1).getTime();
-    const inPeriod = (ts) => period === 'all' ? true : period === '12m' ? ts >= cut : ts >= yearStart;
+    const d0 = new Date();
+    const cut = new Date(d0.getFullYear(), d0.getMonth() - 11, 1).getTime();   // 12 derniers mois = 12 mois calendaires, comme la Compta
+    const yearStart = new Date(d0.getFullYear(), 0, 1).getTime(), lyStart = new Date(d0.getFullYear() - 1, 0, 1).getTime();
+    const inPeriod = (ts) => period === 'all' ? true : period === '12m' ? ts >= cut : period === 'lastyear' ? ts >= lyStart && ts < yearStart : ts >= yearStart;
     const metric = this._metric();
     const kind = this.tab === 'sales' ? (this.salesKind || 'all') : 'all';   // filtre Mastication / Accessoires (onglet Ventes seulement)
     const keep = i => kind === 'all' || (kind === 'acc') === (i.kind === 'A');
@@ -915,11 +930,11 @@ const Stats = {
     const allSales = Store.state.sales.filter(s => !s.cancelled);
     const sales = allSales.filter(s => inPeriod(s.ts));
     const prodMap = {};
-    const byChannelCA = {}, byCatCA = {}, byMeatCA = {};
+    const byChannelCA = {}, byCatCA = {}, byMeatCA = {}, byMeatQty = {};
     const accType = {}, accWidth = {}; // stats accessoires : par type (Laisse/Collier…) et par largeur, {qty, ca}
     const byMonthQty = new Array(12).fill(0), byMonthCA = new Array(12).fill(0);
     const monthMap = {}; // 'YYYY-MM' -> agrégat chronologique (évolution dans le temps)
-    let articles = 0, ca = 0;
+    let articles = 0, ca = 0, caKept = 0;   // caKept = CA des articles de la catégorie filtrée (panier moyen de l'onglet Ventes)
     const soldPids = new Set();
     sales.forEach(s => {
       ca += U.num(s.total);
@@ -933,7 +948,7 @@ const Stats = {
         if (i.kind === 'C') { my.boxCost += Pricing.saleItemCost(i); return; } // consommables (carton…) : coût compté à part, pas en produit vendu
         if (!keep(i)) return;
         const qty = U.num(i.qty), rev = U.num(i.price) * qty;
-        articles += qty; my.articles += qty; my.cogs += Pricing.saleItemCost(i);
+        articles += qty; caKept += rev; my.articles += qty; my.cogs += Pricing.saleItemCost(i);
         // Coeff moyen (étape 4 des paniers) : mastication seulement, prix HT ÷ coût de revient figé sur la vente — toutes les ventes / ventes venues d'un panier
         if ((i.kind || 'M') === 'M') { const ht = rev / (1 + U.num(S.vatRate) / 100), co = Pricing.saleItemCost(i); if (co > 0 && ht > 0) { my.cmHT += ht; my.cmCost += co; if (s.fromBasket) { my.cbHT += ht; my.cbCost += co; } } }
         if (i.kind === 'A') {
@@ -952,7 +967,7 @@ const Stats = {
         byChannelCA[ch] = (byChannelCA[ch] || 0) + rev;
         const cat = i.kind === 'A' ? 'Accessoires' : 'Mastication';
         byCatCA[cat] = (byCatCA[cat] || 0) + rev;
-        if (i.kind === 'M') { const m = this._prodMeat(i.pId); byMeatCA[m] = (byMeatCA[m] || 0) + rev; }
+        if ((i.kind || 'M') === 'M') { const m = this._prodMeat(i.pId); byMeatCA[m] = (byMeatCA[m] || 0) + rev; byMeatQty[m] = (byMeatQty[m] || 0) + qty; }
         byMonthQty[mo] += qty; byMonthCA[mo] += rev;
       });
     });
@@ -966,7 +981,7 @@ const Stats = {
     dormant.sort((a, b) => (a.last || 0) - (b.last || 0));
     // Frais de livraison sur achats + frais généraux : les MÊMES charges que la Compta (Compta.chargesPeriod), sur la période choisie.
     // Un mois sans vente mais avec une facture reste affiché, pour que le total soit celui de la Compta.
-    const range = { from: period === 'all' ? 0 : period === '12m' ? cut : yearStart, to: now };
+    const range = { from: period === 'all' ? 0 : period === '12m' ? cut : period === 'lastyear' ? lyStart : yearStart, to: period === 'lastyear' ? yearStart - 1 : now };
     const charges = Compta.chargesPeriod(range.from, range.to);
     Object.keys(charges.byMonth).forEach(k => { if (!monthMap[k]) monthMap[k] = { key: k, ca: 0, caAcc: 0, cogs: 0, articles: 0, nSales: 0, fee: 0, shipFee: 0, shipping: 0, boxCost: 0, eventFee: 0, partner: 0 }; });
     const months = Object.values(monthMap).sort((a, b) => a.key < b.key ? -1 : 1);
@@ -982,7 +997,7 @@ const Stats = {
       m.net = m.ca - m.cogs + m.shipFee - m.fee - m.shipping - m.boxCost - m.eventFee - m.partner - m.cotis - m.uvMaint - m.charges - (S.vatActive ? m.tva : 0);
     });
     const nSales = kind === 'all' ? sales.length : sales.filter(s => (s.items || []).some(i => i.kind !== 'C' && keep(i))).length;
-    return { charges, nSales, articles, ca, products, byChannelCA, byCatCA, byMeatCA, accType, accWidth, byMonthQty, byMonthCA, months, dormant, sales };
+    return { charges, nSales, articles, ca, caKept, products, byChannelCA, byCatCA, byMeatCA, byMeatQty, accType, accWidth, byMonthQty, byMonthCA, months, dormant, sales };
   },
 
   _monthKeyLabel(key) { const [y, mo] = String(key).split('-'); return (this._monthLabels[+mo - 1] || mo) + ' ' + y; },
@@ -1082,134 +1097,311 @@ const Stats = {
       <div style="position:relative;height:240px;" class="mt"><canvas id="salesCoeffChart"></canvas></div>
     </div>`;
   },
+  /* ═══════════ Onglet « 🛒 Ventes » (refonte 2026-12-12) ═══════════
+     Ce qui se vend : quantités OU chiffre d'affaires (sélecteur « Afficher »), filtré par catégorie.
+     Un seul graphique « mois par mois, année par année » remplace l'ancienne évolution + la saisonnalité (deux barres mensuelles en doublon). */
   renderSales() {
     const agg = this._salesAgg();
     const metric = this._metric();
-    const mLabel = metric === 'ca' ? 'CA' : 'Quantité';
-    const periodOpts = [{ v: 'all', l: 'Tout l’historique' }, { v: 'year', l: 'Cette année' }, { v: '12m', l: '12 derniers mois' }];
+    const kind = this.salesKind || 'all';
+    const mLabel = metric === 'ca' ? "Chiffre d'affaires" : 'Quantités';
     const top = agg.products.slice().sort((a, b) => metric === 'ca' ? b.ca - a.ca : b.qty - a.qty).slice(0, 20);
     const topAcc = agg.products.filter(p => p.kind === 'A').sort((a, b) => metric === 'ca' ? b.ca - a.ca : b.qty - a.qty).slice(0, 15);
-    const hasAcc = Object.keys(agg.accType || {}).length > 0;
-    const prodOpts = [{ v: '', l: '— choisir un produit —' }].concat(agg.products.slice().sort((a, b) => U.sortFr(a.name, b.name)).map(p => ({ v: p.key, l: p.name })));
+    const hasAcc = Object.keys(agg.accType || {}).length > 0 && kind !== 'mast';
+    const hasMeat = Object.keys(agg.byMeatCA || {}).length > 0 && kind !== 'acc';
+    const prodOpts = [{ v: '', l: 'Tous les produits' }].concat(agg.products.slice().sort((a, b) => U.sortFr(a.name, b.name)).map(p => ({ v: p.key, l: p.name })));
     const hasSales = agg.nSales > 0;
-    const totCogs = agg.months.reduce((a, m) => a + m.cogs, 0);
-    const totNet = agg.months.reduce((a, m) => a + m.net, 0);
-    const totMarge = agg.ca - totCogs;
-    const hasChannel = Object.keys(agg.byChannelCA || {}).length > 0;
-    const hasCat = Object.keys(agg.byCatCA || {}).length > 0;
-    const hasMeat = Object.keys(agg.byMeatCA || {}).length > 0;
+    const use = kind !== 'mast' ? this._strapUsage() : null;
+    const fabNote = !use ? '' : use.source === 'fabrications'
+      ? `D'après tes ${use.nEvents} fabrication${use.nEvents > 1 ? 's' : ''} enregistrée${use.nEvents > 1 ? 's' : ''} (🛠 Fabriquer), en mètres de sangle, depuis le début.`
+      : `Aucune fabrication enregistrée : estimation = accessoires vendus × mètres de la fiche. La couleur n'est connue que si la fiche cite une sangle précise.`;
 
     App.mount(`
-      <div class="view-title"><h1>Statistiques</h1><span class="sub">${metric === 'ca' ? 'chiffre d\'affaires & rentabilité' : 'performance des ventes'}</span></div>
+      <div class="view-title"><h1>Statistiques</h1><span class="sub">ce qui se vend, et quand</span></div>
       ${this.tabBar()}
       <div class="card">
         <div class="frow" style="gap:16px;align-items:flex-end;flex-wrap:wrap;">
-          <div class="fg" style="max-width:220px;margin:0;"><label>Période</label>${U.customSelect({ value: this.salesPeriod, options: periodOpts, onPick: 'Stats.setSalesPeriod' })}</div>
-          ${metric === 'ca' ? '' : `<div class="fg" style="margin:0;flex:0 0 auto;"><label>Catégorie</label>${U.seg([['all', 'Tout'], ['mast', '🥩 Mastication'], ['acc', '🐕 Accessoires']].map(([k, l]) => ({ l, on: (this.salesKind || 'all') === k, js: `Stats.setSalesKind('${k}')` })), { wrap: true })}</div>`}
+          <div class="fg" style="max-width:220px;margin:0;"><label>Période</label>${U.customSelect({ value: this.salesPeriod, options: this._periodOpts(), onPick: 'Stats.setSalesPeriod' })}</div>
+          <div class="fg" style="margin:0;flex:0 0 auto;"><label>Catégorie</label>${U.seg([['all', 'Tout'], ['mast', '🥩 Mastication'], ['acc', '🐕 Accessoires']].map(([k, l]) => ({ l, on: kind === k, js: `Stats.setSalesKind('${k}')` })), { wrap: true })}</div>
+          <div class="fg" style="margin:0;flex:0 0 auto;"><label>Afficher</label>${U.seg([['qty', 'Quantités'], ['ca', 'Chiffre d\'affaires']].map(([k, l]) => ({ l, on: metric === k, js: `Stats.setSalesMetric('${k}')` })), { wrap: true })}</div>
         </div>
-        <p class="muted help" style="margin-top:8px;">Basé sur tes ventes enregistrées. ⚠️ Les ventes de marché <b>sans SKU</b> (non importées) n'apparaissent pas ici — le classement devient précis à mesure que tu remplis les SKU côté SumUp.</p>
+        <p class="muted help" style="margin-top:8px;">Basé sur tes ventes enregistrées. Les ventes de marché <b>sans SKU</b> (non importées) n'apparaissent pas ici.</p>
       </div>
-      ${!hasSales ? `<div class="card empty"><span class="big">🛒</span>Aucune vente ${metric === 'qty' && this.salesKind !== 'all' ? 'de cette catégorie ' : ''}sur cette période.</div>` : `
+      ${!hasSales ? `<div class="card empty"><span class="big">🛒</span>Aucune vente ${kind !== 'all' ? 'de cette catégorie ' : ''}sur cette période.</div>` : `
       <div class="grid c4">
         <div class="kpi"><div class="v">${agg.nSales}</div><div class="l">Ventes</div></div>
-        ${metric === 'ca' ? `<div class="kpi sensitive"><div class="v">${U.eur(agg.ca)}</div><div class="l">Chiffre d'affaires</div></div>
-        <div class="kpi sensitive"><div class="v">${U.eur(agg.nSales ? agg.ca / agg.nSales : 0)}</div><div class="l">Panier moyen</div></div>
-        <div class="kpi good sensitive"><div class="v">${U.eur(totMarge)}</div><div class="l">Marge brute</div></div>
-        <div class="kpi ${totNet >= 0 ? 'good' : 'bad'} sensitive"><div class="v">${U.eur(totNet)}</div><div class="l">Bénéfice net</div></div>`
-        : `<div class="kpi"><div class="v">${U.qty(agg.articles)}</div><div class="l">Articles vendus</div></div>
-        <div class="kpi"><div class="v">${(agg.nSales ? agg.articles / agg.nSales : 0).toFixed(1)}</div><div class="l">Articles / vente</div></div>
-        <div class="kpi"><div class="v">${agg.products.length}</div><div class="l">Produits vendus</div></div>`}
+        <div class="kpi"><div class="v">${U.qty(agg.articles)}</div><div class="l">Articles vendus</div></div>
+        <div class="kpi sensitive"><div class="v">${U.eur(agg.nSales ? agg.caKept / agg.nSales : 0)}</div><div class="l">Panier moyen</div></div>
+        <div class="kpi"><div class="v">${agg.products.length}</div><div class="l">Produits différents vendus</div></div>
       </div>
 
-      <div class="grid ${hasChannel && metric === 'ca' ? 'c2' : ''} mt">
-        <div class="card"><h2>🏆 Top produits (${mLabel})</h2>
-          <div style="position:relative;height:230px;"><canvas id="salesTopChart"></canvas></div>
+      <div class="grid ${hasMeat ? 'c2' : ''} mt">
+        <div class="card"><h2>🏆 Top produits <span class="muted" style="font-weight:400;font-size:.85rem;">· ${mLabel.toLowerCase()}</span></h2>
+          <div style="position:relative;height:${Math.max(220, Math.min(12, top.length) * 28 + 30)}px;"><canvas id="salesTopChart"></canvas></div>
           <button class="btn-ghost btn-sm mt" onclick="Stats.toggleTop()">${this._topOpen ? 'Masquer le classement' : `Voir le classement complet (Top ${top.length})`}</button>
           ${this._topOpen ? `<div class="table-wrap mt"><table><thead><tr><th>#</th><th class="col-name">Produit</th><th class="num">Quantité</th><th class="num sensitive">CA</th><th class="num">Ventes</th></tr></thead>
           <tbody>${top.map((p, i) => `<tr><td>${i + 1}</td><td class="col-name"><b>${U.esc(p.name)}</b>${p.kind === 'A' ? ' <span class="badge info">accessoire</span>' : ''}${Object.keys(p.lots || {}).length ? `<div class="muted" style="font-size:.8rem;">${[p.singles ? `${U.qty(p.singles)} à l'unité` : ''].concat(Object.keys(p.lots).sort((a, b) => a - b).map(n => `${U.qty(p.lots[n])} lot${p.lots[n] > 1 ? 's' : ''} de ${n}`)).filter(Boolean).join(' · ')}</div>` : ''}</td><td class="num">${U.qty(p.qty)}</td><td class="num sensitive">${U.eur(p.ca)}</td><td class="num">${p.sales}</td></tr>`).join('')}</tbody></table></div>` : ''}
         </div>
-        ${hasChannel && metric === 'ca' ? `<div class="card"><h2>🛍️ Répartition par canal (CA)</h2><div style="position:relative;height:230px;"><canvas id="salesChannelChart"></canvas></div></div>` : ''}
+        ${hasMeat ? `<div class="card"><h2>🍖 Par type de viande <span class="muted" style="font-weight:400;font-size:.85rem;">· ${mLabel.toLowerCase()}</span></h2><div style="position:relative;height:260px;"><canvas id="salesMeatChart"></canvas></div></div>` : ''}
       </div>
 
-      <div class="card mt"><h2>${metric === 'ca' ? '📈 Évolution — CA, coûts, marge & bénéfice' : '📊 Quantité vendue par mois'}</h2>
-        <p class="muted help">${metric === 'ca' ? 'Une courbe par poste, mois par mois (chronologique, années distinctes) : clique un nom dans la légende pour masquer / afficher sa courbe. « Frais » = paiement, envoi, stand/repas/déplacement, entretien matériel, livraison & frais généraux (sans les cartons, qui ont leur courbe).' : 'Nombre d\'articles vendus mois par mois (chronologique, années distinctes).'}</p>
-        <div style="position:relative;height:${metric === 'ca' ? 300 : 190}px;"><canvas id="salesTimelineChart"></canvas></div>
+      <div class="card mt">
+        <div class="chart-head" style="min-height:0;"><div><h2>📅 Mois par mois, année par année</h2>
+          <p class="muted help mb0">Une couleur par année : tu vois d'un coup d'œil les mois forts (saisonnalité) et si tu fais mieux que l'an dernier.</p></div>
+          <div class="fg" style="max-width:300px;margin:0;"><label>Produit</label>${U.customSelect({ value: this.seasonProduct, options: prodOpts, onPick: 'Stats.setSeasonProduct' })}</div></div>
+        <div style="position:relative;height:260px;" class="mt"><canvas id="salesYearChart"></canvas></div>
       </div>
 
-      ${metric !== 'ca' ? '' : this._coeffTrackHTML(agg)}
-
-      ${metric !== 'ca' ? '' : `<div class="card mt"><h2>🧾 Détail par mois — frais, marge & bénéfice</h2>
-        <p class="muted help">Le même détail en chiffres, avec la même compta que le Tableau de bord.</p>
-        ${(() => {
-          const va = Store.state.settings.vatActive;
-          const uvM = Pricing.fixedOverheadMonthly(); // entretien UV + amortissement matériel / mois (0 si non renseigné)
-          const T = agg.months.reduce((a, m) => ({ ch: a.ch + m.charges, n: a.n + m.nSales, ca: a.ca + m.ca, cogs: a.cogs + m.cogs, shipFee: a.shipFee + m.shipFee, fee: a.fee + m.fee, shipping: a.shipping + m.shipping, box: a.box + m.boxCost, ev: a.ev + m.eventFee, pt: a.pt + m.partner, uv: a.uv + m.uvMaint, cotis: a.cotis + m.cotis, tva: a.tva + m.tva, net: a.net + m.net }), { ch: 0, n: 0, ca: 0, cogs: 0, shipFee: 0, fee: 0, shipping: 0, box: 0, ev: 0, pt: 0, uv: 0, cotis: 0, tva: 0, net: 0 });
-          T.marge = T.ca - T.cogs;
-          const cell = (v, cls) => `<td class="num sensitive ${cls || ''}">${v ? (cls === 'neg' ? '− ' : cls === 'pos' ? '+ ' : '') + U.eur(v) : '—'}</td>`;
-          const margeCell = (v) => `<td class="num sensitive ${v >= 0 ? 'pos' : 'neg'}">${U.eur(v)}</td>`;
-          // TVA : reversée (déduite, rouge) si assujetti ; sinon conservée (dans le bénéfice, affichée en info).
-          // Assujetti → TVA reversée (rouge, déduite) ; non assujetti → conservée (vert, dans le bénéfice).
-          const tvaCell = (v) => va ? `<td class="num sensitive neg" title="TVA reversée — déduite du bénéfice (assujetti)">${v ? '− ' + U.eur(v) : '—'}</td>` : `<td class="num sensitive pos" title="TVA contenue dans le CA — conservée dans ton bénéfice (non assujetti)">${v ? U.eur(v) : '—'}</td>`;
-          const chCell = (v) => `<td class="num sensitive neg" title="Frais de livraison sur achats + frais généraux (mêmes que la Compta)">${v ? '− ' + U.eur(v) : '—'}</td>`;
-          const uvCell = (v) => uvM ? `<td class="num sensitive neg" title="Entretien imprimante UV + amortissement de tout le matériel (imprimante, extracteur, scelleuse…) réparti par mois">− ${U.eur(v)}</td>` : '';
-          const row = (label, m) => `<tr><td class="col-name"><b>${label}</b></td><td class="num">${m.nSales}</td><td class="num sensitive">${U.eur(m.ca)}</td>${cell(m.cogs, 'neg')}${margeCell(m.marge)}${cell(m.shipFee, 'pos')}${cell(m.fee, 'neg')}${cell(m.shipping, 'neg')}${cell(m.eventFee, 'neg')}${Partners.active() ? cell(m.partner, 'neg') : ''}${cell(m.boxCost, 'neg')}${uvCell(m.uvMaint)}${chCell(m.charges)}<td class="num sensitive neg">− ${U.eur(m.cotis)}</td>${tvaCell(m.tva)}<td class="num sensitive ${m.net >= 0 ? 'pos' : 'neg'}"><b>${U.eur(m.net)}</b></td></tr>`;
-          return U.fold('months', agg.months.length, `<div class="table-wrap mt"><table>
-            <thead><tr><th class="col-name">Mois</th><th class="num">Ventes</th><th class="num">CA</th><th class="num">Coût revient</th><th class="num">Marge brute</th><th class="num">Port encaissé</th><th class="num">Frais paiement</th><th class="num">Frais d'envoi</th><th class="num">Stand, repas & déplac.</th>${Partners.active() ? '<th class="num" title="Pourcentage reversé aux partenaires (codes affiliés)">Reversements partenaires</th>' : ''}<th class="num">Coût cartons</th>${uvM ? '<th class="num">Entretien matériel</th>' : ''}<th class="num" title="Frais de livraison facturés par tes fournisseurs (factures Achats) + outillage, frais généraux et investissements non amortis : comme en Compta">Livraison &amp; frais généraux</th><th class="num">Cotisations URSSAF</th><th class="num">TVA ${va ? '(reversée)' : '(conservée)'}</th><th class="num">Bénéfice net</th></tr></thead>
-            <tbody>${agg.months.slice().reverse().map(m => row(this._monthKeyLabel(m.key), m)).join('') || `<tr><td colspan="${(uvM ? 15 : 14) + (Partners.active() ? 1 : 0)}" class="muted">Aucune vente.</td></tr>`}</tbody>
-            <tfoot><tr><td class="col-name"><b>Total</b></td><td class="num">${T.n}</td><td class="num sensitive">${U.eur(T.ca)}</td>${cell(T.cogs, 'neg')}${margeCell(T.marge)}${cell(T.shipFee, 'pos')}${cell(T.fee, 'neg')}${cell(T.shipping, 'neg')}${cell(T.ev, 'neg')}${Partners.active() ? cell(T.pt, 'neg') : ''}${cell(T.box, 'neg')}${uvCell(T.uv)}${chCell(T.ch)}<td class="num sensitive neg">− ${U.eur(T.cotis)}</td>${tvaCell(T.tva)}<td class="num sensitive ${T.net >= 0 ? 'pos' : 'neg'}"><b>${U.eur(T.net)}</b></td></tr></tfoot>
-          </table></div>`, { h: 440, unit: 'mois' }) + `
-          <p class="muted help" style="margin-top:6px;font-size:.8rem;">« Marge brute » = CA − coût de revient des produits vendus. « Bénéfice net » = marge brute + port encaissé − frais paiement − frais d'envoi − frais stand/repas/déplacement − reversements aux partenaires − coût cartons − entretien/amortissement matériel − frais de livraison sur achats & frais généraux (outillage…) − cotisations URSSAF${va ? ' − TVA reversée' : ''}. ${va ? 'TVA <b>reversée</b> (assujetti) : déduite du bénéfice.' : 'TVA <b>conservée</b> dans ton bénéfice (non assujetti) — la colonne TVA montre le montant contenu dans le CA ; elle sera déduite automatiquement le jour où tu coches « assujetti à la TVA » dans Paramètres → Réglages financiers.'} Coût de revient <b>exact</b> pour les ventes récentes (figé à la vente), <b>estimé</b> au coût actuel pour les ventes antérieures.</p>`;
-        })()}
-      </div>
-
-      <div class="card mt"><h2>📊 Rentabilité par activité</h2>
-        <p class="muted help">Mastication (achat-revente) vs accessoires (fait main), sur la période choisie. Chaque article compte dans son activité ; les frais et charges fixes communs sont répartis au prorata du CA (l'entretien/amortissement UV va aux accessoires). La somme des deux = le bénéfice net global.</p>
-        ${this._activityTable(Pricing.activityPnL(agg.sales, Math.max(1, agg.months.length), agg.charges))}
-      </div>`}
-
-      <div class="card mt"><h2>📅 Saisonnalité — ${mLabel} par mois</h2>
-        <p class="muted help">Toutes années confondues sur la période : à quelle période de l'année ça se vend le plus.</p>
-        <div style="position:relative;height:200px;"><canvas id="salesMonthChart"></canvas></div>
-        <div class="frow mt" style="align-items:flex-end;gap:12px;flex-wrap:wrap;">
-          <div class="fg" style="max-width:340px;margin:0;"><label>Saisonnalité d'un produit précis</label>${U.customSelect({ value: this.seasonProduct, options: prodOpts, onPick: 'Stats.setSeasonProduct' })}</div>
-        </div>
-        ${this.seasonProduct ? '<div style="position:relative;height:190px;margin-top:10px;"><canvas id="salesSeasonChart"></canvas></div>' : ''}
-      </div>
-
-      ${metric === 'ca' && (hasCat || hasMeat) ? `<div class="grid ${hasCat && hasMeat ? 'c2' : ''} mt">
-        ${hasCat ? '<div class="card"><h2>🐕 CA par catégorie</h2><div style="position:relative;height:200px;"><canvas id="salesCatChart"></canvas></div></div>' : ''}
-        ${hasMeat ? '<div class="card"><h2>🍖 CA par type de viande</h2><div style="position:relative;height:200px;"><canvas id="salesMeatChart"></canvas></div></div>' : ''}
-      </div>` : ''}
-
-      ${hasAcc && !(metric === 'qty' && this.salesKind === 'mast') ? `<div class="card mt"><h2>🦮 Accessoires — performance</h2>
-        <p class="muted help">Répartition de tes ventes d'accessoires par type et par largeur (${mLabel}). ℹ️ La couleur n'est pas encore suivie par vente (un seul SKU par modèle) — on pourra l'ajouter plus tard si tu veux le détail par couleur.</p>
+      ${hasAcc ? `<div class="card mt"><h2>🦮 Accessoires</h2>
+        <p class="muted help">Tes ventes d'accessoires par type et par largeur (${mLabel.toLowerCase()}).</p>
         <div class="grid c2">
-          <div><h3 style="font-size:.9rem;">Par type</h3><div style="position:relative;height:200px;"><canvas id="salesAccTypeChart"></canvas></div></div>
-          <div><h3 style="font-size:.9rem;">Par largeur</h3><div style="position:relative;height:200px;"><canvas id="salesAccWidthChart"></canvas></div></div>
+          <div><h3 style="font-size:.9rem;">Par type</h3><div style="position:relative;height:220px;"><canvas id="salesAccTypeChart"></canvas></div></div>
+          <div><h3 style="font-size:.9rem;">Par largeur</h3><div style="position:relative;height:220px;"><canvas id="salesAccWidthChart"></canvas></div></div>
         </div>
         ${U.fold('accperf', topAcc.length, `<div class="table-wrap mt"><table><thead><tr><th>#</th><th class="col-name">Accessoire</th><th class="num">Quantité</th><th class="num sensitive">CA</th><th class="num">Ventes</th></tr></thead>
         <tbody>${topAcc.map((p, i) => `<tr><td>${i + 1}</td><td class="col-name"><b>${U.esc(p.name)}</b></td><td class="num">${U.qty(p.qty)}</td><td class="num sensitive">${U.eur(p.ca)}</td><td class="num">${p.sales}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Aucune vente d\'accessoire.</td></tr>'}</tbody></table></div>`)}
       </div>` : ''}
+      ${use ? `<div class="grid c2 mt">
+        ${this._rankCard('📏 Sangles les plus utilisées', use.refs.map(r => ({ label: r.label, value: r.m })), r => U.qty(r.value) + ' m', 'Aucune sangle utilisée pour le moment.', fabNote)}
+        ${this._rankCard('🎨 Couleurs les plus utilisées', use.colors.map(r => ({ label: r.label, value: r.m })), r => U.qty(r.value) + ' m', 'Pas encore de couleur connue : elle est retenue à chaque 🛠 Fabriquer.', 'Toutes largeurs confondues. ' + fabNote)}
+      </div>` : ''}
 
-      ${metric === 'ca' || this.salesKind === 'acc' ? '' : this._twinCard(agg)}
+      ${kind === 'acc' ? '' : this._twinCard(agg)}
 
-      ${metric === 'ca' ? '' : `<div class="card mt"><h2>💤 Produits dormants <span class="muted">(${agg.dormant.length})</span></h2>
-        <p class="muted help">Produits du catalogue jamais vendus sur cette période — candidats au déstockage / à ne pas racheter.</p>
+      <div class="card mt"><h2>💤 Produits dormants <span class="muted">(${agg.dormant.length})</span></h2>
+        <p class="muted help">Produits du catalogue jamais vendus sur cette période : candidats au déstockage, ou à ne pas racheter.</p>
         ${agg.dormant.length ? `<button class="btn-ghost btn-sm" onclick="Stats.toggleDormant()">${this._dormantOpen ? 'Masquer' : 'Afficher la liste'}</button>
         ${this._dormantOpen ? `<div class="table-wrap mt"><table><thead><tr><th class="col-name">Produit</th><th>Catégorie</th><th>Dernière vente</th></tr></thead>
-          <tbody>${agg.dormant.map(d => `<tr><td class="col-name">${U.esc(d.name)}</td><td>${U.esc(d.cat)}</td><td>${d.last ? U.frDate(U.dayKey(d.last)) : '<span class="muted">jamais</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}` : '<p class="muted">Aucun — tous tes produits se sont vendus au moins une fois. 🎉</p>'}
-      </div>`}
+          <tbody>${agg.dormant.map(d => `<tr><td class="col-name">${U.esc(d.name)}</td><td>${U.esc(d.cat)}</td><td>${d.last ? U.frDate(U.dayKey(d.last)) : '<span class="muted">jamais</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}` : '<p class="muted">Aucun : tous tes produits se sont vendus au moins une fois. 🎉</p>'}
+      </div>
       `}`);
 
     if (hasSales) this.drawSalesCharts(agg);
+  },
+
+  /* Séries du graphique « mois par mois, année par année » : une série par année (4 dernières), 12 mois, selon la métrique,
+     la catégorie de l'onglet Ventes et, si choisi, un seul produit (clé = pId, sinon 'name:' + nom). */
+  _yearSeries(agg, prodKey) {
+    const metric = this._metric(), kind = this.tab === 'sales' ? (this.salesKind || 'all') : 'all', by = {};
+    (agg.sales || []).forEach(s => {
+      const d = new Date(s.ts), y = d.getFullYear(), mo = d.getMonth();
+      (s.items || []).forEach(i => {
+        if (i.kind === 'C') return;
+        if (kind !== 'all' && (kind === 'acc') !== (i.kind === 'A')) return;
+        if (prodKey && (i.pId || ('name:' + (i.name || '?'))) !== prodKey) return;
+        const a = by[y] || (by[y] = new Array(12).fill(0));
+        a[mo] += metric === 'ca' ? U.num(i.price) * U.num(i.qty) : U.num(i.qty);
+      });
+    });
+    return Object.keys(by).sort().slice(-4).map(y => ({ label: String(y), data: by[y].map(v => Math.round(v * 100) / 100) }));
+  },
+
+  /* ═══════════ Onglet « 💶 Revenus & dépenses » (refonte 2026-12-12) ═══════════
+     Antho : « pas de graphe qui me montre mes revenus et mes sorties en face », « rentabilité par activité fausse ».
+     SOURCE UNIQUE = Compta.data sur les mêmes mois (mêmes chiffres que la page Comptabilité), et la rentabilité par activité
+     reçoit la liste des mois (amortissement daté) → la somme des deux activités = le bénéfice net de la Compta (test 50). */
+  _moneyAgg(period) {
+    const months = Compta._months(period || this.salesPeriod || 'all');
+    const d = Compta.data(months), ks = new Set(months);
+    const sales = (Store.state.sales || []).filter(s => !s.cancelled && ks.has(U.monthKey(s.ts)));
+    const charges = Compta.chargesPeriod(months[0] + '-01', months[months.length - 1] + '-31');
+    return { ...d, sales, act: Pricing.activityPnL(sales, months, charges) };
+  },
+  setMoneyView(v) { this.moneyView = v === 'result' ? 'result' : 'cash'; this.render(); },
+  /* Postes de sortie de chaque lecture : [libellé, couleur, valeur(m)] */
+  _moneyParts(view) {
+    const C = U.CHART_COLORS, va = Store.state.settings.vatActive;
+    if (view === 'result') return [
+      ['Coût des marchandises vendues', C[3], m => m.cogs, 'Marchandises vendues'],
+      ['Frais de vente (paiement, envois, cartons, stands)', C[7], m => m.fee + m.shipping + m.box + m.eventFee + m.partner, 'Frais de vente'],
+      ['Cotisations URSSAF', C[2], m => m.cotis, 'Cotisations'],
+      ['Outillage, frais généraux, livraison des achats', C[6], m => m.expensed + m.portBuy, 'Frais généraux'],
+      ['Amortissement & entretien du matériel', C[4], m => m.fixed, 'Matériel']
+    ].concat(va ? [['TVA reversée', C[11], m => m.tva, 'TVA']] : []);
+    return [
+      ['Achats payés', C[3], m => m.buyPaid],
+      ['Frais de paiement', C[7], m => m.fee],
+      ['Envois', C[2], m => m.shipping],
+      ['Stands, déplacements, repas', C[6], m => m.eventFee],
+      ['Cotisations URSSAF', C[4], m => m.cotis]
+    ];
+  },
+  renderMoney() {
+    const g = this._moneyAgg(), T = g.T, view = this.moneyView === 'result' ? 'result' : 'cash';
+    const agg = this._salesAgg();   // canal de vente + coeff moyen (même période)
+    const hasData = g.months.some(k => g.M[k].n || g.M[k].out || g.M[k].expensed || g.M[k].portBuy);
+    const hasChannel = Object.keys(agg.byChannelCA || {}).length > 0;
+    const A = g.act, labor = A.acc.labor;
+    const sg = v => `<span class="sensitive ${v < 0 ? 'neg' : v > 0 ? 'pos' : ''}">${U.eur(v)}</span>`;
+    App.mount(`
+      <div class="view-title"><h1>Statistiques</h1><span class="sub">revenus, dépenses et bénéfice</span></div>
+      ${this.tabBar()}
+      <div class="card">
+        <div class="frow" style="gap:16px;align-items:flex-end;flex-wrap:wrap;">
+          <div class="fg" style="max-width:220px;margin:0;"><label>Période</label>${U.customSelect({ value: this.salesPeriod, options: this._periodOpts(), onPick: 'Stats.setSalesPeriod' })}</div>
+        </div>
+        <p class="muted help" style="margin-top:8px;">Mêmes chiffres que la page <a href="#/compta">Comptabilité</a> : ventes, achats saisis, frais, cotisations estimées avec tes taux, amortissement du matériel.</p>
+      </div>
+      ${!hasData ? '<div class="card empty"><span class="big">💶</span>Aucune vente ni dépense sur cette période.</div>' : `
+      <div class="grid c4">
+        <div class="kpi good sensitive"><div class="v">${U.eur(T.inc)}</div><div class="l">Entrées (encaissé)</div></div>
+        <div class="kpi bad sensitive"><div class="v">${U.eur(T.out)}</div><div class="l">Sorties (payé)</div></div>
+        <div class="kpi ${T.solde >= 0 ? 'good' : 'bad'} sensitive"><div class="v">${U.eur(T.solde)}</div><div class="l">Entrées − sorties</div></div>
+        <div class="kpi ${T.net >= 0 ? 'good' : 'bad'} sensitive"><div class="v">${U.eur(T.net)}</div><div class="l">Bénéfice net</div></div>
+      </div>
+
+      <div class="card mt sensitive">
+        <div class="chart-head" style="min-height:0;"><div><h2>⚖️ Entrées et sorties, mois par mois</h2>
+          <p class="muted help mb0">${view === 'result'
+            ? 'Ce que tu as <b>gagné</b> : à gauche tes revenus (ventes + port encaissé), à droite ce qu\'ils t\'ont coûté. Le stock acheté n\'y compte qu\'une fois vendu. La courbe = bénéfice net du mois.'
+            : 'L\'argent <b>réellement</b> entré (à gauche) et sorti (à droite) : un gros achat de stock pèse le mois où tu le paies. La courbe = solde cumulé depuis le début de la période.'}</p></div>
+          ${U.seg([{ l: 'Argent réel', on: view === 'cash', js: "Stats.setMoneyView('cash')" }, { l: 'Bénéfice', on: view === 'result', js: "Stats.setMoneyView('result')" }], { sm: true, label: 'Lecture' })}</div>
+        <div style="position:relative;height:340px;" class="mt"><canvas id="moneyFlowChart"></canvas></div>
+      </div>
+
+      <div class="grid c2 mt">
+        <div class="card sensitive"><h2>🧮 Où passe ton chiffre d'affaires</h2>
+          <p class="muted help">Sur la période : on part de tes revenus, chaque barre retire un poste, la dernière est ce qu'il te reste.</p>
+          <div style="position:relative;height:300px;"><canvas id="moneyWaterfallChart"></canvas></div>
+        </div>
+        <div class="card sensitive"><h2>📊 Rentabilité par activité</h2>
+          <p class="muted help">Mastication (achat-revente) face aux accessoires (fait main). Frais et charges communs répartis au prorata du CA. Mastication + accessoires = ${U.eur(T.net)}, le bénéfice net de la période.</p>
+          <div style="position:relative;height:260px;"><canvas id="moneyActChart"></canvas></div>
+          <details class="fold mt"><summary><span>Voir le détail en chiffres</span></summary><div class="fold-body">${this._activityTable(A)}</div></details>
+        </div>
+      </div>
+
+      ${hasChannel ? `<div class="grid c2 mt">
+        <div class="card"><h2>🛍️ D'où vient ton chiffre d'affaires</h2><div style="position:relative;height:240px;"><canvas id="salesChannelChart"></canvas></div></div>
+        <div class="card sensitive"><h2>💡 En bref</h2>
+          <table class="pack-tbl"><tbody>
+            <tr><td style="text-align:left;">Chiffre d'affaires</td><td class="num">${U.eur(T.ca)}</td></tr>
+            <tr><td style="text-align:left;">Marge brute <span class="muted" style="font-size:.78rem;">CA − coût des produits vendus</span></td><td class="num">${U.eur(T.marge)}${T.ca ? ` <span class="muted">(${Math.round(T.marge / T.ca * 100)} %)</span>` : ''}</td></tr>
+            <tr><td style="text-align:left;">Bénéfice net</td><td class="num">${sg(T.net)}${T.ca ? ` <span class="muted">(${Math.round(T.net / T.ca * 100)} % du CA)</span>` : ''}</td></tr>
+            ${labor > 0 ? `<tr><td style="text-align:left;">Bénéfice avec ton temps de fabrication</td><td class="num">${sg(T.net + labor)}</td></tr>` : ''}
+            <tr><td style="text-align:left;">Ventes · panier moyen</td><td class="num">${T.n} · ${U.eur(T.n ? T.ca / T.n : 0)}</td></tr>
+            <tr><td style="text-align:left;">Stock acheté sur la période <span class="muted" style="font-size:.78rem;">mastication, matières, consommables</span></td><td class="num">${U.eur((T.buy.mastication || 0) + (T.buy.matiere || 0) + (T.buy.conso || 0))}</td></tr>
+          </tbody></table>
+        </div>
+      </div>` : ''}
+
+      ${this._coeffTrackHTML(agg)}
+
+      <details class="fold dash-section mt"><summary><span>🧾 Détail mois par mois en chiffres</span></summary><div class="fold-body">
+        <div class="table-wrap"><table><thead><tr><th class="col-name">Mois</th><th class="num">Entrées</th><th class="num">Sorties</th><th class="num">Entrées − sorties</th><th class="num">CA</th><th class="num">Marge brute</th><th class="num">Bénéfice net</th></tr></thead>
+          <tbody>${g.months.slice().reverse().map(k => { const m = g.M[k]; return `<tr><td class="col-name"><b>${this._monthKeyLabel(k)}</b></td><td class="num sensitive">${U.eur(m.inc)}</td><td class="num sensitive">${U.eur(m.out)}</td><td class="num">${sg(m.solde)}</td><td class="num sensitive">${U.eur(m.ca)}</td><td class="num sensitive">${U.eur(m.marge)}</td><td class="num"><b>${sg(m.net)}</b></td></tr>`; }).join('')}</tbody>
+          <tfoot><tr><td class="col-name"><b>Total</b></td><td class="num sensitive">${U.eur(T.inc)}</td><td class="num sensitive">${U.eur(T.out)}</td><td class="num">${sg(T.solde)}</td><td class="num sensitive">${U.eur(T.ca)}</td><td class="num sensitive">${U.eur(T.marge)}</td><td class="num"><b>${sg(T.net)}</b></td></tr></tfoot></table></div>
+        <p class="muted help" style="font-size:.8rem;margin-top:6px;">Le détail poste par poste (frais, cotisations, achats par catégorie, pointage bancaire) est dans <a href="#/compta">Comptabilité</a>.</p>
+      </div></details>
+      `}`);
+    if (hasData) this.drawMoneyCharts(g, agg);
+  },
+
+  drawMoneyCharts(g, agg) {
+    if (typeof Chart === 'undefined') return;
+    Object.values(this._charts).forEach(c => c?.destroy());
+    this._charts = {};
+    const dark = Theme.get() === 'dark', textColor = dark ? '#eee3d3' : '#1c2b33', C = U.CHART_COLORS;
+    const OK = '#4a7c59', OK_L = '#9cc58a', BAD = '#c0564a';
+    const view = this.moneyView === 'result' ? 'result' : 'cash', T = g.T, ms = g.months;
+    const labels = ms.map(k => this._monthKeyLabel(k));
+    const r2 = v => Math.round(v * 100) / 100;
+    const legend = { position: 'bottom', labels: { color: textColor, boxWidth: 9, boxHeight: 9, padding: 12, font: { size: 11 } } };
+    const eurTick = v => U.eur(v, 0);
+
+    // 1. Entrées (une barre) face aux sorties (barres empilées par poste), + courbe
+    const parts = this._moneyParts(view);
+    const inLabel = view === 'result' ? 'Revenus (ventes + port)' : 'Entrées';
+    const inVal = m => view === 'result' ? m.ca + m.shipFee : m.inc;
+    let cum = 0;
+    const lineData = ms.map(k => { const m = g.M[k]; if (view === 'result') return r2(m.net); cum += m.solde; return r2(cum); });
+    const fc = document.getElementById('moneyFlowChart');
+    if (fc) this._charts.flow = new Chart(fc, {
+      type: 'bar',
+      data: { labels, datasets: [
+        { type: 'line', label: view === 'result' ? 'Bénéfice net du mois' : 'Solde cumulé', data: lineData, borderColor: textColor, backgroundColor: textColor, borderWidth: 2.5, borderDash: [6, 4], pointRadius: 3, pointBackgroundColor: textColor, fill: false, order: 0 },
+        { label: inLabel, data: ms.map(k => r2(inVal(g.M[k]))), backgroundColor: OK_L, stack: 'in', order: 1 }
+      ].concat(parts.map(([l, col, f]) => ({ label: l, data: ms.map(k => r2(f(g.M[k]))), backgroundColor: col, stack: 'out', order: 1 }))) },
+      options: {
+        maintainAspectRatio: false,
+        plugins: { legend, tooltip: { callbacks: {
+          label: c => c.parsed.y ? ` ${c.dataset.label} : ${U.eur(c.parsed.y)}` : null,
+          footer: items => { const k = ms[items[0].dataIndex], m = g.M[k], out = parts.reduce((a, p) => a + p[2](m), 0); return `Sorties : ${U.eur(out)}\nReste : ${U.eur(inVal(m) - out)}`; } } } },
+        scales: { x: { stacked: true, ticks: { color: textColor, maxRotation: 60, font: { size: 10 } } }, y: { stacked: true, ticks: { color: textColor, callback: eurTick } } }
+      }
+    });
+
+    // 2. Cascade : revenus → − chaque poste → bénéfice net (barres flottantes [début, fin], horizontales)
+    const rParts = this._moneyParts('result'), rev = T.ca + T.shipFee;
+    let lvl = rev;
+    const wf = [{ l: 'Revenus', v: [0, rev], col: OK_L, amt: rev }];
+    rParts.forEach(([long, col, f, l]) => { const v = f(T); if (Math.abs(v) < 0.005) return; wf.push({ l, long, v: [lvl - v, lvl], col: BAD, amt: -v }); lvl -= v; });
+    wf.push({ l: 'Bénéfice net', v: [0, T.net], col: T.net >= 0 ? OK : BAD, amt: T.net, end: true });
+    const pct = v => rev ? Math.round(Math.abs(v) / rev * 100) + ' %' : '';
+    const wfLabels = {
+      id: 'wfLabels',
+      afterDatasetsDraw: chart => {
+        const { ctx } = chart, meta = chart.getDatasetMeta(0);
+        ctx.save(); ctx.fillStyle = textColor; ctx.font = '700 11px Quicksand, sans-serif'; ctx.textBaseline = 'middle';
+        meta.data.forEach((bar, i) => { const w = wf[i]; const right = Math.max(bar.x, bar.base); ctx.textAlign = 'left'; ctx.fillText((w.amt < 0 ? '− ' : '') + U.eur(Math.abs(w.amt), 0) + (i && !narrow ? '  ' + pct(w.amt) : ''), right + 6, bar.y); });
+        ctx.restore();
+      }
+    };
+    const wc = document.getElementById('moneyWaterfallChart');
+    const narrow = !!wc && wc.parentElement.clientWidth < 480;   // téléphone : libellés courts, sans % (la barre reste lisible)
+    if (wc) this._charts.wf = new Chart(wc, {
+      type: 'bar', plugins: [wfLabels],
+      data: { labels: wf.map(w => w.l), datasets: [{ data: wf.map(w => w.v.map(r2)), backgroundColor: wf.map(w => w.col) }] },
+      options: {
+        indexAxis: 'y', maintainAspectRatio: false, layout: { padding: { right: narrow ? 76 : 90 } },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { title: items => wf[items[0].dataIndex].long || wf[items[0].dataIndex].l, label: c => ` ${(wf[c.dataIndex].amt < 0 ? '− ' : '') + U.eur(Math.abs(wf[c.dataIndex].amt))}${c.dataIndex ? ' (' + pct(wf[c.dataIndex].amt) + ' des revenus)' : ''}` } } },
+        scales: { x: { beginAtZero: true, ticks: { color: textColor, callback: eurTick, maxTicksLimit: 5 } }, y: { ticks: { color: textColor, font: { size: 11 }, callback(v) { const s = this.getLabelForValue(v), n = narrow ? 13 : 26; return s.length > n ? s.slice(0, n - 1) + '…' : s; } } } }
+      }
+    });
+
+    // 3. Rentabilité par activité : CA, marge brute, bénéfice net (± avec ton temps), mastication face aux accessoires
+    const A = g.act, cats = ["Chiffre d'affaires", 'Marge brute', 'Bénéfice net'].concat(A.acc.labor > 0 ? ['Bénéfice avec ton temps'] : []);
+    const vals = x => [x.ca, x.marge, x.net].concat(A.acc.labor > 0 ? [x === A.acc ? x.net + x.labor : x.net] : []).map(r2);
+    const ac = document.getElementById('moneyActChart');
+    if (ac) this._charts.act = new Chart(ac, {
+      type: 'bar',
+      data: { labels: cats, datasets: [{ label: 'Mastication', data: vals(A.masti), backgroundColor: C[0] }, { label: 'Accessoires', data: vals(A.acc), backgroundColor: C[1] }] },
+      options: { maintainAspectRatio: false, plugins: { legend, tooltip: { callbacks: { label: c => ` ${c.dataset.label} : ${U.eur(c.parsed.y)}` } } },
+        scales: { x: { ticks: { color: textColor } }, y: { ticks: { color: textColor, callback: eurTick } } } }
+    });
+
+    this._drawChannel(agg, textColor);
+    this._drawCoeffTrack(agg, textColor);
+  },
+
+  _drawChannel(agg, textColor) {
+    const canvas = document.getElementById('salesChannelChart'); if (!canvas) return;
+    const counts = agg.byChannelCA || {}, all = Object.keys(counts).sort((a, b) => counts[b] - counts[a]); if (!all.length) return;
+    const t = U.donutTop(all, all.map(l => counts[l]));
+    this._charts.channel = new Chart(canvas, {
+      type: 'doughnut', plugins: [U.donutCenter(textColor, U.eur, 'CA')],
+      data: { labels: t.labels, datasets: [{ data: U.donutShown(t.data), real: t.data, backgroundColor: U.donutColors(t.labels.length, t.others.length > 0) }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: textColor, font: { size: 11 } } }, tooltip: { callbacks: { label: c => ` ${c.label} : ${U.eur(c.dataset.real[c.dataIndex])}` } } } }
+    });
+  },
+  _drawCoeffTrack(agg, textColor) {
+    const ctC = document.getElementById('salesCoeffChart'); if (!ctC) return;
+    const tl = agg.months || [], t = Paniers._coeffTarget(), C = U.CHART_COLORS, r = (h, c) => c > 0 ? Math.round(h / c * 100) / 100 : null;
+    const line = (label, color, data, o = {}) => ({ label, data, borderColor: color, backgroundColor: color, pointBackgroundColor: color, borderWidth: 2.5, pointRadius: 3, pointHoverRadius: 6, spanGaps: true, ...o });
+    const sets = [line('Paniers', C[0], tl.map(m => r(m.cbHT, m.cbCost)), { borderWidth: 4, pointRadius: 4 }), line('Toute la mastication', C[4], tl.map(m => r(m.cmHT, m.cmCost)))];
+    if (t) sets.push(line('Coeff visé', C[3], tl.map(() => t), { borderDash: [6, 5], pointRadius: 0, borderWidth: 2 }));
+    this._charts.coeff = new Chart(ctC, {
+      type: 'line', data: { labels: tl.map(m => this._monthKeyLabel(m.key)), datasets: sets },
+      options: { maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 9, boxHeight: 9, padding: 14, font: { size: 11 } } }, tooltip: { callbacks: { label: (c) => c.parsed.y == null ? '' : ` ${c.dataset.label} : ${c.parsed.y.toFixed(2).replace('.', ',')}` } } },
+        scales: { y: { ticks: { color: textColor, callback: v => Number(v).toFixed(1).replace('.', ',') } }, x: { ticks: { color: textColor, maxRotation: 60, font: { size: 10 } } } } }
+    });
   },
 
   drawSalesCharts(agg) {
     if (typeof Chart === 'undefined') return;
     const dark = Theme.get() === 'dark';
     const textColor = dark ? '#eee3d3' : '#1c2b33';
-    const borderColor = dark ? '#1c3844' : '#ffffff';
-    const palette = U.CHART_COLORS;
     Object.values(this._charts).forEach(c => c?.destroy());
     this._charts = {};
     const metric = this._metric();
@@ -1222,89 +1414,40 @@ const Stats = {
     if (topC && top.length) this._charts.top = new Chart(topC, {
       type: 'bar',
       data: { labels: top.map(p => p.name), datasets: [{ data: top.map(p => metric === 'ca' ? p.ca : p.qty), backgroundColor: U.CHART_COLORS[0] }] },
-      options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ' ' + fmtV(c.parsed.x) } } }, scales: { x: { beginAtZero: true, ticks: { color: textColor } }, y: { ticks: { color: textColor, font: { size: 10 } } } } }
+      options: { indexAxis: 'y', maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ' ' + fmtV(c.parsed.x) } } },
+        scales: { x: { beginAtZero: true, ticks: { color: textColor, callback: v => metric === 'ca' ? U.eur(v, 0) : v } }, y: { ticks: { color: textColor, font: { size: 11 }, callback(v) { const s = this.getLabelForValue(v); return s.length > 28 ? s.slice(0, 27) + '…' : s; } } } } }
     });
 
-    const buildPie = (id, counts, fmt) => {
+    const buildPie = (id, counts) => {
       const canvas = document.getElementById(id); if (!canvas) return;
-      const all = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+      const all = Object.keys(counts).filter(l => counts[l] > 0).sort((a, b) => counts[b] - counts[a]);
       if (!all.length) return;
-      const t = U.donutTop(all, all.map(l => counts[l])), labels = t.labels, oth = t.others.length ? labels.length - 1 : -1, f = fmt || U.eur;
+      const t = U.donutTop(all, all.map(l => counts[l])), labels = t.labels, oth = t.others.length ? labels.length - 1 : -1;
       this._charts[id] = new Chart(canvas, {
         type: 'doughnut',
-        plugins: [U.donutCenter(textColor, f, fmt ? mLabel : 'CA')],
+        plugins: [U.donutCenter(textColor, fmtV, mLabel)],
         data: { labels, datasets: [{ data: U.donutShown(t.data), real: t.data, backgroundColor: U.donutColors(labels.length, oth >= 0) }] },
-        options: { maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: textColor, font: { family: 'Quicksand', size: 11 } } },
-          tooltip: { callbacks: { label: (c) => ` ${c.label} : ${f(c.dataset.real[c.dataIndex])}`, afterLabel: (c) => c.dataIndex === oth ? t.others.slice(0, 12).map(l => '  · ' + l + ' : ' + f(counts[l])) : '' } } } }
+        options: { maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: textColor, font: { size: 11 } } },
+          tooltip: { callbacks: { label: (c) => ` ${c.label} : ${fmtV(c.dataset.real[c.dataIndex])}`, afterLabel: (c) => c.dataIndex === oth ? t.others.slice(0, 12).map(l => '  · ' + l + ' : ' + fmtV(counts[l])) : '' } } } }
       });
     };
-    buildPie('salesChannelChart', agg.byChannelCA);
-    buildPie('salesCatChart', agg.byCatCA);
-    buildPie('salesMeatChart', agg.byMeatCA);
-    // Accessoires : par type + par largeur, selon la métrique choisie (qté / CA)
+    buildPie('salesMeatChart', metric === 'ca' ? agg.byMeatCA : agg.byMeatQty);
     const accTypeCounts = {}, accWidthCounts = {};
     Object.entries(agg.accType || {}).forEach(([k, v]) => accTypeCounts[k] = metric === 'ca' ? v.ca : v.qty);
     Object.entries(agg.accWidth || {}).forEach(([k, v]) => accWidthCounts[k] = metric === 'ca' ? v.ca : v.qty);
-    buildPie('salesAccTypeChart', accTypeCounts, fmtV);
-    buildPie('salesAccWidthChart', accWidthCounts, fmtV);
+    buildPie('salesAccTypeChart', accTypeCounts);
+    buildPie('salesAccWidthChart', accWidthCounts);
 
-    // Évolution chronologique mois par mois (vrais mois, années distinctes)
-    const tl = agg.months || [];
-    const tlC = document.getElementById('salesTimelineChart');
-    if (tlC && tl.length && metric === 'ca') {   // CA : courbes € (une par poste) ; Quantité : barres du nombre d'articles
-      const line = (label, color, f, o = {}) => ({ label, data: tl.map(f), borderColor: color, backgroundColor: color, pointBackgroundColor: color, borderWidth: 2.5, pointRadius: 3, pointHoverRadius: 6, tension: .3, ...o });
-      const C = U.CHART_COLORS;
-      this._charts.timeline = new Chart(tlC, {
-        type: 'line',
-        data: { labels: tl.map(m => this._monthKeyLabel(m.key)), datasets: [
-          line('CA', C[4], m => m.ca), line('Coût de revient', C[2], m => m.cogs), line('Marge brute', C[1], m => m.marge),
-          line('Frais', C[3], m => m.fee + m.shipping + m.eventFee + m.partner + m.uvMaint + m.charges), line('Coût cartons', C[5], m => m.boxCost),
-          line('Cotisations URSSAF', C[7], m => m.cotis, { hidden: true }), line('Bénéfice net', C[0], m => m.net, { borderWidth: 4, pointRadius: 4 })
-        ] },
-        options: {
-          maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-          plugins: { legend: { position: 'bottom', labels: { color: textColor, usePointStyle: true, pointStyle: 'circle', boxWidth: 9, boxHeight: 9, padding: 14, font: { family: 'Quicksand', size: 11 } } }, tooltip: { callbacks: { label: (c) => ` ${c.dataset.label} : ${U.eur(c.parsed.y)}` } } },
-          scales: { y: { ticks: { color: textColor, callback: v => v + ' €' } }, x: { ticks: { color: textColor, maxRotation: 60, font: { size: 10 } } } }
-        }
-      });
-    } else if (tlC && tl.length) this._charts.timeline = new Chart(tlC, {
-      type: 'bar',
-      data: { labels: tl.map(m => this._monthKeyLabel(m.key)), datasets: [{ label: mLabel, data: tl.map(m => metric === 'ca' ? m.ca : m.articles), backgroundColor: U.CHART_COLORS[4] }] },
-      options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ' ' + fmtV(c.parsed.y) } } }, scales: { y: { beginAtZero: true, ticks: { color: textColor } }, x: { ticks: { color: textColor, maxRotation: 60, font: { size: 10 } } } } }
-    });
-
-    // Coeff moyen mois par mois (paniers / toute la mastication / cible)
-    const ctC = document.getElementById('salesCoeffChart');
-    if (ctC && metric === 'ca') {
-      const t = Paniers._coeffTarget(), C = U.CHART_COLORS, r = (h, c) => c > 0 ? Math.round(h / c * 100) / 100 : null;
-      const line = (label, color, data, o = {}) => ({ label, data, borderColor: color, backgroundColor: color, pointBackgroundColor: color, borderWidth: 2.5, pointRadius: 3, pointHoverRadius: 6, tension: .3, spanGaps: true, ...o });
-      const sets = [line('Paniers', C[0], tl.map(m => r(m.cbHT, m.cbCost)), { borderWidth: 4, pointRadius: 4 }), line('Toute la mastication', C[4], tl.map(m => r(m.cmHT, m.cmCost)))];
-      if (t) sets.push(line('Coeff visé', C[3], tl.map(() => t), { borderDash: [6, 5], pointRadius: 0, borderWidth: 2 }));
-      this._charts.coeff = new Chart(ctC, {
-        type: 'line', data: { labels: tl.map(m => this._monthKeyLabel(m.key)), datasets: sets },
-        options: { maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-          plugins: { legend: { position: 'bottom', labels: { color: textColor, usePointStyle: true, pointStyle: 'circle', boxWidth: 9, boxHeight: 9, padding: 14, font: { family: 'Quicksand', size: 11 } } }, tooltip: { callbacks: { label: (c) => c.parsed.y == null ? '' : ` ${c.dataset.label} : ${c.parsed.y.toFixed(2).replace('.', ',')}` } } },
-          scales: { y: { ticks: { color: textColor, callback: v => Number(v).toFixed(1).replace('.', ',') } }, x: { ticks: { color: textColor, maxRotation: 60, font: { size: 10 } } } } }
-      });
-    }
-
-    // Saisonnalité mensuelle
-    const monthData = metric === 'ca' ? agg.byMonthCA : agg.byMonthQty;
-    const monthC = document.getElementById('salesMonthChart');
-    if (monthC) this._charts.month = new Chart(monthC, {
-      type: 'bar',
-      data: { labels: this._monthLabels, datasets: [{ label: mLabel, data: monthData, backgroundColor: U.CHART_COLORS[1] }] },
-      options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ' ' + fmtV(c.parsed.y) } } }, scales: { y: { beginAtZero: true, ticks: { color: textColor } }, x: { ticks: { color: textColor } } } }
-    });
-
-    // Saisonnalité d'un produit précis
-    if (this.seasonProduct) {
-      const g = agg.products.find(p => p.key === this.seasonProduct);
-      const seasonC = document.getElementById('salesSeasonChart');
-      if (g && seasonC) this._charts.season = new Chart(seasonC, {
+    // Mois par mois, année par année : l'année la plus récente en caramel plein, les précédentes en teintes plus discrètes
+    const yc = document.getElementById('salesYearChart');
+    const series = this._yearSeries(agg, this.seasonProduct);
+    if (yc && series.length) {
+      const cols = ['#6fa3c8', '#4fb3a4', '#e6c27a', '#d9976b'].slice(-series.length);
+      this._charts.year = new Chart(yc, {
         type: 'bar',
-        data: { labels: this._monthLabels, datasets: [{ label: g.name, data: g.month, backgroundColor: U.CHART_COLORS[2] }] },
-        options: { maintainAspectRatio: false, plugins: { legend: { labels: { color: textColor, usePointStyle: true, pointStyle: 'circle', boxWidth: 9, boxHeight: 9, padding: 12, font: { family: 'Quicksand', size: 11 } } }, tooltip: { callbacks: { label: (c) => ' ' + fmtV(c.parsed.y) } } }, scales: { y: { beginAtZero: true, ticks: { color: textColor } }, x: { ticks: { color: textColor } } } }
+        data: { labels: this._monthLabels, datasets: series.map((s, i) => ({ label: s.label, data: s.data, backgroundColor: cols[i] })) },
+        options: { maintainAspectRatio: false, plugins: { legend: { display: series.length > 1, position: 'bottom', labels: { color: textColor, boxWidth: 9, boxHeight: 9, padding: 14, font: { size: 12 } } }, tooltip: { callbacks: { label: (c) => ` ${c.dataset.label} : ${fmtV(c.parsed.y)}` } } },
+          scales: { y: { beginAtZero: true, ticks: { color: textColor, callback: v => metric === 'ca' ? U.eur(v, 0) : v } }, x: { ticks: { color: textColor } } } }
       });
     }
   }

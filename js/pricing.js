@@ -248,6 +248,22 @@ const Pricing = {
     return amort;
   },
   equipAmortMonthly() { return this.equipAmortAnnual() / 12; },
+  /* Amortissement DATÉ d'un mois 'AAAA-MM' (source unique : Compta, Statistiques, rentabilité par activité), réparti par activité.
+     Date d'achat (buyDate 'AAAA-MM-JJ') : amorti de ce mois-là pendant `years` ans ; sinon année d'achat (buyYear) ; sans date : chaque mois. */
+  equipAmortFor(k) {
+    const [y, m] = String(k).split('-').map(Number), idx = y * 12 + m - 1, out = { mastication: 0, accessoires: 0, commun: 0, total: 0 };
+    this.equipItems().forEach(e => {
+      const yrs = U.num(e.years); if (yrs <= 0) return;
+      const monthly = U.num(e.price) / yrs / 12;
+      let on;
+      if (e.buyDate) { const [by, bm] = String(e.buyDate).split('-').map(Number), s = by * 12 + bm - 1; on = idx >= s && idx < s + yrs * 12; }
+      else { const by = U.num(e.buyYear); on = !by || (y >= by && y < by + yrs); }
+      if (!on) return;
+      const cat = e.category === 'mastication' || e.category === 'accessoires' ? e.category : 'commun';
+      out[cat] += monthly; out.total += monthly;
+    });
+    return out;
+  },
   // Entretien imprimante UV — coût ANNUEL (filtres + cartouches de nettoyage + main d'œuvre), propre à l'UV.
   // Charge fixe machine : déduite du bénéfice net mensuel (÷12), JAMAIS du prix d'un accessoire.
   uvMaintenanceAnnual() {
@@ -273,7 +289,11 @@ const Pricing = {
      son activité, « commun » → prorata. La somme des 2 activités = le bénéfice net global (mêmes formules). */
   /* `charges` (optionnel) = Compta.chargesPeriod(...) de la même période : frais de livraison sur achats + frais généraux, ajoutés au bénéfice net comme en Compta.
      Livraison mastication → mastication, livraison matières → accessoires, le reste (consommables, frais généraux) au prorata du CA. Sans `charges` : inchangé (ex. saleProfit d'une vente). */
+  /* monthsCount = nombre de mois (ancien calcul : amortissement au taux d'aujourd'hui) OU liste des mois 'AAAA-MM' de la période
+     (amortissement daté mois par mois, comme la Compta : c'est ce que passe la page Statistiques). */
   activityPnL(sales, monthsCount, charges) {
+    const monthKeys = Array.isArray(monthsCount) ? monthsCount : null;
+    if (monthKeys) monthsCount = monthKeys.length;
     const S = Store.state.settings;
     const socStd = U.num(S.socialTaxRate) / 100;
     const socHM = (U.num(S.socialTaxRateHandmade) || U.num(S.socialTaxRate)) / 100;
@@ -310,16 +330,19 @@ const Pricing = {
     // Charges fixes réparties sur monthsCount mois
     const totCA = M.ca + A.ca, mShT = totCA > 0 ? M.ca / totCA : 0.5, aShT = 1 - mShT;
     A.fixed += this.uvMaintenanceMonthly() * monthsCount; // entretien imprimante UV → accessoires
-    const nowY = new Date().getFullYear();
-    this.equipItems().forEach(e => {
-      const yrs = U.num(e.years); if (yrs <= 0) return;
-      const by = U.num(e.buyYear); if (by > 0 && nowY >= by + yrs) return;
-      const monthly = (U.num(e.price) / yrs / 12) * monthsCount;
-      const cat = e.category || 'commun';
-      if (cat === 'mastication') M.fixed += monthly;
-      else if (cat === 'accessoires') A.fixed += monthly;
-      else { M.fixed += monthly * mShT; A.fixed += monthly * aShT; }
-    });
+    if (monthKeys) monthKeys.forEach(k => { const a = this.equipAmortFor(k); M.fixed += a.mastication + a.commun * mShT; A.fixed += a.accessoires + a.commun * aShT; });
+    else {
+      const nowY = new Date().getFullYear();
+      this.equipItems().forEach(e => {
+        const yrs = U.num(e.years); if (yrs <= 0) return;
+        const by = U.num(e.buyYear); if (by > 0 && nowY >= by + yrs) return;
+        const monthly = (U.num(e.price) / yrs / 12) * monthsCount;
+        const cat = e.category || 'commun';
+        if (cat === 'mastication') M.fixed += monthly;
+        else if (cat === 'accessoires') A.fixed += monthly;
+        else { M.fixed += monthly * mShT; A.fixed += monthly * aShT; }
+      });
+    }
     if (charges) {
       const pb = charges.portBy || {}, pm = U.num(pb.mastication), pa = U.num(pb.matiere);
       const common = U.num(charges.portBuy) - pm - pa + U.num(charges.expensed);   // consommables + frais généraux : au prorata du CA
