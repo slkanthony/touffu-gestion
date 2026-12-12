@@ -1054,29 +1054,13 @@ function t45() {
   run(`clearTimeout(Store._saveT); Store._dirty = new Set(); Store.state = reset_t45; window.App = { isViewer: false, isTeam: false, role: 'admin', rerender() {} }; Store.save = function () {};`);
 }
 
-/* ══════════ 46. ARTISANAT : COULEURS DE SANGLE (1 à 4), GARDE-FOU DE X, QUINCAILLERIE, NOMS / SKU DE FAMILLE (2026-12-10) ══════════ */
+/* ══════════ 46. ARTISANAT : GARDE-FOU DE X, QUINCAILLERIE, NOMS / SKU DE FAMILLE (2026-12-10) ══════════ */
 function t46() {
   reset();
   run(`Store.state.materials = [
     { id: 's20', name: 'Noir 20mm', kind: 'sangle', variant: '20mm', unit: 'm', costUnit: 1, costTax: 'HT', costVat: 20, qty: 50 },
     { id: 'mq1', name: 'mousqueton 20mm noir', product: 'mousqueton 20mm noir', kind: 'mousqueton', unit: 'piece', costUnit: 1, costTax: 'HT', costVat: 20, qty: 10 },
     { id: 'mq2', name: 'mousqueton 20mm Laiton', product: 'mousqueton 20mm Laiton', kind: 'mousqueton', unit: 'piece', costUnit: 2, costTax: 'HT', costVat: 20, qty: 10 }];`);
-  /* 46a Ancienne fiche bicolor (sans « colors ») : segments 12 + 49 = 61 cm en couleur 1, X = 95 cm en couleur 2 → [0,61 ; 0,95] (comme avant). */
-  run(`__b = { id: 'b', name: 'Laisse Bi-color — 1.2m', category: 'Laisse', bicolor: true, productLength: 1.2, internalLength: 95, fabSegments: [{ label: 'Rabat (mousqueton)', value: 12 }, { label: 'Poignée', value: 49 }], bom: [{ familyKey: 'sangle:20mm', qty: 0 }] };`);
-  eq('46a ancienne fiche bicolor : 2 couleurs, mêmes longueurs qu\'avant', run(`Accessoires._strapTargets(__b, 2)`), [0.61, 0.95]);
-  run(`__b.bicolorEnds = true;`);
-  eq('46a ancienne fiche 3 couleurs : rabat / poignée / X', run(`Accessoires._strapTargets(__b, 3)`), [0.12, 0.49, 0.95]);
-  /* 46b 4 couleurs : rabat = 1, poignée = 2, X = 4, un 3e segment « jonction » 9 cm = 3 → [0,12 ; 0,49 ; 0,09 ; 0,95] ; puis la poignée passe en couleur 1 → couleur 1 = 0,61, couleur 2 = 0 (aucune partie). */
-  run(`__b.fabSegments.push({ label: 'Jonction', value: 9 }); Accessoires._setColors(__b, 4); Accessoires._setPartColor(__b, 2, 3);`);
-  eq('46b 4 couleurs : répartition proposée puis jonction en couleur 3', run(`[Accessoires._colorModel(__b), Accessoires._strapTargets(__b, 4)]`), [{ n: 4, seg: [1, 2, 3], x: 4 }, [0.12, 0.49, 0.09, 0.95]]);
-  eq('46b plus de « bicolorEnds », bicolor gardé pour les filtres', run(`[__b.bicolorEnds === undefined, __b.bicolor]`), [true, true]);
-  run(`Accessoires._setPartColor(__b, 1, 1);`);
-  eq('46b poignée en couleur 1 : la couleur 2 n\'a plus de partie', run(`[Accessoires._strapTargets(__b, 4), Accessoires._colorTitle(__b, 1), Accessoires._colorTitle(__b, 2)]`), [[0.61, 0, 0.09, 0.95], 'Rabat + Poignée', 'aucune partie']);
-  /* 46c Nomenclature : 4 lignes de sangle numérotées 1 à 4 avec ces quantités ; retour à 1 couleur → une seule ligne = 12 + 49 + 9 + 95 = 1,65 m. */
-  run(`Accessoires._applyColors(__b); Accessoires._autoStrap(__b);`);
-  eq('46c 4 lignes de sangle dans la nomenclature', run(`__b.bom.map(l => [l.strapColor, l.qty])`), [[1, 0.61], [2, 0], [3, 0.09], [4, 0.95]]);
-  run(`Accessoires._setColors(__b, 1); Accessoires._applyColors(__b); Accessoires._autoStrap(__b);`);
-  eq('46c 1 couleur : une seule ligne de 1,65 m', run(`[__b.bom.length, __b.bom[0].qty, __b.bicolor]`), [1, 1.65, false]);
   /* 46d (fiches de la famille Laisse Classique, reprises pour la quincaillerie ci-dessous ; l'ancien garde-fou de X est remplacé par la recette de famille, cas 47) */
   run(`__seg = () => [{ label: 'Rabat', value: 12.5 }, { label: 'Poignée', value: 51.5 }];
     Store.state.catalogA = [[1.2, 82.5], [1.5, 112.5], [2, 162.5], [2.5, 212.5]].map(([L, X], i) => ({ id: 'c' + i, groupId: 'gC', groupName: 'Laisse Classique 20mm', name: 'Laisse Classique — ' + L + 'm', category: 'Laisse', mainWidth: '20mm', strapWidths: ['20mm'], productLength: L, internalLength: X, fabSegments: __seg(), bom: [{ familyKey: 'sangle:20mm', qty: 0 }], sku: '', laborMinutes: 20, coefficient: 2 }));`);
@@ -1152,7 +1136,51 @@ function t47() {
   eq('47j collier non migré', run(`Store.state.catalogA[0].groupOffset`), undefined);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 48. ARTISANAT : COULEUR CHOISIE SEGMENT PAR SEGMENT À LA FABRICATION (2026-12-10) ══════════
+   Plus de « 1 / 2 / 3 / 4 couleurs » sur la fiche : une seule ligne de sangle par section ; dans « Fabriquer », chaque segment (rabat, poignée, corps X, segments des sections)
+   a son menu de couleur (les sangles de sa largeur en stock), et la sangle est déduite / chiffrée couleur par couleur. */
+function t48() {
+  reset();
+  run(`Store.state.materials = [
+    { id: 's20', name: 'Noir 20mm', product: 'Noir', kind: 'sangle', variant: '20mm', unit: 'm', costUnit: 1, costTax: 'HT', costVat: 20, qty: 50 },
+    { id: 's20c', name: 'Caramel 20mm', product: 'Caramel', kind: 'sangle', variant: '20mm', unit: 'm', costUnit: 1.5, costTax: 'HT', costVat: 20, qty: 30 },
+    { id: 's10', name: 'Noir 10mm', product: 'Noir', kind: 'sangle', variant: '10mm', unit: 'm', costUnit: 0.5, costTax: 'HT', costVat: 20, qty: 20 },
+    { id: 'mq1', name: 'mousqueton 20mm noir', product: 'mousqueton 20mm noir', kind: 'mousqueton', unit: 'piece', costUnit: 1, costTax: 'HT', costVat: 20, qty: 10 }];
+    Accessoires._famC = null;`);
+  /* 48a Migration d'une fiche à 2 couleurs (PR 19) : les 2 lignes de sangle (0,61 + 0,95) deviennent UNE ligne de 1,56 m ; plus de colors / xColor / couleur de segment ;
+     « bicolor » (filtres du stock et du site) est gardé ; la quincaillerie ne bouge pas ; 2e passage : rien à faire. */
+  run(`__o = { id: 'o', name: 'Laisse Bi-color — 1.2m', category: 'Laisse', bicolor: true, colors: 2, xColor: 2, productLength: 1.2, internalLength: 95,
+      fabSegments: [{ label: 'Rabat', value: 12, color: 1 }, { label: 'Poignée', value: 49, color: 1 }],
+      bom: [{ familyKey: 'sangle:20mm', qty: 0.61, strapColor: 1 }, { familyKey: 'sangle:20mm', qty: 0.95, strapColor: 2 }, { familyKey: 'mousqueton:mousqueton 20mm noir', qty: 1 }] };`);
+  eq('48a migration faite', run(`Accessoires._stripColors(__o)`), true);
+  eq('48a une seule ligne de sangle de 1,56 m, quincaillerie gardée', run(`__o.bom`), [{ familyKey: 'sangle:20mm', qty: 1.56 }, { familyKey: 'mousqueton:mousqueton 20mm noir', qty: 1 }]);
+  eq('48a plus de champs de couleur, bicolor gardé', run(`[__o.colors, __o.xColor, __o.fabSegments.map(s => s.color), __o.bicolor]`), [undefined, undefined, [undefined, undefined], true]);
+  eq('48a 2e passage : rien à faire', run(`Accessoires._stripColors(__o)`), false);
+  /* 48b Ancienne fiche bicolor (avant PR 19, une seule ligne) : rien à migrer ; la sangle = segments + X = 12 + 49 + 95 = 1,56 m. */
+  eq('48b ancienne fiche bicolor sans colors : inchangée', run(`Accessoires._stripColors({ bicolor: true, fabSegments: [{ label: 'Rabat', value: 12 }], bom: [{ familyKey: 'sangle:20mm', qty: 1 }] })`), false);
+  eq('48b sangle à couper = total des longueurs', run(`Accessoires._strapTargets(__o)`), [1.56]);
+  /* 48c Fabriquer : Laisse 1,2 m (rabat 17 + poignée 51,5 + X 82,5) + section « Surpiqûre » en 10mm (bande 20 cm). Un menu de couleur par segment ;
+     par défaut, la sangle la plus fournie de la largeur (Noir 20mm, Noir 10mm). */
+  run(`__f = { id: 'f', name: 'Laisse Classique — 1.2m', category: 'Laisse', mainWidth: '20mm', strapWidths: ['20mm', '10mm'], productLength: 1.2, internalLength: 82.5,
+      fabSegments: [{ label: 'Rabat (mousqueton)', value: 17 }, { label: 'Poignée', value: 51.5 }],
+      fabSections: [{ id: 'sec1', label: 'Surpiqûre', width: '10mm', segs: [{ label: 'Bande', value: 20 }] }],
+      bom: [{ familyKey: 'sangle:20mm', qty: 0 }, { familyKey: 'mousqueton:mousqueton 20mm noir', qty: 1 }] };
+    Accessoires._autoStrap(__f); __p = Accessoires._fabParts(__f);`);
+  eq('48c un menu par segment, sections comprises', run(`__p.map(p => [p.group, p.label, p.qty, p.selectedId])`), [
+    ['Section principale', 'Rabat (mousqueton)', 0.17, 's20'], ['Section principale', 'Poignée', 0.515, 's20'], ['Section principale', 'Longueur interne (X)', 0.825, 's20'],
+    ['Surpiqûre', 'Bande', 0.2, 's10']]);
+  eq('48c menu de couleur = sangles de la largeur', run(`__p.map(p => p.materials.map(m => m.id))`), [['s20', 's20c'], ['s20', 's20c'], ['s20', 's20c'], ['s10']]);
+  /* 48d Poignée en caramel : déduction par couleur — Noir 20mm 0,17 + 0,825 = 0,995 m, Caramel 0,515 m, Noir 10mm 0,2 m ;
+     coût de la sangle de cette pièce = (0,995 × 1 + 0,515 × 1,5 + 0,2 × 0,5) × 1,2 (TVA d'achat) = 2,241 €. */
+  run(`__p[1].selectedId = 's20c';`);
+  eq('48d sangle à couper par couleur', run(`Accessoires._fabCuts(__p).map(c => [c.id, c.qty, c.labels])`), [['s20', 0.995, ['Rabat (mousqueton)', 'Longueur interne (X)']], ['s20c', 0.515, ['Poignée']], ['s10', 0.2, ['Bande']]]);
+  eq('48d coût de la sangle aux couleurs choisies', run(`Math.round(Accessoires._fabStrapCost(__p) * 1000) / 1000`), 2.241);
+  /* 48e Sangle saisie à la main (2 m, ne correspond pas aux longueurs) : un seul menu pour toute la sangle de la section. */
+  run(`__f.bom[0].qty = 2; __f.bom[0].qtyManual = true;`);
+  eq('48e quantité à la main : un seul menu de 2 m', run(`Accessoires._fabParts(__f).filter(p => p.group === 'Section principale').map(p => [p.label, p.qty])`), [['Sangle', 2]]);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

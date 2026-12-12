@@ -70,6 +70,7 @@ const Accessoires = {
   ensureFamilies() {
     const all = this.crafted(), loose = all.filter(a => !a.groupId);
     let changed = false;
+    all.forEach(a => { if (this._stripColors(a)) changed = true; });   // couleurs de la 1re version (PR 19) : choisies désormais à la fabrication
     if (loose.length) {
       const fam = new Map(); all.filter(a => a.groupId).forEach(a => { const k = this._famKey(a); if (!fam.has(k)) fam.set(k, { gid: a.groupId, name: a.groupName || this._familyName(a), gc: U.num(a.groupCoeff) }); });
       const byKey = new Map(); loose.forEach(a => { const k = this._famKey(a); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(a); });
@@ -557,7 +558,6 @@ const Accessoires = {
     if (l.familyKey) { const fam = this.families().find(f => f.key === l.familyKey); label = fam ? fam.label : l.familyKey; }
     else if (l.materialId) { const m = Store.material(l.materialId); label = m ? m.name : '⚠ matière supprimée'; }
     else label = '—';
-    if (l.strapColor) label += ` (couleur ${l.strapColor}${a ? ' — ' + this._colorTitle(a, l.strapColor) : ''})`;
     const sec = l.secId && a ? (a.fabSections || []).find(s => s.id === l.secId) : null;
     if (sec) label += ` (section « ${sec.label || 'sans nom'} »)`;
     return label;
@@ -708,57 +708,30 @@ const Accessoires = {
     Store.save('catalogA'); App.rerender();
   },
 
-  /* Nombre de couleurs / couleur d'une partie, directement sur la fiche (bloc « Longueurs de fabrication ») */
-  setColorsInline(id, n) {
-    this._editAcc(id, a => { this._setColors(a, n); this._applyColors(a); this._autoStrap(a); }, (U.num(n) > 1 ? U.num(n) + ' couleurs de sangle' : '1 couleur de sangle'));
-  },
-  setPartColorInline(id, part, c) {
-    this._editAcc(id, a => { this._setPartColor(a, part, c); this._applyColors(a); this._autoStrap(a); }, 'Couleur de sangle modifiée');
-  },
-
   setAccSegment(id, i, val) {
     this._editAcc(id, a => { if (a.fabSegments && a.fabSegments[i]) a.fabSegments[i].value = U.num(val); this._autoStrap(a); }, 'Segment modifié');
   },
 
-  /* ═══ Couleurs de sangle (Antho 2026-12-10 : de 1 à 4 couleurs, chaque partie choisit sa couleur) ═══
-     `a.colors` = nombre de couleurs (1 à 4) ; `a.fabSegments[i].color` = couleur du segment ; `a.xColor` = couleur de la longueur interne X.
-     Fiches d'avant (sans `colors`) : bicolor = 2 couleurs (segments = couleur 1, X = couleur 2) ; bicolor + `bicolorEnds` = 3 (1er segment = 1, autres = 2, X = 3).
-     `a.bicolor` reste tenu à jour (= 2 couleurs ou plus) : il sert aux filtres « Bicolor » du stock et du site. */
-  MAX_COLORS: 4,
-  _colorModel(a) {
-    const segs = (a && a.fabSegments) || [], cl = (c, n) => Math.min(n, Math.max(1, Math.round(U.num(c)) || 1));
-    if (U.num(a && a.colors) >= 1) { const n = cl(a.colors, this.MAX_COLORS); return { n, seg: segs.map(s => n === 1 ? 1 : cl(s.color, n)), x: n === 1 ? 1 : cl(a.xColor || n, n) }; }
-    if (!(a && a.bicolor)) return { n: 1, seg: segs.map(() => 1), x: 1 };
-    if (a.bicolorEnds && segs.length >= 2) return { n: 3, seg: segs.map((s, i) => i === 0 ? 1 : 2), x: 3 };
-    return { n: 2, seg: segs.map(() => 1), x: 2 };
-  },
-  _colorCount(a) { return this._colorModel(a).n; },
-  /* Écrit le modèle sur la fiche (`colors`, `color` de chaque segment, `xColor`) : à faire avant de changer la couleur d'une partie. */
-  _materializeColors(a) {
-    const m = this._colorModel(a);
-    a.colors = m.n; a.bicolor = m.n >= 2; delete a.bicolorEnds;
-    (a.fabSegments || []).forEach((s, i) => { s.color = m.seg[i]; });
-    a.xColor = m.x;
-  },
-  /* Nouveau nombre de couleurs : répartition proposée = X dans la DERNIÈRE couleur, 1er segment couleur 1, 2e segment couleur 2… (les segments en plus prennent l'avant-dernière). Chaque partie se change ensuite à la main. */
-  _setColors(a, n) {
-    n = Math.min(this.MAX_COLORS, Math.max(1, Math.round(U.num(n)) || 1));
-    a.colors = n; a.bicolor = n >= 2; delete a.bicolorEnds;
-    (a.fabSegments || []).forEach((s, i) => { s.color = n === 1 ? 1 : Math.min(i + 1, n - 1); });
-    a.xColor = n;
-  },
-  _setPartColor(a, part, c) {   // part = index du segment, ou 'x' pour la longueur interne
-    this._materializeColors(a);
-    const v = Math.min(a.colors, Math.max(1, Math.round(U.num(c)) || 1));
-    if (part === 'x') a.xColor = v; else if ((a.fabSegments || [])[part]) a.fabSegments[part].color = v;
-  },
-  /* Pastille de couleur (palette des graphiques) + numéro : la couleur seule ne porte jamais l'information */
-  colorDot(c) { return `<span class="acc-cdot" style="--pc:${U.CHART_COLORS[(c - 1) % U.CHART_COLORS.length]}" aria-hidden="true"></span>`; },
-  _colorSelHTML(id, cur, n, onchange) {
-    return `<select id="${id}" class="acc-csel" onchange="${onchange}" title="Couleur de sangle de cette partie">${Array.from({ length: n }, (_, k) => `<option value="${k + 1}" ${cur === k + 1 ? 'selected' : ''}>Couleur ${k + 1}</option>`).join('')}</select>`;
-  },
-  _colorCountHTML(n, js) {
-    return U.seg([1, 2, 3, 4].map(k => ({ l: k === 1 ? '1 couleur' : k + ' couleurs', on: n === k, js: js.replace('#', k) })), { sm: true, scroll: true, label: 'Nombre de couleurs de sangle' });
+  /* ═══ Couleurs de sangle (Antho 2026-12-10, 2e version) : la fiche ne fixe AUCUNE couleur. Une seule ligne de sangle par section ; la couleur de CHAQUE segment
+     (rabat, poignée, longueur interne X, segments des sections) se choisit dans « 🛠 Fabriquer », parmi les sangles de sa largeur en stock (`_fabParts`), et la sangle
+     est déduite et chiffrée couleur par couleur (`_fabCuts`, `_fabStrapCost`). `a.bicolor` reste une case de la fiche (filtres « Bicolor » du stock et du site).
+     Migration des fiches de la 1re version (PR 19 : `colors`, `xColor`, `fabSegments[i].color`, `bicolorEnds`, une ligne de sangle par couleur `strapColor`) :
+     les lignes de couleur de la section principale sont fondues en UNE ligne (quantités additionnées, « à la main » gardé), les champs de couleur retirés. Déterministe. */
+  _stripColors(a) {
+    if (!a) return false;
+    let ch = false;
+    ['colors', 'xColor', 'bicolorEnds'].forEach(k => { if (a[k] !== undefined) { delete a[k]; ch = true; } });
+    (a.fabSegments || []).forEach(sg => { if (sg && sg.color !== undefined) { delete sg.color; ch = true; } });
+    const col = (a.bom || []).map((l, i) => (l && l.strapColor !== undefined && !l.secId ? i : -1)).filter(i => i >= 0);
+    if (col.length) {
+      ch = true;
+      const keep = a.bom[col[0]], rest = col.slice(1).map(i => a.bom[i]);
+      keep.qty = Math.round(rest.reduce((t, l) => t + U.num(l.qty), U.num(keep.qty)) * 1000) / 1000;
+      if (rest.some(l => l.qtyManual)) keep.qtyManual = true;
+      delete keep.strapColor;
+      a.bom = a.bom.filter(l => !rest.includes(l));
+    }
+    return ch;
   },
   /* Colliers (Antho 2026-11-01) : la formule (segments, sections, X pour le tour de cou de RÉFÉRENCE `productLength`) est commune à toutes les tailles ; chaque taille a sa FOURCHETTE de tour de cou
      (`a.sizeRange`, ex. « 38–45 cm »). Le COÛT d'une taille est celui du haut de sa fourchette : X est ramené à ce tour de cou (X + haut − référence). Sans taille, fourchette ou référence : X tel quel. */
@@ -770,49 +743,10 @@ const Accessoires = {
     const r = a.sizeLabel ? this._rangeOf(a) : null, ref = U.num(a.productLength) * 100;
     return r && ref > 0 ? Math.max(0, Math.round((U.num(a.internalLength) + r.max - ref) * 10) / 10) : U.num(a.internalLength);
   },
-  /* Quantités de sangle déduites des « Longueurs de fabrication » : [total] ou, par couleur, [segments…, interne] (en m, arrondi au mm) */
-  _strapTargets(a, nStrap) {
-    const segs = (a.fabSegments || []).map(s => U.num(s.value)), segTotal = segs.reduce((x, y) => x + y, 0);
-    const interne = this._xEff(a), r = x => x > 0 ? Math.round(x / 100 * 1000) / 1000 : 0, m = this._colorModel(a);
-    if (m.n >= 2 && nStrap >= m.n) { const t = new Array(m.n).fill(0); segs.forEach((v, i) => { t[m.seg[i] - 1] += v; }); t[m.x - 1] += interne; return t.map(r); }
-    return [r(segTotal + interne)];
-  },
-  /* Nom court de la partie de la laisse qui porte la couleur c (d'après le nom des segments) */
-  _colorTitle(a, c) {
-    const m = this._colorModel(a), clean = l => String(l || '').replace(/\s*\([^)]*\)/g, '').trim() || 'segment';
-    const parts = (a.fabSegments || []).map((s, i) => m.seg[i] === c ? clean(s.label) : '').filter(Boolean);
-    if (m.x === c) parts.push('longueur interne');
-    return parts.join(' + ') || 'aucune partie';
-  },
-  _colorParts(a) {
-    const n = this._colorCount(a); if (n < 2) return [];
-    return this._strapTargets(a, n).map((q, i) => ({ k: i + 1, title: this._colorTitle(a, i + 1), qty: q }));
-  },
-  _colorSubText(a) {
-    const p = this._colorParts(a);
-    return p.length ? p.map(x => `Couleur ${x.k} = ${x.title}`).join(' · ') : 'Une seule sangle. Choisis 2, 3 ou 4 couleurs si la pièce mélange des sangles de couleurs différentes.';
-  },
-  /* Met les lignes de sangle de la nomenclature en accord avec le nombre de couleurs (ajoute / retire des lignes, numérote 1, 2, 3) */
-  _applyColors(a) {
-    const n = this._colorCount(a), colored = () => this._strapIdxs(a).filter(i => a.bom[i].strapColor);
-    let col = colored();
-    if (n === 1) {
-      if (!col.length) return;
-      for (let k = col.length - 1; k >= 1; k--) a.bom.splice(col[k], 1);
-      delete a.bom[col[0]].strapColor; delete a.bom[col[0]].qtyManual;
-      return;
-    }
-    if (!col.length) { const si = this._strapIdxs(a); if (!si.length) return; a.bom[si[0]].strapColor = 1; col = colored(); }
-    if (col.length === n) { col.forEach((i, k) => { a.bom[i].strapColor = k + 1; }); return; }
-    for (let k = col.length - 1; k >= n; k--) a.bom.splice(col[k], 1);
-    col = colored();
-    const { strapColor, qtyManual, _cat, tpl, ...rest } = a.bom[col[0]];
-    while (col.length < n) {
-      const at = col[col.length - 1] + 1;
-      a.bom.splice(at, 0, { ...rest, qty: 0, strapColor: col.length + 1 });
-      col = colored();
-    }
-    col.forEach((i, k) => { a.bom[i].strapColor = k + 1; delete a.bom[i].qtyManual; });
+  /* Quantité de sangle de la section principale déduite des « Longueurs de fabrication » : [segments + X] (en m, arrondi au mm) */
+  _strapTargets(a) {
+    const t = (a.fabSegments || []).reduce((x, s) => x + U.num(s.value), 0) + this._xEff(a);
+    return [t > 0 ? Math.round(t / 100 * 1000) / 1000 : 0];
   },
   /* Lignes de sangle de la section PRINCIPALE (segments + X) : les lignes des autres sections (`l.secId`) ont leur propre calcul. */
   _strapIdxs(a) { const idx = []; (a.bom || []).forEach((l, i) => { if (!l.secId && this.bomLineUnit(l) === 'm') idx.push(i); }); return idx; },
@@ -845,23 +779,18 @@ const Accessoires = {
   _autoStrap(a) {
     this._secSync(a);
     const idxs = this._strapIdxs(a); if (!idxs.length) return;
-    this._strapTargets(a, idxs.length).forEach((q, k) => {
-      const l = a.bom[idxs[k]];
-      if (!l || l.qtyManual) return;
-      if ((this._colorCount(a) >= 2 && idxs.length >= 2) || q > 0) l.qty = Math.round(q * 100) / 100;   // 2 décimales (au cm près) comme tout l'affichage
-    });
+    const q = this._strapTargets(a)[0], l = a.bom[idxs[0]];
+    if (l && !l.qtyManual && q > 0) l.qty = Math.round(q * 100) / 100;   // 2 décimales (au cm près) comme tout l'affichage
   },
   /* À l'ouverture d'une fiche existante : une quantité de sangle différente du calcul est considérée « saisie à la main » (on ne la change pas en douce). */
   _flagManualStrap(a) {
     const idxs = this._strapIdxs(a);
-    this._strapTargets(a, idxs.length).forEach((q, k) => {
-      const l = a.bom[idxs[k]];
-      if (l && q > 0 && Math.abs(U.num(l.qty) - q) > 0.0051) l.qtyManual = true;
-    });
+    const q = this._strapTargets(a)[0], l = a.bom[idxs[0]];
+    if (l && q > 0 && Math.abs(U.num(l.qty) - q) > 0.0051) l.qtyManual = true;
   },
 
   /* ═══ RECETTE DE FAMILLE (Antho 2026-12-10) ═══
-     Une famille de LONGUEURS (laisses, longes, poignées… : pas les colliers, qui ont leur formule par taille) a UNE recette : segments fixes, sections, couleurs de chaque partie,
+     Une famille de LONGUEURS (laisses, longes, poignées… : pas les colliers, qui ont leur formule par taille) a UNE recette : segments fixes, sections,
      matières (sangles + quincaillerie), main d'œuvre, autres coûts, impression 3D et l'ÉCART FIXE `groupOffset` (en cm) entre la longueur du produit fini L et la longueur interne X.
      Chaque fiche de longueur ne garde que ce qui lui est propre : L, nom, SKU, stock, coefficient / prix. X = L − écart est calculé.
      Stockage : la recette est recopiée sur chaque fiche qui la suit (tous les écrans existants — prix, fabrication, site, stats — lisent la fiche comme avant) ; toute modification
@@ -881,9 +810,8 @@ const Accessoires = {
   _recipeSig(a) {
     const sg = (a.fabSegments || []).map(s => [String(s.label || ''), U.num(s.value)]);
     const sc = (a.fabSections || []).filter(s => s.label || this._secTotalCm(s) > 0).map(s => [String(s.label || ''), s.width || '', (s.segs || []).map(g => [String(g.label || ''), U.num(g.value)])]);
-    const cm = this._colorModel(a);
-    return JSON.stringify([sg, sc, cm.n, cm.seg, cm.x, U.num(a.productLength) > 0 ? this._xOff(a) : 'X' + U.num(a.internalLength),
-      (a.bom || []).map(l => this.bomLineUnit(l) === 'm' ? [l.familyKey || '', l.materialId || '', l.strapColor || 0, !!l.secId, l.qtyManual ? U.num(l.qty) : ''] : [l.familyKey || '', l.materialId || '', U.num(l.qty)]),
+    return JSON.stringify([sg, sc, U.num(a.productLength) > 0 ? this._xOff(a) : 'X' + U.num(a.internalLength),
+      (a.bom || []).map(l => this.bomLineUnit(l) === 'm' ? [l.familyKey || '', l.materialId || '', !!l.secId, l.qtyManual ? U.num(l.qty) : ''] : [l.familyKey || '', l.materialId || '', U.num(l.qty)]),
       U.num(a.laborMinutes), U.num(a.extraCost), U.num(a.print3dMin)]);
   },
   /* Copie la recette de `src` sur la fiche `d` (qui garde son L, son nom, son SKU, son stock et son prix) ; X = L − écart ; sangle recalculée. */
@@ -891,18 +819,17 @@ const Accessoires = {
     const cp = o => JSON.parse(JSON.stringify(o));
     d.fabSegments = cp(src.fabSegments || []);
     if ((src.fabSections || []).length) { d.fabSections = cp(src.fabSections); d.fabSections.forEach(s => { s.id = s.id || U.uid(); }); } else delete d.fabSections;
-    d.bicolor = !!src.bicolor; if (src.bicolorEnds) d.bicolorEnds = true; else delete d.bicolorEnds;
-    if (U.num(src.colors) >= 1) { d.colors = src.colors; d.xColor = src.xColor; } else { delete d.colors; delete d.xColor; }
+    d.bicolor = !!src.bicolor;
     d.bom = (src.bom || []).map(cp);
     d.bom.forEach(l => { if (this.bomLineUnit(l) === 'm') delete l.qtyManual; });   // la sangle d'une longueur vient de SES longueurs, pas d'une quantité saisie sur une autre
     d.laborMinutes = U.num(src.laborMinutes); d.extraCost = U.num(src.extraCost);
     if (U.num(src.print3dMin)) d.print3dMin = U.num(src.print3dMin); else delete d.print3dMin;
     d.groupOffset = src.groupOffset === undefined ? null : src.groupOffset; delete d.formulaOwn; delete d.xOk;
     d.internalLength = U.num(d.productLength) > 0 && d.groupOffset !== null ? this._xFor(d) : U.num(src.internalLength);
-    this._applyColors(d); this._autoStrap(d);
+    this._autoStrap(d);
   },
   /* Met X et la sangle d'une fiche qui suit la recette d'accord avec son L. */
-  _recipeFix(a) { a.internalLength = this._xFor(a); this._applyColors(a); this._autoStrap(a); },
+  _recipeFix(a) { a.internalLength = this._xFor(a); this._autoStrap(a); },
   /* Famille sans écart encore (aucun L) : le premier L tapé fixe l'écart d'après le X de cette fiche, pour toute la famille. */
   _ensureOffset(a) {
     if (!this._followsRecipe(a) || a.groupOffset !== null || !(U.num(a.productLength) > 0)) return;
@@ -939,20 +866,19 @@ const Accessoires = {
     if (U.num(a.productLength) > 0 && src.groupOffset !== null && Math.abs(this._xOff(a) - U.num(src.groupOffset)) > 0.05) out.push(`écart L − X ${U.lenTxt(this._xOff(a))} (recette : ${U.lenTxt(src.groupOffset)}, X serait ${U.lenTxt(this._xFor(a, src.groupOffset))})`);
     if (U.num(a.laborMinutes) !== U.num(src.laborMinutes)) out.push(`main d'œuvre ${U.qty(a.laborMinutes)} min (recette : ${U.qty(src.laborMinutes)} min)`);
     if (U.num(a.extraCost) !== U.num(src.extraCost)) out.push(`autres coûts ${U.eur(a.extraCost)} (recette : ${U.eur(src.extraCost)})`);
-    if (this._colorCount(a) !== this._colorCount(src)) out.push(`${this._colorCount(a)} couleur(s) (recette : ${this._colorCount(src)})`);
     const hw = x => this._hwLines(x).map(l => this.bomLineLabel(l, x) + ' × ' + U.qty(l.qty)).sort().join(', ');
     if (hw(a) !== hw(src)) out.push(`pièces : ${hw(a) || 'aucune'} (recette : ${hw(src) || 'aucune'})`);
-    if (!out.length && this._recipeSig(a) !== this._recipeSig(Object.assign({}, src, { productLength: a.productLength, internalLength: this._xFor(a, src.groupOffset) }))) out.push('matières ou couleurs des parties différentes');
+    if (!out.length && this._recipeSig(a) !== this._recipeSig(Object.assign({}, src, { productLength: a.productLength, internalLength: this._xFor(a, src.groupOffset) }))) out.push('matières différentes');
     return out;
   },
-  /* Résumé de la recette (ligne du produit) : « Rabat 12,5 cm + Poignée 51,5 cm + X (L − 37,5 cm) · 2 couleurs · 20 min · 1 pièce » */
+  /* Résumé de la recette (ligne du produit) : « Rabat 12,5 cm + Poignée 51,5 cm + X (L − 37,5 cm) · 20 min · 1 pièce » */
   _recipeSummary(gid) {
     const s = this._recipeSource(gid); if (!s) return '';
     const parts = (s.fabSegments || []).filter(g => U.num(g.value) > 0).map(g => `${U.esc(g.label || 'segment')} ${U.lenTxt(g.value)}`);
     const off = s.groupOffset;
     parts.push(off === null ? 'X' : `X (= L ${off >= 0 ? '−' : '+'} ${U.lenTxt(Math.abs(off))})`);
-    const n = this._colorCount(s), hw = this._hwLines(s).length;
-    return [parts.join(' + '), n > 1 ? n + ' couleurs' : '', U.qty(s.laborMinutes) + ' min', hw ? hw + ' pièce' + (hw > 1 ? 's' : '') : 'aucune pièce'].filter(Boolean).join(' · ');
+    const hw = this._hwLines(s).length;
+    return [parts.join(' + '), U.qty(s.laborMinutes) + ' min', hw ? hw + ' pièce' + (hw > 1 ? 's' : '') : 'aucune pièce'].filter(Boolean).join(' · ');
   },
   /* Applique la recette de la fiche `a` (qui la suit) à toutes les autres longueurs qui la suivent : un seul « Annuler » (les instantanés sont pris par l'appelant). */
   _recipeSpread(a) { this._recipeMembers(a.groupId).forEach(m => { if (m !== a) this._copyRecipe(a, m); }); },
@@ -1038,7 +964,7 @@ const Accessoires = {
         <td class="num sensitive">${U.eur(unitCost * U.num(l.qty))}</td></tr>`;
     }).join('');
     const strapRows = (a.bom || []).filter(l => this.bomLineUnit(l) === 'm');
-    const strapTotalRow = strapRows.length >= 2 ? `<tr><td class="col-name"><b>📏 Total sangle</b> <span class="muted">(${strapRows.length} ${strapRows.some(l => l.secId) ? 'sangles' : 'couleurs'})</span></td><td class="num"><b>${U.qty(strapRows.reduce((s, l) => s + U.num(l.qty), 0))} m</b></td><td class="num sensitive">${U.eur(strapRows.reduce((s, l) => s + this.bomLineCost(l) * U.num(l.qty), 0))}</td></tr>` : '';
+    const strapTotalRow = strapRows.length >= 2 ? `<tr><td class="col-name"><b>📏 Total sangle</b> <span class="muted">(${strapRows.length} sangles)</span></td><td class="num"><b>${U.qty(strapRows.reduce((s, l) => s + U.num(l.qty), 0))} m</b></td><td class="num sensitive">${U.eur(strapRows.reduce((s, l) => s + this.bomLineCost(l) * U.num(l.qty), 0))}</td></tr>` : '';
     const fabHTML = this._fabCardHTML(a);
     const notesHTML = this._notesHTML(a);
     const accOpen = this._accOpen[a.id] || false;
@@ -1117,13 +1043,8 @@ const Accessoires = {
     if (prodLen > 0) parts.push(`${a.sizeLabel ? 'Tour de cou réf.' : 'Produit'} : ${U.qty(prodLen)} m`);
     segs.filter(s => s.value > 0).forEach(s => parts.push(`${U.esc(s.label)} : ${U.lenTxt(s.value)}`));
     if (interne > 0) parts.push(Math.abs(xEff - interne) > 0.05 ? `Interne (haut de fourchette) : ${U.lenTxt(xEff)}` : `Interne : ${U.lenTxt(interne)}`);
-    if (this._colorCount(a) >= 2) {
-      this._colorParts(a).forEach(p => { if (p.qty > 0) parts.push(`Couleur ${p.k} : ${U.qty(p.qty)} m`); });
-    } else {
-      const sangleIdx = this._mainStrapIdx(a);
-      const totalStrap = sangleIdx >= 0 ? U.num(a.bom[sangleIdx].qty) : 0;
-      if (totalStrap > 0) parts.push(`Sangle : ${U.qty(totalStrap)} m`);
-    }
+    { const sangleIdx = this._mainStrapIdx(a), totalStrap = sangleIdx >= 0 ? U.num(a.bom[sangleIdx].qty) : 0;
+      if (totalStrap > 0) parts.push(`Sangle : ${U.qty(totalStrap)} m`); }
     (a.fabSections || []).forEach(s => { const t = this._secTotalCm(s); if (t > 0) parts.push(`${U.esc(s.label || 'Section')}${s.width ? ' ' + U.esc(s.width) : ''} : ${U.qty(t / 100)} m`); });
     return ` <span class="muted" style="font-weight:normal;font-size:.85rem;">— ${parts.join(' · ')}</span>`;
   },
@@ -1143,10 +1064,8 @@ const Accessoires = {
     const prodLen = U.num(a.productLength);
     const fabOpen = this._fabOpen[a.id] || false;
     const segTotal = segs.reduce((sum, s) => sum + U.num(s.value), 0);
-    const cm = this._colorModel(a);
-    const csel = (part, cur) => cm.n >= 2 ? `<span class="acc-cpick">${this.colorDot(cur)}${this._colorSelHTML(`cs_${a.id}_${part}`, cur, cm.n, `Accessoires.setPartColorInline('${a.id}',${part === 'x' ? "'x'" : part},this.value)`)}</span>` : '';
 
-    // -- Colonne gauche : Produit fini + Longueur interne + couleurs --
+    // -- Colonne gauche : Produit fini + Longueur interne --
     let left = `<div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Produit fini</div>`;
     left += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;">
       ${U.lenSplit('pl_' + a.id, prodLen * 100, { change: `Accessoires.setAccProdLen('${a.id}',U.lenCm('pl_${a.id}')/100)` })}</div>`;
@@ -1154,28 +1073,23 @@ const Accessoires = {
     left += `<div style="padding:12px;border-radius:8px;background:rgba(100,180,255,0.07);border:1px dashed rgba(100,180,255,0.25);">
       <div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Longueur interne (X)</div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        ${fol && off !== null ? `<b class="num" style="font-size:1.05rem;">${U.lenTxt(interne)}</b> <span class="muted" style="font-size:.82rem;">= L ${off >= 0 ? '−' : '+'} ${U.lenTxt(Math.abs(off))} (écart de la famille)</span>` : U.lenSplit('il_' + a.id, interne, { change: `Accessoires.setAccInternalLen('${a.id}',U.lenCm('il_${a.id}'))` })}${csel('x', cm.x)}</div></div>`;
-    left += `<div style="margin-top:12px;"><div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Couleurs de sangle</div>${this._colorCountHTML(cm.n, `Accessoires.setColorsInline('${a.id}',#)`)}</div>`;
+        ${fol && off !== null ? `<b class="num" style="font-size:1.05rem;">${U.lenTxt(interne)}</b> <span class="muted" style="font-size:.82rem;">= L ${off >= 0 ? '−' : '+'} ${U.lenTxt(Math.abs(off))} (écart de la famille)</span>` : U.lenSplit('il_' + a.id, interne, { change: `Accessoires.setAccInternalLen('${a.id}',U.lenCm('il_${a.id}'))` })}</div></div>`;
+    left += `<div class="muted" style="margin-top:10px;font-size:.82rem;">🎨 La couleur de chaque segment se choisit au moment de 🛠 Fabriquer.</div>`;
 
     // -- Colonne droite : Segments fixes --
     let right = `<div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:6px;">Segments fixes</div>`;
-    if (fol) { const n = this._recipeMembers(a.groupId).length; if (n > 1) right += `<div class="muted" style="font-size:.8rem;margin-bottom:6px;">🧬 Recette de la famille : segments, couleurs et main d'œuvre changés ici s'appliquent aux ${n} longueurs.</div>`; }
+    if (fol) { const n = this._recipeMembers(a.groupId).length; if (n > 1) right += `<div class="muted" style="font-size:.8rem;margin-bottom:6px;">🧬 Recette de la famille : segments et main d'œuvre changés ici s'appliquent aux ${n} longueurs.</div>`; }
     segs.forEach((s, i) => {
       right += `<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
         <input type="text" value="${U.esc(s.label)}" placeholder="Nom" class="acc-inline-input" style="flex:1;min-width:110px;" onchange="Accessoires.setAccSegLabel('${a.id}',${i},this.value)">
         ${U.lenSplit(`sg_${a.id}_${i}`, s.value, { change: `Accessoires.setAccSegment('${a.id}',${i},U.lenCm('sg_${a.id}_${i}'))` })}
-        ${csel(i, cm.seg[i])}
         <button class="btn-icon" onclick="Accessoires.delAccFabSeg('${a.id}',${i})" title="Supprimer">×</button></div>`;
     });
     right += `<div style="margin-top:6px;"><button class="btn-ghost btn-sm" onclick="Accessoires.addAccFabSeg('${a.id}')">＋ Segment</button></div>`;
 
-    // -- Bas pleine largeur : résultat sangle(s), toujours 2 blocs égaux côte à côte --
+    // -- Bas pleine largeur : sangle à couper --
     let bottom = '';
-    if (this._colorCount(a) >= 2) {
-      bottom = `<div style="display:flex;gap:12px;margin-top:12px;flex-wrap:wrap;">${this._colorParts(a).map(p => `<div style="flex:1;min-width:150px;text-align:center;padding:10px;border-radius:6px;background:var(--th-bg);border:1px solid var(--input-border);">
-          <div class="muted" style="font-size:.75rem;text-transform:uppercase;letter-spacing:.03em;">${this.colorDot(p.k)} Couleur ${p.k} — ${U.esc(p.title)}</div>
-          <b style="font-size:1.15rem;">${U.qty(p.qty)} m</b></div>`).join('')}</div>`;
-    } else if (totalStrap > 0) {
+    if (totalStrap > 0) {
       bottom = `<div style="margin-top:12px;padding:10px 16px;border-radius:6px;background:var(--th-bg);border:1px solid var(--input-border);display:flex;justify-content:space-between;align-items:center;">
         <span style="font-weight:500;">${(a.fabSections || []).length ? 'Sangle principale à couper' : 'Sangle à couper'}</span><b style="font-size:1.15rem;">${U.qty(totalStrap)} m</b></div>`;
     }
@@ -1316,18 +1230,18 @@ const Accessoires = {
     const rm = this._rMode, fol = rm === 'length' && !a.formulaOwn, off = a.groupOffset;
     const lenHTML = rm ? '' : `<div class="fg"><label>${refLabel}</label><div>${U.lenSplit('a_prodLen', U.num(a.productLength) * 100, { change: 'Accessoires.onProdLenChange()' })}</div></div>`;
     const xHTML = rm === 'recipe'
-      ? `<div class="fg"><label>Écart fixe L − X (cm) ${U.info("Différence entre la longueur du produit fini (L) et la longueur interne (X), la même pour toutes les longueurs de la famille (ex. Laisse Classique : 37,5 cm). X = L − écart est calculé pour chaque longueur. Peut être négatif (poignée : X plus long que L).")}</label><input id="a_off" type="number" step="0.5" value="${off === null || off === undefined ? '' : off}" placeholder="ex : 37.5" oninput="Accessoires.syncStrap()" style="max-width:160px;"><span id="a_xcolor_wrap" style="margin-left:10px;">${this._xColorHTML()}</span></div>
+      ? `<div class="fg"><label>Écart fixe L − X (cm) ${U.info("Différence entre la longueur du produit fini (L) et la longueur interne (X), la même pour toutes les longueurs de la famille (ex. Laisse Classique : 37,5 cm). X = L − écart est calculé pour chaque longueur. Peut être négatif (poignée : X plus long que L).")}</label><input id="a_off" type="number" step="0.5" value="${off === null || off === undefined ? '' : off}" placeholder="ex : 37.5" oninput="Accessoires.syncStrap()" style="max-width:160px;"></div>
           <div id="a_xnote" class="muted" style="font-size:.8rem;margin-top:4px;">${this._offNoteTxt(a)}</div>`
-      : `<div class="fg"><label>Longueur interne — X${fol && off !== null ? ` <span class="muted" style="text-transform:none;letter-spacing:0;">= L − ${U.lenTxt(off)} (écart de la famille)</span>` : ''}</label><div class="acc-xrow">${U.lenSplit('a_internLen', interne, { change: 'Accessoires.syncStrap()' })}<span id="a_xcolor_wrap">${this._xColorHTML()}</span></div></div>
+      : `<div class="fg"><label>Longueur interne — X${fol && off !== null ? ` <span class="muted" style="text-transform:none;letter-spacing:0;">= L − ${U.lenTxt(off)} (écart de la famille)</span>` : ''}</label><div class="acc-xrow">${U.lenSplit('a_internLen', interne, { change: 'Accessoires.syncStrap()' })}</div></div>
           <div id="a_xnote" class="muted" style="font-size:.8rem;margin-top:4px;">${this._xNoteTxt(a)}</div>`;
     return `${lenHTML}
       <div style="margin-top:12px;padding:12px;border-radius:8px;border:1px solid var(--input-border);background:var(--th-bg);">
         <div style="font-size:.8rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:8px;">Détail des longueurs</div>
         <div style="font-weight:700;font-size:.9rem;margin-bottom:6px;">Section principale <span class="muted" style="font-weight:400;font-size:.8rem;">— calculée avec X (sangle ${U.esc(a.mainWidth || (a.strapWidths || [])[0] || 'principale')})</span></div>
         <div class="acc-colors-box">
-          <div style="font-weight:600;font-size:.85rem;margin-bottom:6px;">🎨 Couleurs de sangle ${U.info("Combien de sangles de couleurs différentes dans cette pièce (1 à 4). Ensuite, choisis la couleur de chaque partie (segments fixes et longueur interne X) dans son petit menu : à la fabrication, l'appli additionne les longueurs de chaque couleur et te demande quelle sangle utiliser pour chacune.")}</div>
-          <div id="a_colors_wrap">${this._colorCountHTML(this._colorCount(a), 'Accessoires.onColors(#)')}</div>
-          <div class="muted" id="a_bicolor_sub" style="font-size:.78rem;margin-top:6px;">${this._colorSubText(a)}</div>
+          <div style="font-weight:600;font-size:.85rem;margin-bottom:4px;">🎨 Couleurs de sangle ${U.info("La recette ne fixe aucune couleur. Au moment de 🛠 Fabriquer, chaque segment (rabat, poignée, longueur interne X, segments des sections) a son propre menu avec les sangles de sa largeur en stock : choisis la même couleur partout ou une couleur différente par segment. La sangle est retirée du stock couleur par couleur.")}</div>
+          <div class="muted" style="font-size:.8rem;">Choisie segment par segment au moment de 🛠 Fabriquer.</div>
+          <label class="acc-bic"><input id="a_bicolor" type="checkbox" ${a.bicolor ? 'checked' : ''}> Pièce multicolore <span class="muted">(filtre « Bicolor » du stock et du site)</span></label>
         </div>
         <div id="a_segs_wrap">${this._fabSegsInnerHTML(segs)}</div>
         <div id="a_secs_wrap">${this._secsHTML()}</div>
@@ -1338,24 +1252,22 @@ const Accessoires = {
       </div>`;
   },
 
-  /* ── Formule commune aux tailles d'un collier (Antho 2026-11-01) : segments, sections, bicolor, X, tour de cou de référence et lignes de sangle ── */
+  /* ── Formule commune aux tailles d'un collier (Antho 2026-11-01) : segments, sections, X, tour de cou de référence et lignes de sangle ── */
   _formulaSig(a) {
     const sg = (a.fabSegments || []).map(s => [String(s.label || ''), U.num(s.value)]);
     const sc = (a.fabSections || []).filter(s => s.label || this._secTotalCm(s) > 0).map(s => [s.id, String(s.label || ''), s.width || '', (s.segs || []).map(g => [String(g.label || ''), U.num(g.value)])]);
-    const cm = this._colorModel(a);
-    return JSON.stringify([sg, sc, cm.n, cm.seg, cm.x, U.num(a.internalLength), U.num(a.productLength),
-      (a.bom || []).map(l => this.bomLineUnit(l) === 'm' ? [l.familyKey || '', l.materialId || '', l.strapColor || 0, l.secId || ''] : [l.familyKey || '', l.materialId || '', U.num(l.qty)])]);
+    return JSON.stringify([sg, sc, U.num(a.internalLength), U.num(a.productLength),
+      (a.bom || []).map(l => this.bomLineUnit(l) === 'm' ? [l.familyKey || '', l.materialId || '', l.secId || ''] : [l.familyKey || '', l.materialId || '', U.num(l.qty)])]);
   },
   _copyFormula(src, d) {
     const cp = o => JSON.parse(JSON.stringify(o));
     d.fabSegments = cp(src.fabSegments || []);
     if ((src.fabSections || []).length) d.fabSections = cp(src.fabSections); else delete d.fabSections;
-    d.bicolor = !!src.bicolor; if (src.bicolorEnds) d.bicolorEnds = true; else delete d.bicolorEnds;
-    if (U.num(src.colors) >= 1) { d.colors = src.colors; d.xColor = src.xColor; } else { delete d.colors; delete d.xColor; }
+    d.bicolor = !!src.bicolor;
     d.internalLength = src.internalLength; d.productLength = src.productLength;
     d.bom = (src.bom || []).map(cp);   // matières communes : sangles ET pièces (mousquetons, rivets…)
     d.bom.forEach(l => { if (this.bomLineUnit(l) === 'm') delete l.qtyManual; });   // la sangle de chaque taille vient de la formule, pas d'une quantité saisie sur une autre taille
-    this._applyColors(d); this._autoStrap(d);   // quantités de sangle recalculées pour le haut de la fourchette de CETTE taille
+    this._autoStrap(d);   // quantités de sangle recalculées pour le haut de la fourchette de CETTE taille
   },
   /* Les matières et le détail des longueurs sont ceux du PRODUIT : « 📐 Modifier la formule du produit » (editAcc en mode produit) les copie à toutes les tailles à l'enregistrement.
      Une taille peut garder sa propre formule (`formulaOwn`). Si des tailles avaient déjà leurs propres longueurs, on demande avant de les remplacer ; sinon c'est silencieux (annulable). */
@@ -1467,36 +1379,13 @@ const Accessoires = {
   },
 
   _fabSegsInnerHTML(segs) {
-    const cm = this._colorModel(Object.assign({}, this._a || {}, { fabSegments: segs || [] }));
     return (segs || []).map((s, i) => `<div class="frow" style="gap:8px;align-items:flex-end;margin-top:6px;">
       <div class="fg" style="flex:2;"><input id="a_seg_label_${i}" value="${U.esc(s.label)}" placeholder="ex: Rabat" style="width:100%;" onchange="Accessoires.syncStrap()"></div>
-      <div class="fg" style="flex:0 0 auto;min-width:0;"><div class="acc-xrow">${U.lenSplit('a_seg_val_' + i, s.value, { change: 'Accessoires.syncStrap()' })}${cm.n >= 2 ? `<span class="acc-cpick">${this.colorDot(cm.seg[i])}${this._colorSelHTML('a_seg_color_' + i, cm.seg[i], cm.n, 'Accessoires.onPartColor()')}</span>` : ''}</div></div>
+      <div class="fg" style="flex:0 0 auto;min-width:0;"><div class="acc-xrow">${U.lenSplit('a_seg_val_' + i, s.value, { change: 'Accessoires.syncStrap()' })}</div></div>
       <div class="fg" style="flex:0 0 auto;min-width:0;"><button class="btn-icon" type="button" onclick="Accessoires.delFabSeg(${i})">×</button></div>
     </div>`).join('') + `<button class="btn-ghost btn-sm mt" type="button" onclick="Accessoires.addFabSeg()">＋ Ajouter un segment</button>`;
   },
 
-  /* Menu de couleur de X (fenêtre Modifier), visible à partir de 2 couleurs */
-  _xColorHTML() {
-    const cm = this._colorModel(this._a || {}); if (cm.n < 2) return '';
-    return `<span class="acc-cpick">${this.colorDot(cm.x)}${this._colorSelHTML('a_xcolor', cm.x, cm.n, 'Accessoires.onPartColor()')}</span>`;
-  },
-  /* Relit les menus de couleur du formulaire (segments + X) */
-  _readColors() {
-    const a = this._a; if (!a) return;
-    const segs = a.fabSegments || [], hasSel = document.getElementById('a_xcolor') || segs.some((s, i) => document.getElementById('a_seg_color_' + i));
-    if (!hasSel) return;
-    this._materializeColors(a);
-    segs.forEach((s, i) => { const el = document.getElementById('a_seg_color_' + i); if (el) s.color = Math.min(a.colors, Math.max(1, parseInt(el.value, 10) || 1)); });
-    const x = document.getElementById('a_xcolor'); if (x) a.xColor = Math.min(a.colors, Math.max(1, parseInt(x.value, 10) || 1));
-  },
-  _redrawColors() {
-    const a = this._a; if (!a) return;
-    const w = document.getElementById('a_colors_wrap'); if (w) w.innerHTML = this._colorCountHTML(this._colorCount(a), 'Accessoires.onColors(#)');
-    const el = document.getElementById('a_segs_wrap'); if (el) el.innerHTML = this._fabSegsInnerHTML(a.fabSegments || []);
-    const xw = document.getElementById('a_xcolor_wrap'); if (xw) xw.innerHTML = this._xColorHTML();
-  },
-  onColors(n) { this._readFabSegs(); this._setColors(this._a, n); this._redrawColors(); this.syncStrap(); },
-  onPartColor() { this._readFabSegs(); this._redrawColors(); this.syncStrap(); },
   _readFabSegs() {
     const segs = this._a.fabSegments || [];
     for (let i = 0; i < segs.length; i++) {
@@ -1504,7 +1393,6 @@ const Accessoires = {
       if (lbl) segs[i].label = lbl.value.trim();
       if (document.getElementById('a_seg_val_' + i + '_m')) segs[i].value = U.lenCm('a_seg_val_' + i);
     }
-    this._readColors();
   },
 
   addFabSeg() {
@@ -1707,7 +1595,7 @@ const Accessoires = {
           if (this._rOwn0) { const src = this._recipeSource(a.groupId, a.id); if (src) this._copyRecipe(src, a); }   // « Recette propre » décochée : la longueur reprend la recette
           else if (!rProd) { if (a.groupOffset === null && U.num(a.productLength) > 0) a.groupOffset = this._xOff(a); a.internalLength = this._xFor(a); }
         }
-        if (U.num(a.colors) >= 1) a.bicolor = a.colors >= 2;   // tenu à jour pour les filtres « Bicolor »
+        if (document.getElementById('a_bicolor')) a.bicolor = U.chk('a_bicolor');   // filtres « Bicolor » du stock et du site (copié avec la recette)
         // lignes sans référence ignorées ; champs de travail du formulaire retirés ; sangle recalculée d'après les longueurs
         const nBefore = (a.bom || []).length;
         a.bom = (a.bom || []).filter(l => l.familyKey || l.materialId).map(l => { const c = { ...l }; delete c._cat; delete c.tpl; return c; });
@@ -1861,13 +1749,12 @@ const Accessoires = {
     }
   },
 
-  /* Choisir une référence garde le reste de la ligne (couleur de sangle 1/2, catégorie) ; une sangle reprend la quantité calculée. */
+  /* Choisir une référence garde le reste de la ligne (section, catégorie) ; une sangle reprend la quantité calculée. */
   _pickInto(i, ref) {
     const o = this._a.bom[i] || {};
     const n = { ...o, qty: o.qty || 1 }; delete n.familyKey; delete n.materialId; delete n.qtyManual; delete n.tpl;
     this._a.bom[i] = { ...n, ...ref };
     this._bomOpen = -1; this._bomQ[i] = '';
-    this._applyColors(this._a);
     this._autoStrap(this._a);
     this.drawBom();
   },
@@ -1887,7 +1774,7 @@ const Accessoires = {
   },
   delBom(i) { this._a.bom.splice(i, 1); this.drawBom(); },
 
-  /* Relit les longueurs du formulaire, recalcule la sangle, redessine les matières (appelé à chaque modification des longueurs, du bicolor, de la largeur…). */
+  /* Relit les longueurs du formulaire, recalcule la sangle, redessine les matières (appelé à chaque modification des longueurs, des sections, de la largeur…). */
   syncStrap() {
     const a = this._a; if (!a) return;
     this._readFabSegs(); this._readSecs();
@@ -1895,12 +1782,10 @@ const Accessoires = {
     if (document.getElementById('a_prodLen_m')) a.productLength = Math.round(U.lenCm('a_prodLen')) / 100;
     if (document.getElementById('a_range')) a.sizeRange = U.val('a_range').trim();
     if (document.getElementById('a_sizeLabel')) a.sizeLabel = U.val('a_sizeLabel');
-    this._applyColors(a);
     this._autoStrap(a);
     if (document.getElementById('a_off')) { a.groupOffset = this._offVal(); a.internalLength = this._xFor(a); }   // recette : X de la fiche modèle = L − écart
     const xn = document.getElementById('a_xnote'); if (xn) xn.textContent = this._rMode === 'recipe' ? this._offNoteTxt(a) : this._xNoteTxt(a);
     (a.fabSections || []).forEach((s, si) => { const t = document.getElementById('a_sec_tot_' + si); if (t) t.innerHTML = this._secTotTxt(s); });
-    const sub = document.getElementById('a_bicolor_sub'); if (sub) sub.textContent = this._colorSubText(a);
     this.drawBom();
   },
 
@@ -1933,7 +1818,7 @@ const Accessoires = {
     const box = document.getElementById('a_bom');
     if (!box) return;
     this._bomOpen = -1;
-    const bom = this._a.bom || [], sIdx = this._strapIdxs(this._a), targets = this._strapTargets(this._a, sIdx.length);
+    const bom = this._a.bom || [], sIdx = this._strapIdxs(this._a), targets = this._strapTargets(this._a);
 
     box.innerHTML = bom.map((l, i) => {
       const selLabel = this._bomLabel(l);
@@ -1957,7 +1842,7 @@ const Accessoires = {
           : `🔗 Calculée d'après la section « ${U.esc(sec.label || 'sans nom')} » ci-dessus (${U.qty(t)} m)`;
       }
 
-      const chip = l.strapColor ? `${this.colorDot(l.strapColor)} Couleur ${l.strapColor} — ${U.esc(this._colorTitle(this._a, l.strapColor))}` : sec ? `📏 Section « ${U.esc(sec.label || 'sans nom')} »${sec.width ? ' — ' + U.esc(sec.width) : ''}` : '';
+      const chip = sec ? `📏 Section « ${U.esc(sec.label || 'sans nom')} »${sec.width ? ' — ' + U.esc(sec.width) : ''}` : '';
       return `<div style="margin-bottom:8px;${chip ? 'padding:6px 8px;border-left:4px solid var(--caramel);background:var(--th-bg);border-radius:6px;' : ''}">${chip ? `<div style="font-weight:700;font-size:.9rem;color:var(--caramel);margin-bottom:4px;">${chip}</div>` : ''}<div class="frow" style="align-items:flex-end;">
         <div class="fg"><label>Catégorie</label>
           <select onchange="Accessoires.setBomCat(${i},this.value)">
@@ -1994,12 +1879,7 @@ const Accessoires = {
     if (desired > 0 && (prodLen > 0 || off !== null)) {
       const delta = desired - prodLen;
       const newInterne = off !== null ? this._xFor({ productLength: desired, internalLength: 0 }, off) : Math.max(0, Math.round((interneVal + delta * 100) * 10) / 10);
-      if (this._colorCount(this._clSrc.src) >= 2) {
-        const parts = this._colorParts({ ...this._clSrc.src, internalLength: newInterne });
-        el.innerHTML = `Produit : <b>${U.qty(desired)} m</b> (${delta >= 0 ? '+' : ''}${U.qty(delta)} m)
-          → Longueur interne : <b>${U.lenTxt(newInterne)}</b>
-          → ${parts.map(p => `<b>Couleur ${p.k} (${U.esc(p.title)}) : ${U.qty(p.qty)} m</b>`).join(' · ')}`;
-      } else {
+      {
         const newStrap = Math.round((fixedTotal + newInterne) / 100 * 1000) / 1000;
         el.innerHTML = `Produit : <b>${U.qty(desired)} m</b> (${delta >= 0 ? '+' : ''}${U.qty(delta)} m)
           → Longueur interne : <b>${U.lenTxt(newInterne)}</b>
@@ -2021,16 +1901,16 @@ const Accessoires = {
     c.productLength = neckCm / 100;
     c.internalLength = Math.max(0, Math.round((U.num(a.internalLength) + neckCm - ref) * 10) / 10);
     (c.bom || []).forEach(l => { if (this.bomLineUnit(l) === 'm') delete l.qtyManual; });   // le calcul repart des longueurs, pas d'une quantité saisie à la main
-    this._applyColors(c); this._autoStrap(c);
+    this._autoStrap(c);
     return c;
   },
-  /* Lignes de sangle à couper : [{ part, strap, qty (m) }] (section principale ; une ligne par couleur en bicolor ; une ligne par section) */
+  /* Lignes de sangle à couper : [{ part, strap, qty (m) }] (section principale ; une ligne par section) */
   _calcRows(c) {
     const fams = this.families();
     return (c.bom || []).filter(l => this.bomLineUnit(l) === 'm' && U.num(l.qty) > 0).map(l => {
       const sec = l.secId ? (c.fabSections || []).find(s => s.id === l.secId) : null;
       const fam = l.familyKey ? fams.find(f => f.key === l.familyKey) : null, mat = l.materialId ? Store.material(l.materialId) : null;
-      const part = sec ? (sec.label || 'Section') : l.strapColor ? `Couleur ${l.strapColor} — ${this._colorTitle(c, l.strapColor)}` : 'Sangle principale';
+      const part = sec ? (sec.label || 'Section') : 'Sangle principale';
       return { part, strap: fam ? fam.label : mat ? mat.name : '', qty: U.num(l.qty) };
     });
   },
@@ -2229,37 +2109,111 @@ const Accessoires = {
   },
 
   /* fabrication : consomme les matières premières du stock */
-  /* Construit la liste des matières de la fenêtre « Fabriquer » à partir d'une fiche (ou d'une copie modifiée pour cette seule fabrication). */
+  /* Famille de sangle d'une ligne de nomenclature (même catégorie + largeur), ou null si la ligne n'est pas de la sangle. */
+  _strapFam(l) {
+    const fams = this.families();
+    if (l.familyKey) { const f = fams.find(x => x.key === l.familyKey); return f && Store.isSangleKind(f.kind) ? f : null; }
+    const m = l.materialId ? Store.material(l.materialId) : null;
+    if (!m || !Store.isSangleKind(m.kind)) return null;
+    return fams.find(x => x.key === m.kind + ':' + (m.variant || m.name)) || { key: '', label: m.name, kind: m.kind, unit: m.unit, materials: [m] };
+  },
+  /* « Fabriquer » (Antho 2026-12-10) : un SEGMENT à couper par partie — segments fixes, longueur interne X, segments de chaque section — chacun avec son menu de
+     couleur (les sangles de sa largeur, la plus fournie d'abord, choisie par défaut). Une ligne de sangle dont la quantité ne vient pas des longueurs (saisie à la main,
+     pas de segments) donne un seul segment « Sangle ». qty en m par pièce, au mm. */
+  _fabParts(src) {
+    const out = [], mainIdx = this._mainStrapIdx(src);
+    (src.bom || []).forEach((l, li) => {
+      const fam = this._strapFam(l); if (!fam || !(U.num(l.qty) > 0)) return;
+      const mats = [...fam.materials].sort((x, y) => U.num(y.qty) - U.num(x.qty) || U.sortFr(x.name, y.name));
+      const def = l.materialId && mats.some(m => m.id === l.materialId) ? l.materialId : (mats[0] ? mats[0].id : '');
+      const sec = l.secId ? (src.fabSections || []).find(s => s.id === l.secId) : null;
+      const group = sec ? (sec.label || 'Section') : li === mainIdx ? 'Section principale' : fam.label;
+      let segs = sec ? (sec.segs || []).map(g => [g.label || 'Segment', U.num(g.value)])
+        : li === mainIdx ? (src.fabSegments || []).map(g => [g.label || 'Segment', U.num(g.value)]).concat([['Longueur interne (X)', this._xEff(src)]]) : [];
+      segs = segs.filter(x => x[1] > 0);
+      const tot = segs.reduce((t, x) => t + x[1], 0) / 100;
+      const add = (label, qty) => out.push({ li, group, famLabel: fam.label, label, qty, materials: mats, selectedId: def });
+      if (!segs.length || l.qtyManual || Math.abs(tot - U.num(l.qty)) > 0.006) add('Sangle', U.num(l.qty));
+      else segs.forEach(([label, cm]) => add(label, Math.round(cm * 10) / 1000));
+    });
+    return out;
+  },
+  /* Sangle à couper par couleur choisie : [{ id (matière), qty (m par pièce), labels (segments) }], dans l'ordre des segments. */
+  _fabCuts(parts) {
+    const map = new Map();
+    (parts || []).forEach(p => { if (!p.selectedId) return; const c = map.get(p.selectedId) || { id: p.selectedId, qty: 0, labels: [] }; c.qty += U.num(p.qty); c.labels.push(p.label); map.set(p.selectedId, c); });
+    return [...map.values()].map(c => ({ ...c, qty: Math.round(c.qty * 1000) / 1000 }));
+  },
+  /* Coût de la sangle d'UNE pièce aux couleurs choisies (prix de chaque sangle, TVA d'achat comprise comme matCost) */
+  _fabStrapCost(parts) { return (parts || []).reduce((t, p) => { const m = Store.material(p.selectedId); return t + (m ? this.matCost(m) * U.num(p.qty) : 0); }, 0); },
+  /* Construit la fenêtre « Fabriquer » à partir d'une fiche (ou d'une copie aux longueurs calculées) : segments de sangle (`_fp`), sangle par couleur (`_fc`), autres matières (`_fabBom`). */
   _fabBuild(src) {
-    this._fabBom = (src.bom || []).map(l => {
+    this._fp = this._fabParts(src); this._fc = [];
+    const strapLi = new Set(this._fp.map(p => p.li));
+    this._fpAvg = (src.bom || []).reduce((t, l, li) => t + (strapLi.has(li) ? this.bomLineCost(l) * U.num(l.qty) : 0), 0);
+    this._fabBom = (src.bom || []).map((l, li) => {
+      if (strapLi.has(li)) return null;
       const secL = l.secId ? (src.fabSections || []).find(s => s.id === l.secId) : null;
-      const tag = l.strapColor ? '🎨 Couleur ' + l.strapColor + ' — ' + this._colorTitle(src, l.strapColor) : secL ? '📏 Section « ' + (secL.label || 'sans nom') + ' »' + (secL.width ? ' — ' + secL.width : '') : '';
+      const tag = secL ? '📏 Section « ' + (secL.label || 'sans nom') + ' »' + (secL.width ? ' — ' + secL.width : '') : '';
       if (l.familyKey) {
         const fam = this.families().find(f => f.key === l.familyKey);
         if (!fam) return { type: 'missing', label: l.familyKey, qty: l.qty };
         const sorted = [...fam.materials].sort((x, y) => U.num(y.qty) - U.num(x.qty));
-        return { type: 'family', fam, materials: sorted, qty: l.qty, selectedId: sorted[0]?.id || '', tag, color: l.strapColor || 0 };
+        return { type: 'family', fam, materials: sorted, qty: l.qty, selectedId: sorted[0]?.id || '', tag };
       }
-      if (l.materialId) { return { type: 'direct', m: Store.material(l.materialId), qty: l.qty, tag, color: l.strapColor || 0 }; }
+      if (l.materialId) { return { type: 'direct', m: Store.material(l.materialId), qty: l.qty, tag }; }
       return null;
     }).filter(Boolean);
+    this._fabCutsSync();
   },
+  /* Sangle par couleur recalculée après un changement de couleur ; le rouleau choisi pour une sangle déjà là est gardé. */
+  _fabCutsSync() {
+    const old = new Map((this._fc || []).map(c => [c.id, c]));
+    this._fc = this._fabCuts(this._fp).map(c => { const o = old.get(c.id); return o ? { ...c, rollId: o.rollId, rollManual: o.rollManual } : c; });
+  },
+  /* Clé d'une ligne de la fenêtre : 'c3' = 4e sangle par couleur (`_fc`), 'b2' = 3e autre matière (`_fabBom`). */
+  _fabEntry(k) { k = String(k); return k[0] === 'c' ? (this._fc || [])[+k.slice(1)] : (this._fabBom || [])[+k.slice(1)]; },
   /* Sangle en rouleaux : on choisit sur quel rouleau couper (quantités restantes affichées) ; un rouleau trop court pour la longueur nécessaire est grisé. */
-  _fabMat(i) { const b = this._fabBom[i]; return !b ? null : b.type === 'family' ? Store.material(b.selectedId) : b.m; },
-  _fabNeed(i) { const el = document.getElementById('fab_qty'); return U.num(this._fabBom[i].qty) * (el ? U.num(el.value) || 1 : 1); },
-  _fabRollsHTML(i) {
-    const b = this._fabBom[i], m = this._fabMat(i);
+  _fabMat(k) { const b = this._fabEntry(k); return !b ? null : b.type === 'family' ? Store.material(b.selectedId) : b.type === 'direct' ? b.m : Store.material(b.id); },
+  _fabNeed(k) { const el = document.getElementById('fab_qty'); return U.num(this._fabEntry(k).qty) * (el ? U.num(el.value) || 1 : 1); },
+  _fabRollsHTML(k) {
+    const b = this._fabEntry(k), m = this._fabMat(k);
     if (!m || !Store.isSangleKind(m.kind) || !(m.rolls && m.rolls.length)) return '';
-    const need = this._fabNeed(i), rs = Stock.rollsSorted(m), unit = Store.matUnitLabel(m.unit), ok = r => U.num(r.qty) >= need - 1e-6;
+    const need = this._fabNeed(k), rs = Stock.rollsSorted(m), unit = Store.matUnitLabel(m.unit), ok = r => U.num(r.qty) >= need - 1e-6;
     if (!b.rollManual || !rs.some(r => r.id === b.rollId)) { const d = Stock.defaultRoll(m, need); b.rollId = d ? d.id : ''; }
     const any = rs.some(ok);
     return `<div style="margin-top:6px;font-size:.88rem;"><div class="muted" style="margin-bottom:3px;">Dans quel rouleau couper ? <span class="muted">(il faut ${U.qty(need)} ${unit})</span></div>`
-      + rs.map(r => `<label style="display:flex;align-items:center;gap:8px;padding:2px 0;text-transform:none;letter-spacing:0;${ok(r) ? 'cursor:pointer;' : 'opacity:.5;'}"><input type="radio" name="fab_roll_${i}" value="${r.id}" style="width:auto;" ${r.id === b.rollId ? 'checked' : ''} ${ok(r) ? '' : 'disabled'} onchange="Accessoires._fabPickRoll(${i},'${r.id}')"> <b>${U.esc(r.label || 'Rouleau')}</b>${r.entame ? ' <span class="badge info">entamé</span>' : ''} <span class="muted">— ${U.qty(r.qty)} ${unit} restant${ok(r) ? '' : ' · trop court'}</span></label>`).join('')
+      + rs.map(r => `<label style="display:flex;align-items:center;gap:8px;padding:2px 0;text-transform:none;letter-spacing:0;${ok(r) ? 'cursor:pointer;' : 'opacity:.5;'}"><input type="radio" name="fab_roll_${k}" value="${r.id}" style="width:auto;" ${r.id === b.rollId ? 'checked' : ''} ${ok(r) ? '' : 'disabled'} onchange="Accessoires._fabPickRoll('${k}','${r.id}')"> <b>${U.esc(r.label || 'Rouleau')}</b>${r.entame ? ' <span class="badge info">entamé</span>' : ''} <span class="muted">— ${U.qty(r.qty)} ${unit} restant${ok(r) ? '' : ' · trop court'}</span></label>`).join('')
       + (any ? '' : `<div style="color:var(--alerte);margin-top:3px;">⚠ Aucun rouleau n'a assez : baisse la quantité à fabriquer.</div>`) + '</div>';
   },
-  _fabPickRoll(i, id) { const b = this._fabBom[i]; if (b) { b.rollId = id; b.rollManual = true; } },
-  _fabRollsRefresh(i, reset) { const b = this._fabBom[i], e = document.getElementById('fab_rolls_' + i); if (!b || !e) return; if (reset) b.rollManual = false; e.innerHTML = this._fabRollsHTML(i); },
-  _fabRollsRefreshAll() { (this._fabBom || []).forEach((b, i) => this._fabRollsRefresh(i, false)); },
+  _fabPickRoll(k, id) { const b = this._fabEntry(k); if (b) { b.rollId = id; b.rollManual = true; } },
+  _fabRollsRefresh(k, reset) { const b = this._fabEntry(k), e = document.getElementById('fab_rolls_' + k); if (!b || !e) return; if (reset) b.rollManual = false; e.innerHTML = this._fabRollsHTML(k); },
+  _fabRollsRefreshAll() { (this._fc || []).forEach((c, j) => this._fabRollsRefresh('c' + j, false)); (this._fabBom || []).forEach((b, i) => this._fabRollsRefresh('b' + i, false)); },
+  /* Bloc « 🎨 Couleur de chaque segment » : un menu par segment, groupé par section, « Même couleur partout » par section ; puis la sangle à couper par couleur
+     (avec le choix du rouleau) et le coût de la sangle aux couleurs choisies. */
+  _fabStrapHTML() {
+    const P = this._fp || []; if (!P.length) return '';
+    const groups = []; P.forEach((p, j) => { let g = groups.find(x => x.li === p.li); if (!g) groups.push(g = { li: p.li, title: p.group, fam: p.famLabel, mats: p.materials, js: [] }); g.js.push(j); });
+    const opts = (mats, sel) => mats.map(m => `<option value="${m.id}" ${m.id === sel ? 'selected' : ''}>${U.esc(m.name)} — ${U.qty(m.qty)} ${Store.matUnitLabel(m.unit)}</option>`).join('');
+    const cmTxt = q => U.lenTxt(Math.round(U.num(q) * 1000) / 10);
+    let h = `<div class="acc-colors-box"><div class="acc-fab-h">🎨 Couleur de chaque segment ${U.info("Choisis la sangle (couleur) de chaque segment : la même partout, ou une couleur différente par segment. La sangle est retirée du stock couleur par couleur, et le coût ci-dessous est celui des couleurs choisies.")}</div>`;
+    groups.forEach(g => {
+      h += `<div class="acc-fab-grp"><div class="acc-fab-gh"><span><b>${U.esc(g.title)}</b> <span class="muted">— ${U.esc(g.fam)}</span></span>`
+        + (g.js.length > 1 && g.mats.length > 1 ? `<select class="acc-csel" aria-label="Même couleur pour tous les segments de ${U.esc(g.title)}" onchange="Accessoires._fabAll(${g.li},this.value)"><option value="">Même couleur partout…</option>${opts(g.mats, '')}</select>` : '')
+        + `</div><div class="acc-fab-parts">${g.js.map(j => `<div class="acc-fab-part"><label class="acc-fab-pl" for="fab_part_${j}"><span>${U.esc(P[j].label)}</span><span class="muted num">${cmTxt(P[j].qty)}</span></label><select class="acc-csel" id="fab_part_${j}" onchange="Accessoires._fabPick(${j},this.value)">${opts(g.mats, P[j].selectedId)}</select></div>`).join('')}</div></div>`;
+    });
+    h += `<div class="acc-fab-cuts">${(this._fc || []).map((c, j) => {
+      const m = Store.material(c.id); if (!m) return '';
+      return `<div class="acc-fab-cut"><div class="acc-fab-cut-h"><b>✂ ${U.esc(m.name)}</b><b class="num">${U.qty(c.qty)} m <span class="muted" style="font-weight:400;">par pièce</span></b></div>
+        <div class="muted" style="font-size:.8rem;">${U.esc(c.labels.join(' + '))} · stock ${U.qty(m.qty)} ${Store.matUnitLabel(m.unit)}</div><div id="fab_rolls_c${j}">${this._fabRollsHTML('c' + j)}</div></div>`;
+    }).join('')}</div>`;
+    h += `<div class="acc-fab-cost">Sangle aux couleurs choisies : <b class="num sensitive">${U.eur(this._fabStrapCost(P))}</b> par pièce <span class="muted">(fiche : ${U.eur(this._fpAvg || 0)} au coût moyen)</span></div></div>`;
+    return h;
+  },
+  _fabStrapRedraw() { this._fabCutsSync(); const w = document.getElementById('fab_strap_wrap'); if (w) w.innerHTML = this._fabStrapHTML(); },
+  _fabPick(j, v) { const p = (this._fp || [])[j]; if (!p) return; p.selectedId = v; this._fabStrapRedraw(); },
+  _fabAll(li, v) { if (!v) return; (this._fp || []).forEach(p => { if (p.li === li && p.materials.some(m => m.id === v)) p.selectedId = v; }); this._fabStrapRedraw(); },
+  /* Autres matières (quincaillerie, filament, sangle hors longueurs…) : choix de la référence dans la famille, comme avant. */
   _fabBomHTML() {
     return this._fabBom.map((b, i) => {
       if (b.type === 'family') {
@@ -2271,8 +2225,8 @@ const Accessoires = {
           ${b.tag ? `<div style="font-weight:700;font-size:.85rem;color:var(--caramel);margin-bottom:4px;">${U.esc(b.tag)}</div>` : ''}
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
             <b>${U.esc(b.fam.label)}</b><span class="muted">${U.qty(b.qty)} ${unit} par pièce</span></div>
-          <select id="fab_mat_${i}" style="width:100%;" onchange="Accessoires._fabBom[${i}].selectedId=this.value;Accessoires._fabRollsRefresh(${i},true)">${opts}</select>
-          <div id="fab_rolls_${i}">${this._fabRollsHTML(i)}</div>
+          <select id="fab_mat_${i}" style="width:100%;" onchange="Accessoires._fabBom[${i}].selectedId=this.value;Accessoires._fabRollsRefresh('b${i}',true)">${opts}</select>
+          <div id="fab_rolls_b${i}">${this._fabRollsHTML('b' + i)}</div>
         </div>`;
       }
       if (b.type === 'direct' && b.m) {
@@ -2281,34 +2235,24 @@ const Accessoires = {
           ${b.tag ? `<div style="font-weight:700;font-size:.85rem;color:var(--caramel);margin-bottom:4px;">${U.esc(b.tag)}</div>` : ''}
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <b>${U.esc(b.m.name)}</b><span class="muted">${U.qty(b.qty)} ${unit} — stock : ${U.qty(b.m.qty)} ${unit}</span></div>
-          <div id="fab_rolls_${i}">${this._fabRollsHTML(i)}</div>
+          <div id="fab_rolls_b${i}">${this._fabRollsHTML('b' + i)}</div>
         </div>`;
       }
       return `<div class="card" style="padding:8px 12px;margin-bottom:6px;color:var(--alerte);">⚠ Famille introuvable : ${U.esc(b.label)}</div>`;
     }).join('');
   },
-  /* Couleurs DANS la fenêtre Fabriquer (Antho 2026-12-10, remplace la case « 3 couleurs ») : pour CETTE fabrication seulement (la fiche ne change pas), on peut passer
-     de 1 à 4 couleurs et changer la couleur de chaque partie → un bloc de choix de sangle par couleur. Les sangles déjà choisies sont gardées par numéro de couleur. */
-  _fabColorsHTML() {
-    const c = this._fabSrcAcc; if (!c || this._mainStrapIdx(c) < 0 || !((c.fabSegments || []).length || U.num(c.internalLength) > 0)) return '';
-    const cm = this._colorModel(c), clean = l => String(l || '').replace(/\s*\([^)]*\)/g, '').trim() || 'segment';
-    const parts = cm.n >= 2 ? (c.fabSegments || []).map((s, i) => [i, clean(s.label), cm.seg[i]]).concat([['x', 'Longueur interne (X)', cm.x]]) : [];
-    return `<div class="acc-colors-box"><div style="font-weight:600;font-size:.85rem;margin-bottom:6px;">🎨 Couleurs de sangle <span class="muted" style="font-weight:400;">— pour cette fabrication</span></div>
-      ${this._colorCountHTML(cm.n, 'Accessoires._fabColors(#)')}
-      ${parts.length ? `<div class="acc-fab-parts">${parts.map(([k, label, cur]) => `<label class="acc-fab-part"><span>${U.esc(label)}</span><span class="acc-cpick">${this.colorDot(cur)}${this._colorSelHTML('fab_pc_' + k, cur, cm.n, `Accessoires._fabPartColor(${k === 'x' ? "'x'" : k},this.value)`)}</span></label>`).join('')}</div>` : ''}</div>`;
+  /* Rouleau où couper `need` de la matière m (ligne k) : '' si pas de rouleaux, false (avec message) si impossible. */
+  _fabRollTake(k, m, need, usedRoll) {
+    if (!(Store.isSangleKind(m.kind) && m.rolls && m.rolls.length)) return '';
+    Stock.reconcileRolls(m);
+    const rollId = (document.querySelector(`input[name="fab_roll_${k}"]:checked`) || {}).value || (this._fabEntry(k) || {}).rollId;
+    const r = m.rolls.find(x => x.id === rollId);
+    if (!r) { U.toast(`Choisis le rouleau à utiliser pour ${m.name}.`, true); return false; }
+    const left = U.num(r.qty) - U.num(usedRoll[r.id]);
+    if (left < need - 1e-6) { U.toast(`${r.label} : il ne reste que ${U.qty(left)} ${Store.matUnitLabel(m.unit)}, il en faut ${U.qty(need)}. Choisis un autre rouleau.`, true); return false; }
+    usedRoll[r.id] = U.num(usedRoll[r.id]) + need;
+    return rollId;
   },
-  _fabRecolor(fn) {
-    const a = this._fabSrcAcc; if (!a) return;
-    const keep = {}; this._fabBom.forEach((b, i) => { if (b.color && b.type === 'family') { const el = document.getElementById('fab_mat_' + i); if (el) keep[b.color] = el.value; } });
-    const c = JSON.parse(JSON.stringify(a)); fn(c);
-    this._applyColors(c); this._autoStrap(c);
-    this._fabSrcAcc = c; this._fabBuild(c);
-    this._fabBom.forEach(b => { if (b.color && b.type === 'family' && keep[b.color] && b.materials.some(m => m.id === keep[b.color])) b.selectedId = keep[b.color]; });
-    const w = document.getElementById('fab_bom_wrap'); if (w) w.innerHTML = this._fabBomHTML() || '<p class="muted">Aucune matière dans la nomenclature.</p>';
-    const cw = document.getElementById('fab_colors_wrap'); if (cw) cw.innerHTML = this._fabColorsHTML();
-  },
-  _fabColors(n) { this._fabRecolor(c => this._setColors(c, n)); },
-  _fabPartColor(part, v) { this._fabRecolor(c => this._setPartColor(c, part, v)); },
 
   /* ---------- pièces « prêtes à finir » ajoutées à la main (Antho 2026-10-17) ----------
      Pièces faites d'avance mais pas terminées (porte-clés imprimés non personnalisés, sangles prédécoupées…) : même structure que les autres accessoires (général / événement / seuil, mêmes filtres)
@@ -2342,18 +2286,16 @@ const Accessoires = {
     if (new Set(L.map(x => this._lenOf(x))).size < 2) L = pool.filter(x => U.normSearch(x.category || '') === cat);
     return [...new Set(L.map(x => this._lenOf(x)))].sort((x, y) => x - y).map(fmt);
   },
+  /* Cases « couleur » du devis : 1 pour une pièce d'une couleur, principale (longueur interne) + secondaire pour une pièce multicolore (clés 2 et 1, comme les devis d'avant). */
   optParts(a) {
-    const n = a ? this._colorCount(a) : 1;
-    if (n < 2) return [{ k: 1, label: 'Sangle', hint: '' }];
-    const hint = k => this._colorTitle(a, k);   // texte entre parenthèses = écran de saisie seulement (« longueur interne », « Rabat + Poignée »), jamais sur le devis
-    const xk = this._colorModel(a).x, out = [{ k: xk, label: 'Sangle principale', hint: hint(xk) }];   // plusieurs couleurs : « Sangle principale » = couleur de la longueur interne X, les autres = secondaires
-    let j = 0; for (let k = 1; k <= n; k++) if (k !== xk) { j++; out.push({ k, label: n > 2 ? 'Sangle secondaire ' + j : 'Sangle secondaire', hint: hint(k) }); }
-    return out;
+    if (!(a && a.bicolor)) return [{ k: 1, label: 'Sangle', hint: '' }];
+    return [{ k: 2, label: 'Sangle principale', hint: 'longueur interne' }, { k: 1, label: 'Sangle secondaire', hint: 'rabat, poignée…' }];
   },
   optLines(a, o) {
     o = o || {}; const t = x => String(x == null ? '' : x).trim(), L = [], parts = this.optParts(a);
     if (t(o.motif)) L.push(t(o.motif));
     parts.forEach(p => { const v = t((o.c || {})[p.k]); if (v) L.push(p.label + ' : ' + v); });   // jamais le texte entre parenthèses (rabat + poignée…) : réservé à l'écran de saisie
+    Object.keys(o.c || {}).filter(k => !parts.some(p => String(p.k) === k)).sort().forEach(k => { const v = t(o.c[k]); if (v) L.push('Sangle ' + k + ' : ' + v); });   // devis d'une fiche passée depuis à moins de couleurs : rien ne se perd
     if (t(o.len)) L.push(t(o.len));
     if (t(o.snap)) L.push(t(o.snap));
     if (t(o.fin)) L.push('Bouclerie : ' + t(o.fin));
@@ -2476,7 +2418,7 @@ const Accessoires = {
     this._fabBuild(src);
     const bomHTML = this._fabBomHTML();
     const customTxt = custom ? `tour de cou ${U.lenTxt(custom.neck)}${custom.client ? ' · pour ' + custom.client : ''}${custom.note ? ' · ' + custom.note : ''}` : '';
-    const endsBox = `<div id="fab_colors_wrap">${this._fabColorsHTML()}</div>`;
+    const strapBox = `<div id="fab_strap_wrap">${this._fabStrapHTML()}</div>`;
 
     // pièces « prêtes à finir » (ajoutées à la main) en stock : on peut en partir (elles perdent n pièces, le stock fini de l'accessoire en gagne n)
     const srcOpts = Store.state.catalogA.filter(x => x.manual && x.id !== a.id).flatMap(x => [['stockGeneral', 'Général'], ['stockEvent', 'Événement']]
@@ -2488,12 +2430,19 @@ const Accessoires = {
         <div class="fg"><label>Pièces ajoutées au stock ${U.info("Les pièces fabriquées entrent dans le stock fini de cet accessoire (visible dans Stock → Accessoires et au Tableau de bord). Général = site / atelier ; Événement = emporté en marché (SumUp).")}</label><select id="fab_dest"><option value="stockGeneral">Général</option><option value="stockEvent">Événement</option></select></div></div>
         ${srcRow}
         <h2 style="font-size:.95rem;margin-top:12px;">Matières à utiliser</h2>
-        ${endsBox}
-        <div id="fab_bom_wrap" style="margin-top:8px;">${bomHTML || '<p class="muted">Aucune matière dans la nomenclature.</p>'}</div>`,
+        ${strapBox}
+        <div id="fab_bom_wrap" style="margin-top:8px;">${bomHTML || (this._fp.length ? '' : '<p class="muted">Aucune matière dans la nomenclature.</p>')}</div>`,
       onOk: () => {
         const n = U.numVal('fab_qty');
         if (n <= 0) return false;
         const resolved = [], usedRoll = {};
+        for (let j = 0; j < (this._fc || []).length; j++) {   // sangle, couleur par couleur (segments regroupés par sangle choisie)
+          const c = this._fc[j], m = Store.material(c.id), need = Math.round(U.num(c.qty) * n * 1000) / 1000;
+          if (!m) { U.toast('Sangle introuvable : rechoisis la couleur.', true); return false; }
+          if (U.num(m.qty) < need - 1e-6) { U.toast(`Stock insuffisant : ${m.name} (${U.qty(m.qty)} restant, besoin de ${U.qty(need)} pour ${c.labels.join(' + ')})`, true); return false; }
+          const rollId = this._fabRollTake('c' + j, m, need, usedRoll); if (rollId === false) return false;
+          resolved.push({ m, need, rollId });
+        }
         for (let i = 0; i < this._fabBom.length; i++) {
           const b = this._fabBom[i];
           const need = U.num(b.qty) * n;
@@ -2508,16 +2457,7 @@ const Accessoires = {
             if (!m) { U.toast(`Matière non trouvée dans "${b.fam.label}"`, true); return false; }
             if (U.num(m.qty) < need) { U.toast(`Stock insuffisant : ${m.name} (${U.qty(m.qty)} restant, besoin de ${U.qty(need)})`, true); return false; }
           } else { U.toast(`Famille introuvable : ${b.label}`, true); return false; }
-          let rollId = '';
-          if (Store.isSangleKind(m.kind) && m.rolls && m.rolls.length) {   // sangle en rouleaux : on coupe dans UN rouleau, choisi dans la fenêtre
-            Stock.reconcileRolls(m);
-            rollId = (document.querySelector(`input[name="fab_roll_${i}"]:checked`) || {}).value || b.rollId;
-            const r = m.rolls.find(x => x.id === rollId);
-            if (!r) { U.toast(`Choisis le rouleau à utiliser pour ${m.name}.`, true); return false; }
-            const left = U.num(r.qty) - U.num(usedRoll[r.id]);
-            if (left < need - 1e-6) { U.toast(`${r.label} : il ne reste que ${U.qty(left)} ${Store.matUnitLabel(m.unit)}, il en faut ${U.qty(need)}. Choisis un autre rouleau.`, true); return false; }
-            usedRoll[r.id] = U.num(usedRoll[r.id]) + need;
-          }
+          const rollId = this._fabRollTake('b' + i, m, need, usedRoll); if (rollId === false) return false;
           resolved.push({ m, need, rollId });
         }
         const pool = U.val('fab_dest') === 'stockEvent' ? 'stockEvent' : 'stockGeneral';
@@ -2531,7 +2471,8 @@ const Accessoires = {
           if (rollId) Stock.consumeRoll(m, rollId, need); else m.qty = U.num(m.qty) - need;
           undo.mats.push(before ? { id: m.id, qty: need, rolls: before } : { id: m.id, qty: need });
         }
-        const entry = Store.log('fabrication', `Fabrication de ${n} × ${a.name}${custom ? ' (' + customTxt + ')' : ''}`, { type: 'fabricate', data: undo });
+        const colTxt = (this._fc || []).map(c => { const m = Store.material(c.id); return m ? `${m.name} ${U.qty(Math.round(c.qty * n * 1000) / 1000)} m` : ''; }).filter(Boolean).join(' + ');
+        const entry = Store.log('fabrication', `Fabrication de ${n} × ${a.name}${custom ? ' (' + customTxt + ')' : ''}${colTxt ? ' — sangle : ' + colTxt : ''}`, { type: 'fabricate', data: undo });
         // Historique PERMANENT des fabrications (le journal ne garde que 600 actions) : sert aux stats « sangles / couleurs les plus utilisées » (Statistiques → Prix & marges → Accessoires)
         const S = Store.state.settings; (S.fabHistory = S.fabHistory || []).push({ id: undo.fid, ts: Date.now(), accId: a.id, n, mats: undo.mats.map(x => ({ id: x.id, qty: x.qty })) });
         if (S.fabHistory.length > 5000) S.fabHistory.splice(0, S.fabHistory.length - 5000);

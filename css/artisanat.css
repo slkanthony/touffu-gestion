@@ -1,20 +1,29 @@
 /* ============================================================
-   ARTISANAT : couleurs de sangle, recette de famille, quincaillerie (2026-12-10, js/accessoires.js)
+   ARTISANAT : couleur de sangle par segment (Fabriquer), recette de famille, quincaillerie (2026-12-10, js/accessoires.js)
    Mise en page seulement : couleurs, rayons et ombres viennent des variables de
-   css/style.css et css/glass.css (DESIGN.md §2 et §4). La teinte d'une pastille de
-   couleur vient de U.CHART_COLORS (variable --pc posée sur l'élément, comme Team.dot).
+   css/style.css et css/glass.css (DESIGN.md §2 et §4).
    ============================================================ */
 
-/* Pastille de couleur de sangle (toujours accompagnée de « Couleur N ») */
-.acc-cdot { display: inline-block; width: 12px; height: 12px; border-radius: 999px; background: var(--pc, var(--caramel)); box-shadow: 0 0 0 2px var(--glass-border); vertical-align: middle; flex: 0 0 auto; }
-.acc-cpick { display: inline-flex; align-items: center; gap: 6px; }
-select.acc-csel { width: auto; min-width: 112px; padding: 5px 28px 5px 10px; border-radius: 12px; font-size: .88rem; }
+select.acc-csel { width: auto; min-width: 150px; max-width: 100%; padding: 5px 28px 5px 10px; border-radius: 12px; font-size: .88rem; }
 
-/* Encadré « Couleurs de sangle » (fiche, fenêtre Modifier, fenêtre Fabriquer) */
+/* Encadré « Couleurs de sangle » (fenêtre Modifier : rappel + case « Pièce multicolore » ; fenêtre Fabriquer : couleur de chaque segment) */
 .acc-colors-box { padding: 10px 12px; margin: 0 0 8px; border-radius: var(--radius-sm); background: var(--well); border: 1px solid var(--glass-border); }
-.acc-fab-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin-top: 10px; }
-.acc-fab-part { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--glass-soft); text-transform: none; letter-spacing: 0; color: var(--texte); font-size: .88rem; }
+.acc-bic { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; cursor: pointer; text-transform: none; letter-spacing: 0; color: var(--texte); font-size: .86rem; }
+.acc-bic input { width: auto; }
 .acc-xrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* Fabriquer : un menu de couleur par segment, groupé par section, puis la sangle à couper par couleur et son coût */
+.acc-fab-h { font-weight: 600; font-size: .9rem; margin-bottom: 4px; }
+.acc-fab-grp { margin-top: 10px; }
+.acc-fab-gh { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: .86rem; }
+.acc-fab-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-top: 8px; }
+.acc-fab-part { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; border-radius: 12px; background: var(--glass-soft); text-transform: none; letter-spacing: 0; color: var(--texte); font-size: .88rem; }
+.acc-fab-pl { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-size: .88rem; font-weight: 600; color: var(--texte); text-transform: none; letter-spacing: 0; }
+.acc-fab-part select.acc-csel { width: 100%; }
+.acc-fab-cuts { display: grid; gap: 8px; margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--glass-border); }
+.acc-fab-cut { padding: 8px 10px; border-radius: 12px; background: var(--glass-soft); }
+.acc-fab-cut-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.acc-fab-cost { margin-top: 10px; font-size: .88rem; }
 
 /* Recette de famille (2026-12-10) : ligne « 🧬 Recette » sous le coefficient commun, et encadré d'une longueur à recette propre (rien n'est bloqué) */
 .acc-recipe { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--glass-border); font-size: .86rem; line-height: 1.45; }
@@ -27,6 +36,7 @@ select.acc-csel { width: auto; min-width: 112px; padding: 5px 28px 5px 10px; bor
 .acc-hw-note { font-size: .8rem; margin-top: 4px; }
 
 @media (max-width: 700px) {
-  select.acc-csel { min-width: 104px; font-size: 16px; }
+  select.acc-csel { min-width: 0; width: 100%; font-size: 16px; }
+  .acc-fab-parts { grid-template-columns: 1fr; }
   .acc-hw-row { grid-template-columns: minmax(0, 1fr) 80px 40px; }
 }
