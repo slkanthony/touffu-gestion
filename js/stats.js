@@ -19,7 +19,7 @@ const Stats = {
   detail: null,      // drill-down affiché sous les graphiques
   _charts: {},
   tab: 'ca',          // 'ca' (revenus & dépenses) | 'sales' (ventes) | 'price' (coeff/marges) | 'events' | 'pack'
-  salesPeriod: 'all', // 'all' | 'year' | 'lastyear' | '12m' (onglets Ventes et Revenus & dépenses)
+  salesPeriod: 'all', // 'year' | 'm3' | 'm6' | 'y:AAAA' | 'all' (onglets Ventes et Revenus & dépenses)
   salesKind: 'all',   // 'all' | 'mast' | 'acc' — filtre de l'onglet Ventes ; l'onglet Revenus & dépenses est toujours global
   salesMetric: 'qty', // 'qty' | 'ca' — onglet Ventes : afficher les quantités ou le chiffre d'affaires
   moneyView: 'cash',  // 'cash' (argent réel) | 'result' (bénéfice) — graphique entrées / sorties
@@ -41,7 +41,27 @@ const Stats = {
   setSalesKind(k) { this.salesKind = k; this.seasonProduct = ''; this.render(); },
   setSalesMetric(k) { this.salesMetric = k === 'ca' ? 'ca' : 'qty'; this.render(); },
   _metric() { return this.tab === 'ca' || this.salesMetric === 'ca' ? 'ca' : 'qty'; },   // onglet Revenus = euros ; onglet Ventes = au choix
-  _periodOpts() { return [{ v: 'all', l: 'Tout l’historique' }, { v: 'year', l: 'Cette année' }, { v: 'lastyear', l: 'Année dernière' }, { v: '12m', l: '12 derniers mois' }]; },
+  /* Périodes (2026-12-12, Antho : « pas beaucoup de choix, et un doublon »). Plus de « 12 derniers mois » (doublon de « Cette année ») :
+     cette année · 3 / 6 derniers mois · une entrée par année qui a des ventes ou des achats · depuis le début. Valeurs : 'year' | 'm3' | 'm6' | 'y:AAAA' | 'all'
+     (les anciennes valeurs 'lastyear' et '12m' restent comprises). */
+  _periodOpts() {
+    const y0 = new Date().getFullYear(), ys = new Set();
+    (Store.state.sales || []).forEach(s => { if (!s.cancelled) ys.add(new Date(s.ts).getFullYear()); });
+    (typeof Achats !== 'undefined' ? Achats.list() : []).forEach(p => { const y = +String(p.date).slice(0, 4); if (y > 2000) ys.add(y); });
+    const past = [...ys].filter(y => y < y0).sort((a, b) => b - a);
+    return [{ v: 'year', l: 'Cette année (' + y0 + ')' }, { v: 'm3', l: '3 derniers mois' }, { v: 'm6', l: '6 derniers mois' }]
+      .concat(past.map(y => ({ v: 'y:' + y, l: 'Année ' + y })), [{ v: 'all', l: 'Depuis le début' }]);
+  },
+  /* Bornes en ms de la période (mêmes mois que Compta._months) : { from, to } */
+  _range(period) {
+    const per = period === 'lastyear' ? 'y:' + (new Date().getFullYear() - 1) : (period || 'all'), d = new Date();
+    if (per === 'all') return { from: 0, to: Infinity };
+    if (per === 'year') return { from: new Date(d.getFullYear(), 0, 1).getTime(), to: Infinity };
+    if (per === '12m') return { from: new Date(d.getFullYear(), d.getMonth() - 11, 1).getTime(), to: Infinity };
+    let m = /^m(\d{1,2})$/.exec(per); if (m) return { from: new Date(d.getFullYear(), d.getMonth() - (+m[1] - 1), 1).getTime(), to: Infinity };
+    m = /^y:(\d{4})$/.exec(per); if (m) return { from: new Date(+m[1], 0, 1).getTime(), to: new Date(+m[1] + 1, 0, 1).getTime() - 1 };
+    return { from: 0, to: Infinity };
+  },
   setSeasonProduct(v) { this.seasonProduct = v; this.render(); },
   toggleDormant() { this._dormantOpen = !this._dormantOpen; this.render(); },
 
@@ -53,6 +73,8 @@ const Stats = {
 
   render() {
     U.syncFilters('stats', this, ['tab', 'salesPeriod', 'salesKind', 'salesMetric', 'moneyView', 'seasonProduct', 'priceKind']);
+    if (this.salesPeriod === 'lastyear') this.salesPeriod = 'y:' + (new Date().getFullYear() - 1);   // anciennes valeurs mémorisées
+    else if (this.salesPeriod === '12m') this.salesPeriod = 'year';
     if (this.tab === 'ca') return this.renderMoney();
     if (this.tab === 'sales') return this.renderSales();
     if (this.tab === 'pack') return this.renderPack();
@@ -162,14 +184,8 @@ const Stats = {
   },
 
   _packAgg() {
-    const period = this.salesPeriod || 'all';
-    const now = Date.now();
-    const inPeriod = iso => {
-      if (period === 'all') return true;
-      const t = new Date(iso).getTime();
-      const y0 = new Date(new Date().getFullYear(), 0, 1).getTime();
-      return period === '12m' ? t >= now - 365 * 86400000 : period === 'lastyear' ? t >= new Date(new Date().getFullYear() - 1, 0, 1).getTime() && t < y0 : t >= y0;
-    };
+    const R = this._range(this.salesPeriod);
+    const inPeriod = iso => { const t = new Date(iso).getTime(); return t >= R.from && t <= R.to; };
     const S = Store.state.settings;
     const consos = Store.state.consumables || [];
     const isCat = (c, re) => re.test((c && c.category) || '');
@@ -324,10 +340,38 @@ const Stats = {
         <div class="fg" style="max-width:220px;margin:0;"><label>Période</label>${U.customSelect({ value: this.salesPeriod, options: periodOpts, onPick: 'Stats.setSalesPeriod' })}</div>
         <p class="muted help mb0 mt" style="font-size:.85rem;">Sachets : d'après le conditionnement indiqué à l'ajout des lots (Stock → ＋ Ajouter un lot, ou 📦 sur un lot). Cartons : d'après les consommables de catégorie « Cartons » ajoutés aux ventes. Le « jamais / peu utilisé » t'aide à repérer les formats à supprimer ou remplacer.</p>
       </div>
-      <div class="card"><h2>🛍️ Sachets</h2>${this._packTable(agg.sach, 'Sachets utilisés', 'Produits qui l\'utilisent le plus')}</div>
-      <div class="card"><h2>🎞️ Blisters</h2><p class="muted help mb0" style="font-size:.85rem;">Par largeur de rouleau et longueur de découpe. Le simulateur montre ce que coûterait de regrouper deux longueurs (découper à l'avance en moins de formats, avec un peu de perte).</p>${this._blisterHTML(agg.blisters)}</div>
-      <div class="card"><h2>📦 Cartons</h2>${this._packTable(agg.cart, 'Colis envoyés', 'Produits le plus souvent envoyés dedans')}</div>`);
+      <div class="card"><h2>🛍️ Sachets</h2>${this._packChartBox(agg.sach, 'packSachChart')}${this._packTable(agg.sach, 'Sachets utilisés', 'Produits qui l\'utilisent le plus')}</div>
+      <div class="card"><h2>🎞️ Blisters</h2>${this._packChartBox(this._blisterRows(agg.blisters), 'packBlisChart')}<p class="muted help mb0" style="font-size:.85rem;">Par largeur de rouleau et longueur de découpe. Le simulateur montre ce que coûterait de regrouper deux longueurs (découper à l'avance en moins de formats, avec un peu de perte).</p>${this._blisterHTML(agg.blisters)}</div>
+      <div class="card"><h2>📦 Cartons</h2>${this._packChartBox(agg.cart, 'packCartChart')}${this._packTable(agg.cart, 'Colis envoyés', 'Produits le plus souvent envoyés dedans')}</div>`);
     agg.blisters.forEach(w => { if (w.lengths.length > 1) this._simBlister(w.widthMm); });
+    Object.values(this._charts).forEach(c => c?.destroy()); this._charts = {};
+    this._drawPackChart('packSachChart', agg.sach, 'sachets');
+    this._drawPackChart('packBlisChart', this._blisterRows(agg.blisters), 'découpes');
+    this._drawPackChart('packCartChart', agg.cart, 'colis');
+  },
+  /* Blisters mis à plat (une ligne par largeur × longueur) pour le même graphique que les sachets et cartons. */
+  _blisterRows(bl) { return (bl || []).flatMap(w => w.lengths.map(L => ({ name: 'Blister ' + w.widthStr + ' × ' + L.lengthStr, qty: L.qty }))); },
+  _PACK_TOP: 10,
+  _packChartBox(rows, id) {
+    const used = rows.filter(r => r.qty > 0);
+    if (!used.length) return `<p class="muted help">Pas encore d'utilisation sur cette période : le graphique apparaîtra avec les premiers conditionnements.</p>`;
+    const h = Math.max(90, Math.min(used.length, this._PACK_TOP) * 30 + 30);
+    return `<div style="position:relative;height:${h}px;margin-bottom:10px;"><canvas id="${id}"></canvas></div>`;
+  },
+  /* Barres horizontales triées : l'emballage le plus utilisé en haut, plus long = plus utilisé. */
+  _drawPackChart(id, rows, unit) {
+    const cv = document.getElementById(id); if (!cv || typeof Chart === 'undefined') return;
+    const top = rows.filter(r => r.qty > 0).sort((a, b) => b.qty - a.qty).slice(0, this._PACK_TOP);
+    const total = rows.reduce((a, r) => a + (r.qty || 0), 0) || 1;
+    const textColor = Theme.get() === 'dark' ? '#eee3d3' : '#1c2b33';
+    this._charts[id] = new Chart(cv, {
+      type: 'bar',
+      data: { labels: top.map(r => r.name + (r.dims ? ' ' + r.dims : '')), datasets: [{ data: top.map(r => r.qty), backgroundColor: top.map((r, i) => U.CHART_COLORS[i % U.CHART_COLORS.length]) }] },
+      options: { indexAxis: 'y', maintainAspectRatio: false, layout: { padding: { right: 64 } },
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${U.qty(c.parsed.x)} ${unit} (${Math.round(c.parsed.x / total * 100)} %)` } } },
+        scales: { x: { beginAtZero: true, ticks: { color: textColor, precision: 0, maxTicksLimit: 6 } }, y: { ticks: { color: textColor, font: { size: 11 }, callback(v) { const t = this.getLabelForValue(v); return t.length > 30 ? t.slice(0, 29) + '…' : t; } } } } },
+      plugins: [{ id: 'packVals', afterDatasetsDraw: ch => { const { ctx } = ch; ctx.save(); ctx.fillStyle = textColor; ctx.font = '700 11px Quicksand, sans-serif'; ctx.textBaseline = 'middle'; ch.getDatasetMeta(0).data.forEach((b, i) => ctx.fillText(U.qty(top[i].qty) + ' · ' + Math.round(top[i].qty / total * 100) + ' %', b.x + 6, b.y)); ctx.restore(); } }]
+    });
   },
 
 
@@ -911,12 +955,8 @@ const Stats = {
   },
 
   _salesAgg() {
-    const period = this.salesPeriod || 'all';
-    const now = Date.now();
-    const d0 = new Date();
-    const cut = new Date(d0.getFullYear(), d0.getMonth() - 11, 1).getTime();   // 12 derniers mois = 12 mois calendaires, comme la Compta
-    const yearStart = new Date(d0.getFullYear(), 0, 1).getTime(), lyStart = new Date(d0.getFullYear() - 1, 0, 1).getTime();
-    const inPeriod = (ts) => period === 'all' ? true : period === '12m' ? ts >= cut : period === 'lastyear' ? ts >= lyStart && ts < yearStart : ts >= yearStart;
+    const R = this._range(this.salesPeriod);
+    const inPeriod = (ts) => ts >= R.from && ts <= R.to;
     const metric = this._metric();
     const kind = this.tab === 'sales' ? (this.salesKind || 'all') : 'all';   // filtre Mastication / Accessoires (onglet Ventes seulement)
     const keep = i => kind === 'all' || (kind === 'acc') === (i.kind === 'A');
@@ -981,8 +1021,7 @@ const Stats = {
     dormant.sort((a, b) => (a.last || 0) - (b.last || 0));
     // Frais de livraison sur achats + frais généraux : les MÊMES charges que la Compta (Compta.chargesPeriod), sur la période choisie.
     // Un mois sans vente mais avec une facture reste affiché, pour que le total soit celui de la Compta.
-    const range = { from: period === 'all' ? 0 : period === '12m' ? cut : period === 'lastyear' ? lyStart : yearStart, to: period === 'lastyear' ? yearStart - 1 : now };
-    const charges = Compta.chargesPeriod(range.from, range.to);
+    const charges = Compta.chargesPeriod(R.from, Math.min(R.to, Date.now()));
     Object.keys(charges.byMonth).forEach(k => { if (!monthMap[k]) monthMap[k] = { key: k, ca: 0, caAcc: 0, cogs: 0, articles: 0, nSales: 0, fee: 0, shipFee: 0, shipping: 0, boxCost: 0, eventFee: 0, partner: 0 }; });
     const months = Object.values(monthMap).sort((a, b) => a.key < b.key ? -1 : 1);
     const vatRate = U.num(S.vatRate);
@@ -1205,7 +1244,41 @@ const Stats = {
     const d = Compta.data(months), ks = new Set(months);
     const sales = (Store.state.sales || []).filter(s => !s.cancelled && ks.has(U.monthKey(s.ts)));
     const charges = Compta.chargesPeriod(months[0] + '-01', months[months.length - 1] + '-31');
-    return { ...d, sales, act: Pricing.activityPnL(sales, months, charges) };
+    return { ...d, sales, act: Pricing.activityPnL(sales, months, charges), ship: this._shipStats(sales) };
+  },
+  /* Frais d'envoi (2026-12-12, Antho : « sur combien de commandes je paye des frais d'envoi, combien ça me coûte en moyenne, combien d'envois »).
+     Une commande est « expédiée » si elle a un coût d'envoi payé (shippingCost) ou un port encaissé (shippingFeeCollected). */
+  _shipStats(sales) {
+    const r = { nSales: sales.length, nShipped: 0, nPaid: 0, nCharged: 0, cost: 0, collected: 0, byMonth: {} };
+    sales.forEach(s => {
+      const c = U.num(s.shippingCost), f = U.num(s.shippingFeeCollected);
+      if (!(c > 0) && !(f > 0)) return;
+      r.nShipped++; r.cost += c; r.collected += f;
+      if (c > 0) r.nPaid++;
+      if (f > 0) r.nCharged++;
+      const m = r.byMonth[U.monthKey(s.ts)] || (r.byMonth[U.monthKey(s.ts)] = { n: 0, cost: 0, collected: 0 });
+      m.n++; m.cost += c; m.collected += f;
+    });
+    r.avgCost = r.nPaid ? r.cost / r.nPaid : 0;
+    r.net = r.collected - r.cost;                         // négatif = tu avances une partie des frais
+    r.share = r.nSales ? r.nShipped / r.nSales : 0;       // part des commandes envoyées
+    r.recovered = r.cost ? r.collected / r.cost : 0;      // part des frais refacturée aux clients
+    return r;
+  },
+  _shipHTML(sh) {
+    if (!sh.nShipped) return '';
+    const pc = v => Math.round(v * 100) + ' %';
+    return `<div class="card sensitive mt"><h2>📮 Frais d'envoi</h2>
+      <p class="muted help">Sur ${sh.nSales} vente(s) de la période, <b>${sh.nShipped}</b> ont été expédiées (${pc(sh.share)}). « Port encaissé » = ce que le client t'a payé pour la livraison ; « coût payé » = ce que le transporteur t'a facturé.</p>
+      <div class="grid c4">
+        <div class="kpi"><div class="v">${sh.nShipped}</div><div class="l">Envois (${pc(sh.share)} des ventes)</div></div>
+        <div class="kpi bad"><div class="v">${U.eur(sh.cost)}</div><div class="l">Coût payé · ${sh.nPaid} commande(s)</div></div>
+        <div class="kpi"><div class="v">${U.eur(sh.avgCost)}</div><div class="l">Coût moyen par envoi</div></div>
+        <div class="kpi ${sh.net >= 0 ? 'good' : 'bad'}"><div class="v">${U.eur(sh.net)}</div><div class="l">Port encaissé − coût payé</div></div>
+      </div>
+      <p class="muted help mb0 mt" style="font-size:.85rem;">Port facturé au client sur <b>${sh.nCharged}</b> envoi(s) : ${U.eur(sh.collected)} encaissés, soit ${pc(sh.recovered)} de tes frais d'envoi. Les ${sh.nShipped - sh.nCharged} autre(s) sont livrées à tes frais.</p>
+      <div style="position:relative;height:240px;" class="mt"><canvas id="shipChart"></canvas></div>
+    </div>`;
   },
   setMoneyView(v) { this.moneyView = v === 'result' ? 'result' : 'cash'; this.render(); },
   /* Postes de sortie de chaque lecture : [libellé, couleur, valeur(m)] */
@@ -1225,6 +1298,19 @@ const Stats = {
       ['Stands, déplacements, repas', C[6], m => m.eventFee],
       ['Cotisations URSSAF', C[4], m => m.cotis]
     ];
+  },
+  /* Résumé sous la cascade : total des frais (rouge) face au bénéfice (vert), en % des revenus (2026-12-12). */
+  _splitHTML(T) {
+    const rev = T.ca + T.shipFee; if (!(rev > 0)) return '';
+    const frais = rev - T.net, pf = Math.max(0, Math.min(100, Math.round(frais / rev * 100))), pb = T.net >= 0 ? 100 - pf : 0;
+    return `<div class="mt" style="border-top:1px solid var(--line,rgba(128,128,128,.25));padding-top:12px;">
+      <div style="display:flex;height:26px;border-radius:13px;overflow:hidden;" role="img" aria-label="Frais ${pf} % des revenus, bénéfice ${pb} %">
+        <div style="width:${pf}%;background:#c0564a;"></div><div style="width:${pb}%;background:#4a7c59;"></div></div>
+      <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;">
+        <div><b style="color:#c0564a;">● Frais : ${U.eur(frais)}</b><br><span class="muted">${pf} % de tes revenus</span></div>
+        <div style="text-align:right;"><b style="color:#4a7c59;">● Bénéfice : ${U.eur(T.net)}</b><br><span class="muted">${T.net >= 0 ? pb : Math.round(T.net / rev * 100)} % de tes revenus</span></div>
+      </div>
+      <p class="muted help mb0" style="font-size:.8rem;margin-top:6px;">Frais = tout ce qui est en rouge dans la cascade (marchandises, frais de vente, cotisations, frais généraux, matériel). Pour 1 € encaissé, il te reste ${U.eur(T.net / rev)}.</p></div>`;
   },
   renderMoney() {
     const g = this._moneyAgg(), T = g.T, view = this.moneyView === 'result' ? 'result' : 'cash';
@@ -1263,6 +1349,7 @@ const Stats = {
         <div class="card sensitive"><h2>🧮 Où passe ton chiffre d'affaires</h2>
           <p class="muted help">Sur la période : on part de tes revenus, chaque barre retire un poste, la dernière est ce qu'il te reste.</p>
           <div style="position:relative;height:300px;"><canvas id="moneyWaterfallChart"></canvas></div>
+          ${this._splitHTML(T)}
         </div>
         <div class="card sensitive"><h2>📊 Rentabilité par activité</h2>
           <p class="muted help">Mastication (achat-revente) face aux accessoires (fait main). Frais et charges communs répartis au prorata du CA. Mastication + accessoires = ${U.eur(T.net)}, le bénéfice net de la période.</p>
@@ -1284,6 +1371,8 @@ const Stats = {
           </tbody></table>
         </div>
       </div>` : ''}
+
+      ${this._shipHTML(g.ship)}
 
       ${this._coeffTrackHTML(agg)}
 
@@ -1370,6 +1459,18 @@ const Stats = {
         scales: { x: { ticks: { color: textColor } }, y: { ticks: { color: textColor, callback: eurTick } } } }
     });
 
+    const sc = document.getElementById('shipChart');
+    if (sc && g.ship.nShipped) {
+      const sm = ms;
+      this._charts.ship = new Chart(sc, {
+        type: 'bar',
+        data: { labels: sm.map(k => this._monthKeyLabel(k)), datasets: [
+          { label: 'Coût payé (transporteur)', data: sm.map(k => r2((g.ship.byMonth[k] || {}).cost || 0)), backgroundColor: BAD },
+          { label: 'Port encaissé (clients)', data: sm.map(k => r2((g.ship.byMonth[k] || {}).collected || 0)), backgroundColor: OK_L }] },
+        options: { maintainAspectRatio: false, plugins: { legend, tooltip: { callbacks: { label: c => ` ${c.dataset.label} : ${U.eur(c.parsed.y)}`, footer: items => { const m = g.ship.byMonth[sm[items[0].dataIndex]]; return m ? m.n + ' envoi(s)' : ''; } } } },
+          scales: { x: { ticks: { color: textColor, maxRotation: 60, font: { size: 10 } } }, y: { beginAtZero: true, ticks: { color: textColor, callback: eurTick } } } }
+      });
+    }
     this._drawChannel(agg, textColor);
     this._drawCoeffTrack(agg, textColor);
   },

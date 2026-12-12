@@ -94,13 +94,16 @@ const Compta = {
   },
   mk(ts) { return U.monthKey(ts); },
   monthLabel(k) { const [y, m] = k.split('-'); return ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][+m - 1] + ' ' + y; },
-  /* period : 'year' | 'lastyear' | '12m' | 'all' (par défaut : celle de la page Compta ; la page Statistiques passe la sienne) */
+  /* period : 'year' | 'lastyear' | '12m' | 'mN' (N derniers mois) | 'y:AAAA' | 'all' (par défaut : celle de la page Compta ; la page Statistiques passe la sienne) */
   _months(period) {
     const per = period || this.f.period;
     const now = new Date(), cur = now.getFullYear() * 12 + now.getMonth(), key = i => Math.floor(i / 12) + '-' + String(i % 12 + 1).padStart(2, '0');
     let a = cur - now.getMonth(), b = cur;   // cette année
+    const ym = /^y:(\d{4})$/.exec(per || ''), mm = /^m(\d{1,2})$/.exec(per || '');
     if (per === 'lastyear') { a -= 12; b = a + 11; }
     else if (per === '12m') { a = cur - 11; }
+    else if (mm) { a = cur - (+mm[1] - 1); }                                  // « N derniers mois » = N mois calendaires, mois courant compris
+    else if (ym) { a = +ym[1] * 12; b = Math.min(a + 11, cur); }              // une année précise (jamais au-delà du mois courant)
     else if (per === 'all') {
       const ds = [].concat((Store.state.sales || []).filter(s => !s.cancelled).map(s => this.mk(s.ts)), (Achats.list() || []).map(p => String(p.date).slice(0, 7))).filter(x => /^\d{4}-\d{2}$/.test(x)).sort();
       if (ds.length) { const [y, m] = ds[0].split('-'); a = +y * 12 + (+m - 1); }
