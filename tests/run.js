@@ -1197,7 +1197,29 @@ function t49() {
   eq('49 deux lots en stock général : laissé à choisir', run(`Ventes.cart[0].lotId`), '');
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 50. FAIBLE STOCK : tri par statut des blocs produit (2026-12-12) ══════════
+   Niveaux : stock 0 → Rupture (0) ; 0 < stock ≤ seuil → Stock faible (1) ; au-dessus → OK (2).
+   A = 2 ruptures (moyenne 0) ; B = 1 rupture + 1 faible (0,5) ; C = 1 rupture + 3 faibles (0,75) ; D = 1 faible (1) ; E = 1 OK (2).
+   Attendu croissant : A, B, C, D, E ; dans B la rupture passe devant le stock faible même si elle venait après. Décroissant : l'inverse. */
+function t50() {
+  reset();
+  const row = (produit, variante, s) => ({ produit, variante, s, m: 5 });
+  const mk = () => [
+    { rows: [row('Dinde', 'S', 1)] },
+    { rows: [row('Bâton', 'S', 1), row('Bâton', 'M', 0)] },
+    { rows: [row('Cerf', 'S', 2), row('Cerf', 'M', 0), row('Cerf', 'L', 1), row('Cerf', 'XL', 3)] },
+    { rows: [row('Élan', 'S', 9)] },
+    { rows: [row('Agneau', 'S', 0), row('Agneau', 'M', 0)] }
+  ];
+  sandbox.__g = mk();
+  eq('50 niveaux rupture / faible / OK', run(`[Stock._faibleLevel(0, 5), Stock._faibleLevel(5, 5), Stock._faibleLevel(6, 5)]`), [0, 1, 2]);
+  eq('50 tri croissant : tout rupture, mixtes, faible, OK', run(`Stock._faibleSortGroups(__g, 1, r => Stock._faibleLevel(r.s, r.m)).map(g => g.rows[0].produit)`), ['Agneau', 'Bâton', 'Cerf', 'Dinde', 'Élan']);
+  eq('50 dans un bloc mixte : rupture en tête', run(`__g.find(g => g.rows[0].produit === 'Bâton').rows.map(r => r.variante)`), ['M', 'S']);
+  sandbox.__g = mk();
+  eq('50 tri décroissant : l\'inverse', run(`Stock._faibleSortGroups(__g, -1, r => Stock._faibleLevel(r.s, r.m)).map(g => g.rows[0].produit)`), ['Élan', 'Dinde', 'Cerf', 'Bâton', 'Agneau']);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
