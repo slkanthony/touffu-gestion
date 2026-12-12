@@ -567,9 +567,112 @@ const WooCmd = {
     try {
       const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'rattraper', jours: 30 } });
       if (error || !data || !data.ok) { U.toast('Rattrapage impossible : ' + ((data && data.error) || (error && error.message) || 'erreur inconnue'), true); return; }
+      const m = await this.autoLink();   // AVANT sync() : une commande rapprochée d'une vente ne redevient pas un panier en attente
       await this.sync();
-      U.toast(`Site relu : ${data.n} commande${data.n > 1 ? 's' : ''} des 30 derniers jours vérifiée${data.n > 1 ? 's' : ''}.`);
+      U.toast(`Site relu : ${data.n} commande${data.n > 1 ? 's' : ''} des 30 derniers jours vérifiée${data.n > 1 ? 's' : ''}.` + (m.linked ? ` ${m.linked} vente${m.linked > 1 ? 's' : ''} rapprochée${m.linked > 1 ? 's' : ''} de sa commande.` : ''));
+      if (m.linked) setTimeout(() => U.toast('🔗 ' + m.lines.join(' · ')), 2600);
     } catch (e) { U.toast('Rattrapage impossible : ' + (e.message || e), true); }
+  },
+
+  /* ---------- Rapprochement automatique ventes ↔ commandes du site (Antho 2026-12-12) ----------
+     Au rattrapage, chaque commande du site pas encore liée à une vente est comparée aux ventes « en ligne » sans n° de commande :
+     même client (nom approché : accents, casse, ordre des mots, petite faute), même montant (à 5 centimes près, avec ou sans le port)
+     et date à ± 3 jours. Une seule vente possible → liée toute seule (comme si le n° avait été tapé dans sa fiche) ;
+     plusieurs → Antho choisit ; aucune → rien ne change. */
+  MATCH_DAYS: 3, MATCH_TOL: 0.05,
+  _words(s) { return this._nk(s).split(' ').filter(w => w.length > 1); },
+  _lev(a, b) {
+    if (a === b) return 0;
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  },
+  /* Deux noms désignent-ils le même client ? « Julie Martin » = « MARTIN julie » = « Julie Martn » = « Julie » (prénom seul) */
+  sameName(a, b) {
+    const A = this._words(a), B = this._words(b);
+    if (!A.length || !B.length) return false;
+    const close = (x, y) => x === y || (Math.min(x.length, y.length) >= 4 && this._lev(x, y) <= (Math.min(x.length, y.length) >= 7 ? 2 : 1));
+    const [S, L] = A.length <= B.length ? [A, B] : [B, A];
+    return S.every(w => L.some(v => close(w, v)));
+  },
+  sameAmount(s, o) {
+    const t = U.num(s.total), ot = U.num(o.total), ship = U.num(o.shipping_total), tol = this.MATCH_TOL;
+    return [ot - ship, ot].some(v => Math.abs(t - v) <= tol) || Math.abs(t + U.num(s.shippingFeeCollected) - ot) <= tol;
+  },
+  sameDate(s, o) {
+    const d = Date.parse(o.date || ''); if (!isFinite(d)) return false;
+    return Math.abs(U.num(s.ts) - d) <= this.MATCH_DAYS * 86400000;
+  },
+  _orderName(o) {
+    const b = o.billing || {}, sh = o.shipping || {};
+    return [(String(b.first_name || '') + ' ' + String(b.last_name || '')).trim(), (String(sh.first_name || '') + ' ' + String(sh.last_name || '')).trim()].filter(Boolean);
+  },
+  /* Pur calcul : commandes × ventes → { auto: [{ o, s }], choose: [{ o, list: [ventes] }] }.
+     Ventes candidates : en ligne, pas annulées, sans n° de commande. Commandes : pas annulées / remboursées, pas déjà liées à une vente.
+     Vente sans nom de client : candidate seulement au choix (montant + date), jamais liée toute seule. */
+  matchOrders(orders, sales) {
+    const kind = s => (typeof Ventes !== 'undefined' && Ventes._saleKind) ? Ventes._saleKind(s) : (s.channel === 'online' ? 'online' : 'direct');
+    const linked = new Set(); (sales || []).forEach(s => { if (s.wooId) linked.add('i' + s.wooId); if (s.wooOrder) linked.add('n' + s.wooOrder); });
+    const pool = (sales || []).filter(s => !s.cancelled && !s.wooId && !s.wooOrder && kind(s) === 'online');
+    const list = (orders || []).filter(o => o && o.id && !this.KO_STATUS.includes(o.status) && !linked.has('i' + o.id) && !linked.has('n' + String(o.number || o.id)));
+    const cand = list.map(o => {
+      const names = this._orderName(o), fit = pool.filter(s => this.sameAmount(s, o) && this.sameDate(s, o));
+      const strong = fit.filter(s => names.some(n => this.sameName(s.customerName, n)));
+      const weak = fit.filter(s => !String(s.customerName || '').trim());
+      return { o, strong, weak };
+    });
+    const uses = new Map(); cand.forEach(c => c.strong.forEach(s => uses.set(s, (uses.get(s) || 0) + 1)));
+    const auto = [], taken = new Set();
+    cand.forEach(c => { if (c.strong.length === 1 && uses.get(c.strong[0]) === 1) { auto.push({ o: c.o, s: c.strong[0] }); taken.add(c.strong[0]); c.done = true; } });
+    const choose = cand.filter(c => !c.done).map(c => ({ o: c.o, list: c.strong.concat(c.weak).filter(s => !taken.has(s)) })).filter(c => c.list.length);
+    return { auto, choose };
+  },
+  /* Lie la vente à la commande : mêmes compléments que le n° tapé dans la fiche (client, port, réf. Boxtal, code), commande marquée traitée
+     (elle ne deviendra pas un panier) et panier en attente déjà créé pour elle retiré (doublon de la vente). Annulable par le journal. */
+  async _linkSale(s, o) {
+    const snap = Store.snapshot('sales', s);
+    const done = this.applyToSale(s, o);
+    Store.commitSnapshot(snap, 'vente', `Commande du site n° ${s.wooOrder} rapprochée automatiquement — ${U.frDateTime(s.ts)}${done.length ? ' : ' + done.join(', ') : ''}`);
+    try { await Store.sb.from('woo_commandes').update({ traite: true, traite_at: new Date().toISOString() }).eq('id', o.id).eq('traite', false); } catch (e) {}
+    const rec = this._recOf(o.id);
+    if (rec) {
+      const i = Store.state.baskets.indexOf(rec);
+      if (i >= 0) { Store.state.baskets.splice(i, 1); Store.log('panier', `Commande site n° ${rec.woo.number || o.id} déjà saisie en vente — panier retiré (${rec.name})`, { type: 'restoreItem', data: Store.snapshot('baskets', rec) }); }
+    }
+    return `n° ${s.wooOrder} → ${s.customerName || 'vente'} du ${U.frDateTime(s.ts)}`;
+  },
+  /* Plusieurs ventes possibles pour une commande : Antho choisit (ou « aucune »). Renvoie la vente choisie ou null. */
+  async _pick(o, list) {
+    this._picked = -1;
+    const name = this._orderName(o)[0] || '—';
+    const ok = await U.ask({ title: `🔗 Commande du site n° ${U.esc(o.number || o.id)}`, okLabel: 'Lier à cette vente', cancelLabel: 'Aucune, passer',
+      html: `<p style="margin:0 0 8px;"><b>${U.esc(name)}</b> · ${U.eur(U.num(o.total))} · ${U.esc(U.frDateTime(Date.parse(o.date)))}</p>
+        <p class="muted" style="margin:0 0 8px;font-size:.85rem;">Plusieurs ventes peuvent correspondre. Laquelle est cette commande ?</p>
+        ${list.map((s, i) => `<label class="frow" style="gap:8px;align-items:center;padding:6px 0;cursor:pointer;"><input type="radio" name="wooPick" onchange="WooCmd._picked=${i}"> ${U.esc(s.customerName || 'Sans nom')} · ${U.eur(U.num(s.total))} · ${U.esc(U.frDateTime(s.ts))}</label>`).join('')}` });
+    return ok && this._picked >= 0 ? list[this._picked] : null;
+  },
+  /* Lit les commandes rangées (rattrapage + notifications), rapproche, et enregistre. → { linked, lines } */
+  async autoLink() {
+    const res = { linked: 0, lines: [] };
+    if (!this._can()) return res;
+    const { data, error } = await Store.sb.from('woo_commandes').select('id,status,data').order('id', { ascending: false }).limit(500);
+    if (error || !data) return res;
+    const since = Date.now() - 40 * 86400000;
+    const orders = data.map(r => Object.assign({}, r.data || {}, { id: r.id, status: r.status || (r.data || {}).status })).filter(o => Date.parse(o.date || '') >= since);
+    const m = this.matchOrders(orders, Store.state.sales || []);
+    for (const a of m.auto) { res.lines.push(await this._linkSale(a.s, a.o)); res.linked++; }
+    for (const c of m.choose) {
+      const list = c.list.filter(s => !s.wooOrder);   // une vente choisie juste avant n'est plus proposée
+      if (!list.length) continue;
+      const s = await this._pick(c.o, list);
+      if (s) { res.lines.push(await this._linkSale(s, c.o)); res.linked++; }
+    }
+    if (res.linked) { Store.save('sales', 'clients', 'baskets', 'journal'); if (typeof App !== 'undefined' && App.rerender) App.rerender(); }
+    return res;
   },
 
   /* ---------- Vente déjà saisie + n° de commande tapé dans sa fiche → synchro de CETTE commande (Antho 2026-12-12) ----------
@@ -652,7 +755,7 @@ const WooCmd = {
       ${this.lastErr ? `<p class="warn-txt">⚠️ Liaison indisponible : ${U.esc(this.lastErr)}.</p>` : this.lastRun ? `<p class="muted">Dernière vérification : ${U.frDateTime(this.lastRun)}.</p>` : ''}
       <div class="frow" style="gap:8px;flex-wrap:wrap;">
         <button class="btn-ghost btn-sm fit" onclick="WooCmd.sync().then(() => App.rerender())">↻ Vérifier maintenant</button>
-        <button class="btn-ghost btn-sm fit" onclick="WooCmd.rattraper()" title="Relit les commandes des 30 derniers jours sur le site, au cas où une notification se serait perdue">⏮ Rattraper les 30 derniers jours</button>
+        <button class="btn-ghost btn-sm fit" onclick="WooCmd.rattraper()" title="Relit les commandes des 30 derniers jours sur le site (au cas où une notification se serait perdue) et rapproche chaque commande de la vente déjà saisie : même client, même montant, date à ± 3 jours">⏮ Rattraper les 30 derniers jours</button>
         <button class="btn-cta btn-sm fit" onclick="App.go('paniers')">Voir les paniers en attente</button>
       </div>
       <h2 style="margin-top:18px;">📦 Stock de l'appli → site</h2>
