@@ -987,8 +987,38 @@ const Ventes = {
     const snap = Store.snapshot('sales', s);
     if (v) { s.wooOrder = v; s.wooId = v; } else { delete s.wooOrder; delete s.wooId; }
     const entry = Store.commitSnapshot(snap, 'vente', `Commande du site — ${U.frDateTime(s.ts)} : ${v || 'retirée'}`);
-    U.toast('Numéro de commande du site enregistré.', false, entry.id);
     Store.save('sales');
+    if (v && typeof WooCmd !== 'undefined' && WooCmd._can()) this.syncWooOrder(id);   // n° saisi → synchro de la commande (2026-12-12)
+    else U.toast('Numéro de commande du site enregistré.', false, entry.id);
+  },
+  /* Relit la commande du site de la vente et complète la fiche (client, port payé, réf. Boxtal, code) : à la saisie du n° ou par le bouton 🔄 (2026-12-12). */
+  _wooSyncing: {},
+  async syncWooOrder(id) {
+    const s0 = Store.state.sales.find(x => x.id === id); if (!s0 || !s0.wooOrder || this._wooSyncing[id]) return;
+    const num = s0.wooOrder;
+    this._wooSyncing[id] = true;
+    const tag = document.querySelector(`[data-woo-sync="${id}"]`);
+    if (tag) { tag.innerHTML = '⏳ Synchro…'; tag.classList.add('muted'); }
+    let r;
+    try { r = await WooCmd.fetchOrder(num); } catch (e) { r = { error: String(e && e.message || e) }; }
+    finally { delete this._wooSyncing[id]; }
+    const s = Store.state.sales.find(x => x.id === id);
+    if (!s || s.wooOrder !== num) { this.render(); return; }   // vente supprimée ou n° changé pendant la lecture
+    if (!r.order) {
+      this.render();
+      U.toast(r.notFound ? `Commande n° ${num} introuvable sur le site : vérifie le numéro (il reste enregistré).` : `Numéro enregistré, mais synchro impossible : ${r.error}`, true);
+      return;
+    }
+    const o = r.order, snap = Store.snapshot('sales', s);
+    const done = WooCmd.applyToSale(s, o);
+    const entry = Store.commitSnapshot(snap, 'vente', `Commande du site n° ${s.wooOrder} synchronisée — ${U.frDateTime(s.ts)}${done.length ? ' : ' + done.join(', ') : ''}`);
+    Store.save('sales', 'clients');
+    this.render();
+    const other = Store.state.sales.find(x => x !== s && !x.cancelled && String(x.wooOrder || '') === String(s.wooOrder));
+    const pend = WooCmd._recOf(o.id);
+    U.toast(`✓ Commande n° ${s.wooOrder} trouvée sur le site (${U.eur(U.num(o.total))}${o.status ? ', ' + ({ completed: 'terminée', processing: 'en cours', 'on-hold': 'en attente', cancelled: 'annulée', refunded: 'remboursée', pending: 'paiement en attente', failed: 'échouée' }[o.status] || o.status) : ''})` + (done.length ? ' : ' + done.join(', ') + '.' : ' : rien à compléter.'), false, entry.id);
+    if (other) setTimeout(() => U.toast(`⚠️ Cette commande est déjà liée à une autre vente (${U.frDateTime(other.ts)}) : doublon ?`, true), 1500);
+    else if (pend) setTimeout(() => U.toast(`⚠️ Un panier en attente existe aussi pour cette commande (${pend.name}) : supprime-le s'il fait doublon.`, true), 1500);
   },
   setBoxtalRef(id, val) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
@@ -1443,7 +1473,7 @@ const Ventes = {
           ${s.delivery === 'livraison' ? field('Port client', `<span class="badge ${s.shippingChargedToCustomer ? 'info' : 'warn'}" style="cursor:pointer;" title="Cliquer pour changer" onclick="Ventes.toggleShippingCharged('${s.id}')">${s.shippingChargedToCustomer ? `✅ Facturé (${U.eur(s.shippingFeeCollected)})` : '❌ Offert'}</span>`) : ''}
           ${s.delivery === 'livraison' ? field('Frais d\'envoi', this._shipField(s, 'width:130px;')) : ''}
           ${s.delivery === 'livraison' && !s.cancelled ? field('Suivi Boxtal', `<span class="bx-field"><input type="text" value="${U.esc(s.boxtalRef || '')}" placeholder="réf. d'envoi" style="width:150px;" onchange="Ventes.setBoxtalRef('${s.id}',this.value)"><button class="btn-ghost btn-sm" onclick="Ventes.showTracking('${s.id}')" title="Étapes du colis, statut et référence, lus chez Boxtal">📦 Suivi</button></span>`) : ''}
-          ${s.wooOrder || this._saleKind(s) === 'online' ? field('Commande du site', `<input type="text" inputmode="numeric" value="${U.esc(s.wooOrder || '')}" placeholder="n° commande" style="width:110px;" onchange="Ventes.setWooOrder('${s.id}',this.value)" title="Numéro de commande WooCommerce (ex. 115316). Vide = retirer le lien.">${s.wooOrder ? ' ' + WooCmd.linkBtn(s.wooId || s.wooOrder) : ''}`) : ''}
+          ${s.wooOrder || this._saleKind(s) === 'online' ? field('Commande du site', `<input type="text" inputmode="numeric" value="${U.esc(s.wooOrder || '')}" placeholder="n° commande" style="width:110px;" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" onchange="Ventes.setWooOrder('${s.id}',this.value)" title="Numéro de commande WooCommerce (ex. 115316) : à la validation, la commande est relue sur le site et complète la vente (client, port, réf. Boxtal, code). Vide = retirer le lien.">${s.wooOrder ? ' ' + WooCmd.linkBtn(s.wooId || s.wooOrder) + (WooCmd._can() ? ` <button class="btn-ghost btn-sm" onclick="Ventes.syncWooOrder('${s.id}')" title="Relire cette commande sur le site et compléter la vente">🔄</button>` : '') : ''}<span data-woo-sync="${s.id}" style="font-size:.8rem;margin-left:6px;">${this._wooSyncing[s.id] ? '⏳ Synchro…' : ''}</span>`) : ''}
           ${this._isRealEvent(s) ? field('Frais stand', `<input type="number" step="0.01" min="0" value="${U.num(s.eventFee)}" style="width:80px;" onchange="Ventes.setEventFee('${s.id}',this.value)">`) : ''}
           ${this._isRealEvent(s) ? field('Repas', `<input type="number" step="0.01" min="0" value="${U.num(s.mealFee)}" style="width:80px;" onchange="Ventes.setMealFee('${s.id}',this.value)">`) : ''}
           ${this._isRealEvent(s) ? field('Déplacement', `<span class="sensitive" title="Détail km / carburant / péages : bouton 🎪 Modifier">${U.eur(s.travelCost)}</span>`) : ''}

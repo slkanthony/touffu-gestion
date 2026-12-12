@@ -572,6 +572,56 @@ const WooCmd = {
     } catch (e) { U.toast('Rattrapage impossible : ' + (e.message || e), true); }
   },
 
+  /* ---------- Vente déjà saisie + n° de commande tapé dans sa fiche → synchro de CETTE commande (Antho 2026-12-12) ----------
+     Pour les ventes faites avant l'intégration (ou que le rattrapage ne transforme pas en panier : commande déjà « Terminée »). */
+  async _invoke(body) {
+    const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body });
+    if (data) return data;
+    let d = null; try { if (error && error.context && typeof error.context.json === 'function') d = await error.context.json(); } catch (e) {}
+    return d || { ok: false, error: (error && error.message) || 'erreur inconnue' };
+  },
+  /* Commande n° num : lue sur le site (Edge Function, action « commande »), sinon dans la table woo_commandes (commandes déjà reçues / rattrapées).
+     → { order } | { notFound: true } | { error } */
+  async fetchOrder(num) {
+    num = String(num || '').trim().replace(/^#/, '');
+    if (!/^\d{1,12}$/.test(num)) return { error: 'numéro invalide' };
+    let res;
+    try { res = await this._invoke({ action: 'commande', numero: num }); } catch (e) { res = { ok: false, error: String(e && e.message || e) }; }
+    if (res && res.ok && res.order) return { order: res.order };
+    try {
+      const { data } = await Store.sb.from('woo_commandes').select('data').or(`id.eq.${num},data->>number.eq.${num}`).limit(1);
+      if (data && data[0] && data[0].data) return { order: data[0].data };
+    } catch (e) {}
+    return res && res.notFound ? { notFound: true } : { error: (res && res.error) || 'erreur inconnue' };
+  },
+  /* Complète la vente avec la commande (pur calcul + fiche client) : lien, client (vide seulement), fiche client (champs vides),
+     port payé par le client (vente en livraison), référence Boxtal et code promo (s'ils sont vides). Articles et total ne bougent jamais.
+     Renvoie la liste lisible de ce qui a été rempli. */
+  applyToSale(s, o) {
+    const done = [];
+    s.wooOrder = String(o.number || o.id); if (o.id) s.wooId = o.id;
+    const b = o.billing || {}, sh = o.shipping || {};
+    const full = (String(b.first_name || sh.first_name || '').trim() + ' ' + String(b.last_name || sh.last_name || '').trim()).trim() || String(b.email || '').trim();
+    const hadName = !!String(s.customerName || '').trim();
+    if (full || hadName) {
+      const c = this._client(hadName ? s.customerName : full, o);
+      if (!hadName && c) { s.customerName = c.name; done.push('client ' + c.name); }
+    }
+    if (s.delivery === 'livraison') {
+      const ship = Math.round(U.num(o.shipping_total) * 100) / 100;
+      if (ship !== U.num(s.shippingFeeCollected) || (ship > 0) !== !!s.shippingChargedToCustomer) {
+        s.shippingChargedToCustomer = ship > 0; s.shippingFeeCollected = ship;
+        done.push(ship > 0 ? 'port client ' + U.eur(ship) : 'port offert');
+      }
+    }
+    if (!String(s.boxtalRef || '').trim() && typeof Ship !== 'undefined') { const bx = Ship.boxtalPick(o.boxtal || []); if (bx) { s.boxtalRef = bx; done.push('réf. Boxtal ' + bx); } }
+    if (!String(s.discountCode || '').trim()) {
+      const code = this._code(o.coupons);
+      if (code) { s.discountCode = code; if (typeof Partners !== 'undefined') Partners.stamp(s); done.push('code ' + code); }
+    }
+    return done;
+  },
+
   /* Vente d'une commande du site validée dans l'appli → proposer de la passer « Terminée » sur WooCommerce (Antho 2026-12-09).
      Toujours une question : WooCommerce envoie au client l'email « commande terminée ». Attend qu'aucune autre fenêtre ne soit ouverte. */
   askComplete(id, number) {
