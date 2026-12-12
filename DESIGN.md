@@ -178,6 +178,8 @@ Objectif : une appli **vivante**, sans être agitée.
 - **Camemberts** : remplacés par des **anneaux** fins avec le total au centre (`U.donutCenter`). Au-delà de 8 parts, les 7 plus grosses + une part **« Autres (n) »** (`U.donutTop`, détail dans l'infobulle). La légende affiche le **%** de chaque part.
 - **Style commun automatique** (plugin `touffuStyle` dans `js/ui-glass.js`, appliqué à tous les graphiques, rien à refaire par page) : anneau `cutout` 72 %, parts espacées aux coins arrondis, ombre douce ; barres en **dégradé** de leur couleur, coins arrondis (10), épaisseur max 34 px, sans grille sur l'axe des catégories.
 - Chaque graphique est **dans une carte**, avec un titre, un sous-titre (période) et, si utile, un sélecteur de période en pilule (`Semaine / Mois / Année`) en haut à droite.
+- **Comparer des entrées et des sorties** (Statistiques → Revenus & dépenses, 2026-12-12, Antho : « pas juste des chiffres face à une colonne de chiffres ») : une barre d'entrées (vert clair) à côté d'une pile de sorties par poste, + une courbe pointillée (solde ou bénéfice). Pour « où part l'argent » : cascade horizontale (barres flottantes, montant et % écrits au bout). Un tableau de chiffres reste disponible, mais replié sous le graphique.
+- **Comparer des groupes sur un indicateur** (coeff moyen par viande, bénéfice par événement) : barres horizontales triées, valeur écrite au bout, rouge (`#c0564a`, = `--alerte`) sous le seuil + ligne pointillée du seuil. Pas d'anneau pour un simple comptage déjà montré ailleurs.
 - Mini-courbes (sparklines) dans les cartes KPI pour montrer la tendance sans ouvrir Statistiques.
 - Détruire le graphique précédent avant d'en recréer un (`this._charts[id]?.destroy()`), comme aujourd'hui.
 

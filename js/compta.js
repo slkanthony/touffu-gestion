@@ -94,12 +94,14 @@ const Compta = {
   },
   mk(ts) { return U.monthKey(ts); },
   monthLabel(k) { const [y, m] = k.split('-'); return ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][+m - 1] + ' ' + y; },
-  _months() {
+  /* period : 'year' | 'lastyear' | '12m' | 'all' (par défaut : celle de la page Compta ; la page Statistiques passe la sienne) */
+  _months(period) {
+    const per = period || this.f.period;
     const now = new Date(), cur = now.getFullYear() * 12 + now.getMonth(), key = i => Math.floor(i / 12) + '-' + String(i % 12 + 1).padStart(2, '0');
     let a = cur - now.getMonth(), b = cur;   // cette année
-    if (this.f.period === 'lastyear') { a -= 12; b = a + 11; }
-    else if (this.f.period === '12m') { a = cur - 11; }
-    else if (this.f.period === 'all') {
+    if (per === 'lastyear') { a -= 12; b = a + 11; }
+    else if (per === '12m') { a = cur - 11; }
+    else if (per === 'all') {
       const ds = [].concat((Store.state.sales || []).filter(s => !s.cancelled).map(s => this.mk(s.ts)), (Achats.list() || []).map(p => String(p.date).slice(0, 7))).filter(x => /^\d{4}-\d{2}$/.test(x)).sort();
       if (ds.length) { const [y, m] = ds[0].split('-'); a = +y * 12 + (+m - 1); }
     }
@@ -110,16 +112,7 @@ const Compta = {
     return trimmed.length ? trimmed : out.slice(-1);
   },
   /* amortissement du mois (Achats → liste d'amortissement des Paramètres) : mois exact si l'achat vient d'une facture, sinon année d'achat */
-  _amortFor(k) {
-    const [y, m] = k.split('-').map(Number), idx = y * 12 + m - 1; let t = 0;
-    Pricing.equipItems().forEach(e => {
-      const yrs = U.num(e.years); if (yrs <= 0) return;
-      const monthly = U.num(e.price) / yrs / 12;
-      if (e.buyDate) { const [by, bm] = String(e.buyDate).split('-').map(Number), s = by * 12 + bm - 1; if (idx >= s && idx < s + yrs * 12) t += monthly; }
-      else { const by = U.num(e.buyYear); if (!by || (y >= by && y < by + yrs)) t += monthly; }
-    });
-    return t;
-  },
+  _amortFor(k) { return Pricing.equipAmortFor(k).total; },
   /* CHARGES D'ACHATS qui entrent dans le bénéfice net (SOURCE UNIQUE : Compta, Tableau de bord, Statistiques, rentabilité par activité) :
      · expensed = outillage + frais généraux + équipement sans durée d'amortissement (TTC de la ligne) ;
      · portBuy  = frais de livraison de la facture, au prorata des lignes mastication / matière / consommable (il n'est jamais réparti dans le coût des lots). */
@@ -145,8 +138,8 @@ const Compta = {
     });
     return out;
   },
-  data() {
-    const months = this._months(), M = {}, inSet = new Set(months);
+  data(monthList) {
+    const months = monthList || this._months(), M = {}, inSet = new Set(months);
     months.forEach(k => { M[k] = { labor: 0, inc: 0, incBy: {}, ca: 0, cogs: 0, shipFee: 0, fee: 0, shipping: 0, box: 0, eventFee: 0, partner: 0, cotis: 0, tva: 0, buy: {}, buyPaid: 0, expensed: 0, portBuy: 0, amort: this._amortFor(k), uv: Pricing.uvMaintenanceMonthly(), n: 0 }; });
     (Store.state.sales || []).forEach(s => {
       if (s.cancelled) return; const k = this.mk(s.ts); if (!inSet.has(k)) return;

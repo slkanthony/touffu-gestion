@@ -860,13 +860,7 @@ const App = {
         </div>
       </details>
 
-      <details class="fold dash-section mt" ${this._dashActOpen ? 'open' : ''} ontoggle="App._dashActOpen=this.open">
-        <summary><span>📊 Rentabilité par activité (tout l'historique)</span></summary>
-        <div class="fold-body">
-        <p class="muted help">Mastication (achat-revente) vs accessoires (fait main). Chaque article compte dans son activité ; frais et charges fixes communs répartis au prorata du CA (entretien/amortissement UV → accessoires). La somme des deux = le bénéfice net global.</p>
-        ${(() => { const as = st.sales.filter(x => !x.cancelled); const chg = Compta.chargesPeriod('0000-01-01', '9999-12-31'); const mc = new Set(as.map(x => U.monthKey(x.ts)).concat(Object.keys(chg.byMonth))).size || 1; return Stats._activityTable(Pricing.activityPnL(as, mc, chg)); })()}
-        </div>
-      </details>`}
+      <p class="muted help mt" style="font-size:.82rem;">📊 Revenus face aux dépenses, rentabilité par activité (mastication / accessoires) : <a href="#/stats" onclick="Stats.tab='ca'">Statistiques → Revenus &amp; dépenses</a>.</p>`}
 
 `);
 
