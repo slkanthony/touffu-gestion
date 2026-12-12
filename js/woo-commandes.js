@@ -534,7 +534,7 @@ const WooCmd = {
 
   /* Lien direct vers la commande dans l'administration WordPress (2026-12-12) : ouvre la page de la commande WooCommerce. */
   adminUrl(id) {
-    const base = String((Store.state.settings || {}).wooSiteUrl || 'https://touffu-shop.com').trim().replace(/\/+$/, '');
+    const base = String((Store.state.settings || {}).wooSiteUrl || 'https://www.touffu-shop.com').trim().replace(/\/+$/, '');
     return /^\d+$/.test(String(id || '')) ? `${base}/wp-admin/post.php?post=${id}&action=edit` : '';
   },
   linkBtn(id, cls) {
