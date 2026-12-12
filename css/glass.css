@@ -574,3 +574,14 @@ button.badge.woo-link:hover, button.badge.woo-link:focus-visible { transform: tr
   background-repeat: no-repeat; background-position: right 12px center; background-size: 13px 13px;
 }
 @media (prefers-reduced-motion: reduce) { :root[data-theme] :is(.nsel-panel, .ac-list, .multiselect-panel) { animation: none; } }
+/* ---------- Menus ouverts toujours AU-DESSUS des blocs suivants (2026-12-12, Antho : « quasiment tous les menus déroulants s'affichent sous le bloc ») ----------
+   Chaque carte en verre (backdrop-filter) et chaque bloc de page animé (« rise ») forme sa propre pile d'affichage : le panneau d'un menu
+   maison (<details class="multiselect">, choix de sachet, liste de suggestions) ne peut pas dépasser de sa carte, et la carte SUIVANTE se
+   peint par-dessus. Quand un menu est ouvert, sa carte (et ses blocs parents) passe devant ses voisines ; un pli (details.fold) cesse de
+   couper ce qui dépasse. Reste sous la barre du haut (80) et les fenêtres (100).
+   Les menus <select> (U.nsel), les champs client / suggestions (#clCombo) et les dates sont déjà posés sur <body> : rien à faire pour eux. */
+:root[data-theme] :is(.card, .kpi, details.fold, .glass, .stk-acc-single, main.main > *):not(.inv-bar, .cart):has(details.multiselect[open], details.pack-picker[open], .autocomplete:focus-within, .ac-list:not([style*="static"]):not([style*="none"])) {
+  position: relative; z-index: 70;
+}
+:root[data-theme] .card.inv-bar:has(details.multiselect[open], details.pack-picker[open], .autocomplete:focus-within) { z-index: 70; }
+:root[data-theme] details.fold:has(details.multiselect[open], details.pack-picker[open], .autocomplete:focus-within, .ac-list:not([style*="static"]):not([style*="none"])) { overflow: visible; }
