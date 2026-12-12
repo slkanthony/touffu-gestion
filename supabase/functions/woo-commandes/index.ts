@@ -7,11 +7,13 @@
 //    relit les commandes récentes via l'API REST du site (au cas où un webhook se serait perdu) et les range de la même façon.
 // 3) POST { action: "stock", items: [{ sku, stock }] } envoyé PAR L'APPLI (admin ou équipe) :
 //    retrouve chaque produit / variation du site par son UGS (SKU) et met son stock à jour (gestion du stock activée).
+// 5) POST { action: "suivi", ref } envoyé PAR L'APPLI (admin) : interroge l'API Boxtal (suivi d'un envoi) et renvoie la réponse brute (2026-12-12).
 // 4) POST { action: "terminer", id } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
 //
 // Secrets à définir dans Supabase (Edge Functions → Secrets) :
 //   WOO_WEBHOOK_SECRET  : le « Secret » saisi dans WooCommerce → Réglages → Avancé → Webhooks
 //   WOO_URL             : https://touffu-shop.com   (rattrapage + envoi du stock)
+//   BOXTAL_KEY / BOXTAL_SECRET : clé et secret d'une application API Boxtal v3 (suivi des envois) ; BOXTAL_API (facultatif) = URL de base
 //   WOO_CK / WOO_CS     : clé client / secret client d'une clé API REST en LECTURE/ÉCRITURE (rattrapage + envoi du stock)
 // SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY sont fournis automatiquement par Supabase.
 // Déploiement : la vérification JWT doit être DÉSACTIVÉE (WooCommerce n'envoie pas de jeton Supabase) — voir GUIDE_INSTALLATION.md §7.
@@ -61,6 +63,21 @@ function metaOf(list: any): { k: string; v: string }[] {
   return out.slice(0, 40);
 }
 
+// Champs posés sur la commande par l'extension Boxtal / un suivi d'expédition : on garde les clés et valeurs courtes, telles quelles,
+// pour que l'appli y retrouve la référence d'envoi à interroger (2026-12-12).
+// deno-lint-ignore no-explicit-any
+function boxtalOf(list: any): { k: string; v: string }[] {
+  if (!Array.isArray(list)) return [];
+  const out: { k: string; v: string }[] = [];
+  for (const m of list) {
+    if (!m || typeof m.key !== "string" || !/boxtal|^_?bw_|tracking|shipment|parcel/i.test(m.key)) continue;
+    const raw = m.value;
+    const v = typeof raw === "string" || typeof raw === "number" ? String(raw) : raw ? JSON.stringify(raw) : "";
+    if (v) out.push({ k: m.key.slice(0, 80), v: v.slice(0, 400) });
+  }
+  return out.slice(0, 12);
+}
+
 // On ne garde que ce dont l'appli a besoin (pas de données de paiement).
 // deno-lint-ignore no-explicit-any
 function slim(o: any) {
@@ -77,6 +94,7 @@ function slim(o: any) {
     discount_total: (Number(o.discount_total) || 0) + (Number(o.discount_tax) || 0),
     payment: o.payment_method_title || o.payment_method || "", note: o.customer_note || "",
     meta: metaOf(o.meta_data),   // réponses du questionnaire passées avec la commande
+    boxtal: boxtalOf(o.meta_data),   // références d'expédition posées par l'extension Boxtal (2026-12-12)
     billing: addr(o.billing), shipping: addr(o.shipping),
     // deno-lint-ignore no-explicit-any
     shipping_lines: (o.shipping_lines || []).map((s: any) => ({ method: s.method_title || "", total: (Number(s.total) || 0) + (Number(s.total_tax) || 0) })),
@@ -220,6 +238,22 @@ async function terminer(req: Request, id: unknown) {
   return json({ ok: true, status: o.status });
 }
 
+// Suivi d'un envoi Boxtal (API v3) : l'appli envoie la référence, la fonction ajoute la clé secrète et renvoie la réponse brute.
+async function suivi(req: Request, ref: unknown) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const key = Deno.env.get("BOXTAL_KEY"), secret = Deno.env.get("BOXTAL_SECRET");
+  if (!key || !secret) return json({ ok: false, error: "BOXTAL_KEY / BOXTAL_SECRET non configurés dans Supabase" }, 400);
+  const id = String(ref || "").trim();
+  if (!/^[A-Za-z0-9._:-]{3,80}$/.test(id)) return json({ ok: false, error: "référence d'envoi invalide" }, 400);
+  const base = (Deno.env.get("BOXTAL_API") || "https://api.boxtal.com/shipping/v3.1").replace(/\/$/, "");
+  const r = await fetch(`${base}/shipping-order/${encodeURIComponent(id)}/tracking`, { headers: { Authorization: "Basic " + btoa(key + ":" + secret), Accept: "application/json" } });
+  const txt = await r.text();
+  // deno-lint-ignore no-explicit-any
+  let data: any = null; try { data = JSON.parse(txt); } catch { /* réponse non JSON */ }
+  if (!r.ok) return json({ ok: false, error: `Boxtal a répondu ${r.status}`, detail: txt.slice(0, 300) }, 502);
+  return json({ ok: true, data });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ ok: true, info: "woo-commandes" });
@@ -239,6 +273,7 @@ Deno.serve(async (req) => {
     const body = raw ? JSON.parse(raw) : {};
     if (body.action === "rattraper") return await rattraper(req, Number(body.jours) || 30);
     if (body.action === "stock") return await envoyerStock(req, body.items);
+    if (body.action === "suivi") return await suivi(req, body.ref);
     if (body.action === "terminer") return await terminer(req, body.id);
     return json({ ok: false, error: "requête non reconnue" }, 400);
   } catch (e) {
