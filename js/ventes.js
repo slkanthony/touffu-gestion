@@ -462,7 +462,7 @@ const Ventes = {
     this.source = lines.some(l => l.src === 'event') ? 'event' : 'general'; this.kind = 'M';
     this.cart = lines.map(({ u, qty, price, src, lotId, det }) => { const lot = lotId && !u.vLots ? (u.lots || []).find(l => l.id === lotId && this.lotQtyS(l, src) > 0) : null; return ({ key: u.key, kind: u.kind || 'M', pId: u.pId, vId: u.vId, lotId: lot ? lot.id : '', lotLabel: lot ? (lot.lotNumber || 'sans n°') + (lot.dluo ? ' · ' + U.frDate(lot.dluo) : '') : (u.vLots ? 'pris sur la variante principale' : ''), name: u.name, label: u.label, sku: u.sku, price, qty, src, needLot: u.kind !== 'A' && !u.vLots, ...(u.vLots ? { vLots: u.vLots } : {}), ...(det && det.length ? { det } : {}) }); });
     this._basketOthers = rec.others || []; this._fromComposer = !!rec.fromComposer;
-    this._woo = rec.woo && !rec.woo.cancelled ? { id: rec.woo.id, number: rec.woo.number, ship: U.num(rec.livraison), delivery: rec.mode === 'clickcollect' ? 'clickcollect' : 'livraison',
+    this._woo = rec.woo && !rec.woo.cancelled ? { id: rec.woo.id, number: rec.woo.number, boxtal: rec.woo.boxtal || [], ship: U.num(rec.livraison), delivery: rec.mode === 'clickcollect' ? 'clickcollect' : 'livraison',
       pay: /virement|bacs|transfer/i.test(rec.woo.payment || '') ? 'virement' : /esp[eè]ces|cash|cod/i.test(rec.woo.payment || '') ? 'cash' : 'stripe' } : null;   // commande du site (2026-12-09) : port réellement payé + n° de commande
     this.customerName = rec.name; this._basketId = rec.id; this._pro = rec.kind === 'pro'; this.balOn = rec.balOn !== false; this._devisNo = Devis.no(rec.dv);
     const rp = U.num(rec.reduction); this.discOn = rp > 0; if (rp > 0) this.discPct = rp; this.discCode = rec.reductionCode || ''; this._discAuto = false; this._discFor = Clients.key(rec.name);   // réduction (+ code) du panier → réduction du ticket
@@ -623,7 +623,8 @@ const Ventes = {
     Partners.stamp(sale);   // code partenaire reconnu → lien et % de reversement figés sur la vente
     const ba = this._balApplied(sale.total);
     if (ba) { sale.balanceApplied = ba; Clients.adjustBalance(sale.customerName, -ba, (ba > 0 ? 'Avoir utilisé' : 'Solde réglé') + ' — vente du ' + U.frDate(U.today())); }
-    if (this._woo) sale.wooOrder = this._woo.number;
+    if (this._woo) { sale.wooOrder = this._woo.number; if (this._woo.id) sale.wooId = this._woo.id; }   // wooId : lien « Voir sur WooCommerce » (2026-12-12)
+    if (this._woo && this._woo.boxtal) { const bx = Ship.boxtalPick(this._woo.boxtal); if (bx) sale.boxtalRef = bx; }   // référence d'envoi Boxtal posée sur la commande du site (2026-12-12)
     if (delivery === 'livraison' && this._woo) {   // commande du site : le port vient de la commande, pas du forfait des réglages
       sale.shippingChargedToCustomer = this._woo.ship > 0;
       sale.shippingFeeCollected = this._woo.ship;
@@ -975,6 +976,38 @@ const Ventes = {
   _shipField(s, style) {
     const ht = !!this._shipHT[s.id], k = 1 + U.num(Store.state.settings.vatRate ?? 20) / 100, v = U.num(s.shippingCost), shown = ht ? Math.round(v / k * 100) / 100 : v;
     return `<div class="tax-in" ${style ? `style="${style}"` : ''}><input type="number" step="0.01" min="0" placeholder="0" value="${shown || ''}" onchange="Ventes.setShippingCost('${s.id}',this.value,${ht})"><button type="button" class="tax-tag" data-tax="${ht ? 'HT' : 'TTC'}" title="Clique pour basculer TTC ⇄ HT (le montant est toujours enregistré en TTC)" onmousedown="event.preventDefault()" onclick="event.stopPropagation();Ventes.toggleShipTax('${s.id}',this)">${ht ? 'HT' : 'TTC'}</button></div><div class="muted ship-hint" data-sid="${s.id}" style="font-size:.74rem;margin-top:2px;">${this._shipHint(s)}</div>`;
+  },
+  /* ---------- Suivi Boxtal (2026-12-12) : référence d'envoi gardée sur la vente, étapes lues via l'Edge Function woo-commandes ---------- */
+  setBoxtalRef(id, val) {
+    const s = Store.state.sales.find(x => x.id === id); if (!s) return;
+    const v = String(val || '').trim(); if (v === (s.boxtalRef || '')) return;
+    const snap = Store.snapshot('sales', s);
+    if (v) s.boxtalRef = v; else delete s.boxtalRef;
+    const entry = Store.commitSnapshot(snap, 'vente', `Réf. Boxtal — ${U.frDateTime(s.ts)} : ${v || 'retirée'}`);
+    U.toast('Référence Boxtal enregistrée.', false, entry.id);
+    Store.save('sales');
+  },
+  _trackHTML(ref, t, err) {
+    if (err) return `<p class="neg">${U.esc(err)}</p>`;
+    const refs = t.refs.map(r => r.url ? `<a href="${U.esc(r.url)}" target="_blank" rel="noopener">${U.esc(r.ref || 'lien de suivi')}</a>` : U.esc(r.ref)).join(' · ');
+    const ev = t.events.map((e, i) => `<li class="bx-ev${i === 0 ? ' now' : ''}"><span class="bx-dot"></span><div><b>${U.esc(e.label)}</b><div class="muted" style="font-size:.78rem;">${U.esc(Number.isNaN(Date.parse(e.ts)) ? e.ts : U.frDateTime(Date.parse(e.ts)))}</div></div></li>`).join('');
+    return `<div class="card glass bx-card"><div class="bx-head"><span class="badge info">${U.esc(t.status || 'Statut inconnu')}</span><span class="muted">Envoi ${U.esc(ref)}</span></div>
+      ${refs ? `<div style="margin:8px 0;">Colis : ${refs}</div>` : ''}
+      ${ev ? `<ol class="bx-list">${ev}</ol>` : '<p class="muted">Aucune étape de suivi pour le moment.</p>'}</div>`;
+  },
+  async showTracking(id) {
+    const s = Store.state.sales.find(x => x.id === id); if (!s) return;
+    const ref = String(s.boxtalRef || '').trim();
+    if (!ref) { U.toast('Saisis d\'abord la référence d\'envoi Boxtal de cette vente.', true); return; }
+    U.modal({ title: '📦 Suivi Boxtal', body: '<p class="muted">Lecture du suivi chez Boxtal…</p>', hideOk: true });
+    let html;
+    try {
+      const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'suivi', ref } });
+      if (error) throw error;
+      if (!data || !data.ok) html = this._trackHTML(ref, null, (data && (data.error + (data.detail ? ' — ' + data.detail : ''))) || 'Réponse vide de Boxtal.');
+      else html = this._trackHTML(ref, Ship.trackNorm(data.data));
+    } catch (e) { html = this._trackHTML(ref, null, 'Suivi indisponible : ' + (e && e.message || e)); }
+    const b = document.getElementById('modalBody'); if (b) b.innerHTML = html;
   },
   setShippingCost(id, val, ht, quiet) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
@@ -1397,6 +1430,8 @@ const Ventes = {
           ${s.cancelled ? (s.discountPct ? field('Réduction', '−' + U.qty(s.discountPct) + ' %' + (s.discountCode ? ' · code ' + U.esc(s.discountCode) : '')) : '') : field('Réduction %', `<input type="number" step="0.5" min="0" max="99" value="${U.num(s.discountPct) || ''}" placeholder="0" style="width:70px;" onchange="Ventes.setDiscount('${s.id}',this.value)">${s.discountAmount ? ` <span class="muted">(−${U.eur(s.discountAmount)})</span>` : ''}`)}${!s.cancelled ? field('Code', `<input type="text" value="${U.esc(s.discountCode || '')}" placeholder="code" data-clcombo="codes" autocomplete="off" style="width:120px;" onchange="Ventes.setDiscountCode('${s.id}',this.value)">`) : ''}
           ${s.delivery === 'livraison' ? field('Port client', `<span class="badge ${s.shippingChargedToCustomer ? 'info' : 'warn'}" style="cursor:pointer;" title="Cliquer pour changer" onclick="Ventes.toggleShippingCharged('${s.id}')">${s.shippingChargedToCustomer ? `✅ Facturé (${U.eur(s.shippingFeeCollected)})` : '❌ Offert'}</span>`) : ''}
           ${s.delivery === 'livraison' ? field('Frais d\'envoi', this._shipField(s, 'width:130px;')) : ''}
+          ${s.delivery === 'livraison' && !s.cancelled ? field('Suivi Boxtal', `<span class="bx-field"><input type="text" value="${U.esc(s.boxtalRef || '')}" placeholder="réf. d'envoi" style="width:150px;" onchange="Ventes.setBoxtalRef('${s.id}',this.value)"><button class="btn-ghost btn-sm" onclick="Ventes.showTracking('${s.id}')" title="Étapes du colis, statut et référence, lus chez Boxtal">📦 Suivi</button></span>`) : ''}
+          ${s.wooOrder ? field('Commande du site', `n° ${U.esc(s.wooOrder)} ${WooCmd.linkBtn(s.wooId || s.wooOrder)}`) : ''}
           ${this._isRealEvent(s) ? field('Frais stand', `<input type="number" step="0.01" min="0" value="${U.num(s.eventFee)}" style="width:80px;" onchange="Ventes.setEventFee('${s.id}',this.value)">`) : ''}
           ${this._isRealEvent(s) ? field('Repas', `<input type="number" step="0.01" min="0" value="${U.num(s.mealFee)}" style="width:80px;" onchange="Ventes.setMealFee('${s.id}',this.value)">`) : ''}
           ${this._isRealEvent(s) ? field('Déplacement', `<span class="sensitive" title="Détail km / carburant / péages : bouton 🎪 Modifier">${U.eur(s.travelCost)}</span>`) : ''}

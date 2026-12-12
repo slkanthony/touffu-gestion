@@ -141,6 +141,10 @@ Avec la clé *Lecture/Écriture* de l'étape 3, l'appli envoie le **stock** au s
 - Le stock envoyé = général + événement, **moins les articles des commandes du site pas encore validées** (le site les a déjà retirés : on ne les lui rend pas). Les produits **exclus du site (🚫)** ne partent jamais. Un SKU introuvable sur le site est signalé et reste dans la liste.
 - Les **prix** ne passent pas par là : ils restent dans l'export CSV, pour que tu les vérifies avant import.
 
+### Suivi Boxtal dans la fiche vente (2026-12-12)
+- Dans une vente livrée (Historique → ouvrir), champ **Suivi Boxtal** : la référence d'envoi est reprise toute seule des champs Boxtal de la commande du site quand il y en a, sinon tu la saisis. Bouton **📦 Suivi** : statut, référence du colis et étapes datées.
+- Prérequis : créer une application **API v3** sur developer.boxtal.com, puis dans Supabase → Edge Functions → Secrets ajouter `BOXTAL_KEY` et `BOXTAL_SECRET`, et **redéployer `woo-commandes`**. Les commandes déjà reçues n'ont pas les champs Boxtal : « Rattraper » les relit.
+
 ---
 
 ## 7 bis. Équipe : to-do list et demandes d'étiquettes (2026-12-09)

@@ -186,9 +186,6 @@ const WooCmd = {
   },
   missingLines(rec) { const w = rec.woo || {}; return (w.lines || []).map((l, i) => (!l.ok && !l.linked && !l.panier && U.num(l.qty) > 0 ? i : -1)).filter(i => i >= 0); },
   pendingPaniers(rec) { return ((rec.woo || {}).paniers || []).filter(p => !p.done); },
-  /* Lien vers la commande dans WooCommerce (WordPress), ouvert d'un clic depuis « Commandes du site » (Antho 2026-12-12) */
-  SITE: 'https://touffu-shop.com',
-  adminUrl(id) { return this.SITE + '/wp-admin/post.php?post=' + encodeURIComponent(String(id)) + '&action=edit'; },
   /* Montants de la commande, TTC tels que payés : total, dont frais d'envoi, et produits sans frais d'envoi (après code promo) */
   amounts(rec) {
     const w = rec.woo || {}, total = U.num(w.total) || U.num(rec.budget) + U.num(rec.livraison);
@@ -446,6 +443,7 @@ const WooCmd = {
     const b = o.billing || {}, s = o.shipping || {}, a = (s.address_1 || s.city) ? s : b;
     return {
       lines: (o.items || []).map(l => ({ name: l.name || '', sku: l.sku || '', qty: U.num(l.qty), total: U.num(l.total), subtotal: U.num(l.subtotal), meta: this._meta(l.meta) })),
+      boxtal: (o.boxtal || []).filter(m => m && m.k && m.v).map(m => ({ k: String(m.k), v: String(m.v) })),   // références d'expédition Boxtal (2026-12-12)
       meta: this._meta(o.meta),   // réponses du questionnaire (allergies, préférences…) — Edge Function 2026-12-09
       email: b.email || '', phone: b.phone || s.phone || '',
       addr: { name: ((a.first_name || '') + ' ' + (a.last_name || '')).trim(), company: a.company || '', l1: a.address_1 || '', l2: a.address_2 || '', postcode: a.postcode || '', city: a.city || '', country: a.country || '' },
@@ -514,13 +512,17 @@ const WooCmd = {
           <div class="muted" style="font-size:.8rem;font-weight:700;">COMMANDE N° ${U.esc(w.number || '')}</div>
           <div>${w.date ? U.frDateTime(new Date(w.date).getTime()) : ''}</div>
           <div class="muted">${U.esc(w.payment || '')}</div>
+          <div class="mt">${this.linkBtn(w.id)}</div>
         </div>
       </div>
       <div class="table-wrap mt"><table><thead><tr><th class="num">Qté</th><th>Produit</th><th>SKU</th><th></th><th class="num">Total</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">Aucun article transmis</td></tr>'}</tbody></table></div>
       <div style="text-align:right;margin-top:8px;line-height:1.7;">
-        ${U.num(w.discount) > 0 ? `<div>Code promo ${U.esc((w.coupons || []).join(', ') || rec.reductionCode || '')} : <b>−${U.eur(w.discount)}</b></div>` : ''}
-        <div>Port : <b>${U.eur(U.num(w.ship ?? rec.livraison))}</b></div>
-        <div style="font-size:1.15rem;">Total payé : <b>${U.eur(U.num(w.total))}</b></div>
+        ${(() => {
+          const net = Math.round(lines.reduce((a, l) => a + U.num(l.total), 0) * 100) / 100, disc = U.num(w.discount), ship = U.num(w.ship ?? rec.livraison);
+          return `<div>Articles${disc > 0 ? ' (avant code)' : ''} : <b>${U.eur(Math.round((net + disc) * 100) / 100)}</b></div>
+        ${disc > 0 ? `<div>Code promo ${U.esc((w.coupons || []).join(', ') || rec.reductionCode || '')} : <b>−${U.eur(disc)}</b></div><div>Articles après code : <b>${U.eur(net)}</b></div>` : ''}
+        <div>Frais d'envoi : <b>${ship > 0 ? U.eur(ship) : 'offerts'}</b></div>`; })()}
+        <div style="font-size:1.15rem;">Total payé (articles + frais d'envoi) : <b>${U.eur(U.num(w.total))}</b></div>
       </div>
       ${this._qcmHTML(rec)}
       ${w.note ? `<p class="mt" style="margin-bottom:0;">📝 <i>${U.esc(w.note)}</i></p>` : ''}
@@ -528,6 +530,16 @@ const WooCmd = {
       ${w.cancelled ? `<p class="warn-txt mt mb0">⚠️ Commande ${w.cancelled === 'refunded' ? 'remboursée' : 'annulée'} sur le site.</p>` : ''}`;
     U.modal({ title: '🛍️ Commande du site n° ' + U.esc(w.number || ''), body, wide: true, okLabel: '🛒 Envoyer en vente', hideOk: !!w.cancelled || App.isTeam,
       onOk: () => { U.closeModal(); setTimeout(() => Paniers.sendToSale(rec.id), 50); } });
+  },
+
+  /* Lien direct vers la commande dans l'administration WordPress (2026-12-12) : ouvre la page de la commande WooCommerce. */
+  adminUrl(id) {
+    const base = String((Store.state.settings || {}).wooSiteUrl || 'https://touffu-shop.com').trim().replace(/\/+$/, '');
+    return /^\d+$/.test(String(id || '')) ? `${base}/wp-admin/post.php?post=${id}&action=edit` : '';
+  },
+  linkBtn(id, cls) {
+    const u = this.adminUrl(id);
+    return u ? `<a class="btn-ghost ${cls || 'btn-sm'}" href="${U.esc(u)}" target="_blank" rel="noopener" title="Ouvre la commande dans l'administration WooCommerce (connecte-toi à WordPress si besoin)">🔗 Voir sur WooCommerce</a>` : '';
   },
 
   /* Fiche client : retrouvée par email, puis téléphone, puis nom ; créée sinon. Adresse / téléphone / email complétés s'ils sont vides (jamais écrasés). */
