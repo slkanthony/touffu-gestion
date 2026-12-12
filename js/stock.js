@@ -2736,7 +2736,7 @@ const Stock = {
       if (f.sort === 'min') return dir * (minOf(a) - minOf(b));
       if (f.sort === 'stock') return dir * (stockOf(a) - stockOf(b));
       if (f.sort === 'gen') return dir * (a.qg - b.qg);
-      if (f.sort === 'status') return dir * ((stockOf(a) <= 0 ? 0 : 1) - (stockOf(b) <= 0 ? 0 : 1)); // Rupture d'abord
+      if (f.sort === 'status') return dir * (this._faibleLevel(stockOf(a), minOf(a)) - this._faibleLevel(stockOf(b), minOf(b))); // Rupture, puis Stock faible, puis OK
       return dir * ((stockOf(a) - minOf(a)) - (stockOf(b) - minOf(b))); // 'gap' : les plus en dessous du seuil d'abord
     });
     this._faibleRowsCache = rows;
@@ -2747,6 +2747,8 @@ const Stock = {
     // Un bloc par PRODUIT (nom, catégorie et viande écrits une fois, variantes dessous), comme Péremptions ; l'ordre des blocs suit le tri choisi (1re ligne de chaque produit)
     const groups = [], gmap = {};
     rows.forEach(r => { if (!gmap[r.pk]) { gmap[r.pk] = { pk: r.pk, rows: [] }; groups.push(gmap[r.pk]); } gmap[r.pk].rows.push(r); });
+    // Tri « Statut » : l'ordre de la 1re ligne ne suffit pas (un produit mixte rupture + stock faible se glissait parmi les ruptures) → les blocs sont rangés par leur statut d'ensemble
+    if (f.sort === 'status') this._faibleSortGroups(groups, f.sortDir === 'desc' ? -1 : 1, r => this._faibleLevel(stockOf(r), minOf(r)));
     const sortHead = (key, label) => `<span class="sortable ${f.sort === key ? 'active' : ''}" onclick="Stock.setFaibleSort('${key}')">${label} ${f.sort === key ? (f.sortDir === 'asc' ? '▲' : '▼') : '⇕'}</span>`;
     const btn = (v, l) => ({ l, on: view === v, js: `Stock._setFaibleView('${v}')` });
 
@@ -2854,6 +2856,18 @@ const Stock = {
     const nm = `<b>${U.esc(r.produit)}</b>`;
     if (r.kind !== 'M' || !r.pid) return nm;
     return `<a class="pn-link" href="#/stock/mastication/${r.pid}" title="Ouvrir la fiche du produit dans Stock (clic molette / Ctrl+clic : nouvel onglet)">${nm}</a>`;
+  },
+  /* Niveau de statut d'une ligne de Faible stock : 0 Rupture, 1 Stock faible, 2 OK */
+  _faibleLevel(s, m) { return s <= 0 ? 0 : s <= m ? 1 : 2; },
+  /* Tri par statut des blocs produit (Antho 2026-12-12) : moyenne des niveaux des variantes → produits tout en rupture d'abord, puis les mixtes
+     (ceux qui ont le plus de ruptures en tête), puis tout en stock faible, puis OK ; à égalité, ordre alphabétique. Dans un bloc : ruptures en tête. dir -1 inverse. */
+  _faibleSortGroups(groups, dir, lvl) {
+    groups.forEach(g => {
+      g.rows = g.rows.map((r, i) => [r, i]).sort((a, b) => dir * (lvl(a[0]) - lvl(b[0])) || a[1] - b[1]).map(x => x[0]);
+      g.lvl = g.rows.reduce((t, r) => t + lvl(r), 0) / (g.rows.length || 1);
+    });
+    groups.sort((a, b) => dir * (a.lvl - b.lvl) || U.sortFr(a.rows[0].produit, b.rows[0].produit));
+    return groups;
   },
   /* Statut d'une ligne de Faible stock ; un format qui « ne compte pas pour la commande » est grisé */
   _faibleStatus(r, s, m) {

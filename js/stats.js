@@ -1199,7 +1199,7 @@ const Stats = {
   /* ═══════════ Onglet « 💶 Revenus & dépenses » (refonte 2026-12-12) ═══════════
      Antho : « pas de graphe qui me montre mes revenus et mes sorties en face », « rentabilité par activité fausse ».
      SOURCE UNIQUE = Compta.data sur les mêmes mois (mêmes chiffres que la page Comptabilité), et la rentabilité par activité
-     reçoit la liste des mois (amortissement daté) → la somme des deux activités = le bénéfice net de la Compta (test 50). */
+     reçoit la liste des mois (amortissement daté) → la somme des deux activités = le bénéfice net de la Compta (test 51). */
   _moneyAgg(period) {
     const months = Compta._months(period || this.salesPeriod || 'all');
     const d = Compta.data(months), ks = new Set(months);
