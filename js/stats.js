@@ -1016,9 +1016,9 @@ const Stats = {
     const lastSold = {};
     allSales.forEach(s => (s.items || []).forEach(i => { if (i.pId) lastSold[i.pId] = Math.max(lastSold[i.pId] || 0, s.ts); }));
     const dormant = [];
-    if (kind !== 'acc') Store.catActive().forEach(p => { if (!soldPids.has(p.id)) dormant.push({ name: p.name, cat: p.meatType || '—', last: lastSold[p.id] || null }); });
-    if (kind !== 'mast') Accessoires.crafted().forEach(a => { if (!soldPids.has(a.id)) dormant.push({ name: a.name, cat: 'Accessoire', last: lastSold[a.id] || null }); });
-    dormant.sort((a, b) => (a.last || 0) - (b.last || 0));
+    if (kind !== 'acc') Store.catActive().forEach(p => { if (!soldPids.has(p.id)) dormant.push({ name: p.name, group: 'Mastication', cat: p.meatType || '—', last: lastSold[p.id] || null }); });
+    if (kind !== 'mast') Accessoires.crafted().forEach(a => { if (!soldPids.has(a.id)) dormant.push({ name: a.name, group: 'Accessoire', cat: a.category || '—', last: lastSold[a.id] || null }); });
+    dormant.sort((a, b) => (a.group === b.group ? 0 : a.group === 'Mastication' ? -1 : 1) || U.sortFr(a.cat, b.cat) || U.sortFr(a.name, b.name));
     // Frais de livraison sur achats + frais généraux : les MÊMES charges que la Compta (Compta.chargesPeriod), sur la période choisie.
     // Un mois sans vente mais avec une facture reste affiché, pour que le total soit celui de la Compta.
     const charges = Compta.chargesPeriod(R.from, Math.min(R.to, Date.now()));
@@ -1109,11 +1109,12 @@ const Stats = {
     const rows = this._twinStats(agg.sales);
     if (!rows.length) return `<div class="card mt"><h2>${U.icon('link')} Avec ou sans poils ?</h2><p class="muted">Aucune paire liée pour l'instant : lie tes produits « avec / sans poils » dans Stock → Mastication → Filtres → Mode pastilles.</p></div>`;
     const sold = rows.filter(r => r.tot > 0), tA = sold.reduce((a, r) => a + r.avec.qty, 0), tS = sold.reduce((a, r) => a + r.sans.qty, 0);
-    const bar = r => `<div class="tw-bar" title="${Math.round(r.pctAvec)} % avec poils"><span class="tw-sans" style="width:${100 - r.pctAvec}%"></span><span class="tw-avec" style="width:${r.pctAvec}%"></span></div>`;
+    const bar = r => `<div class="tw-bar" title="${U.qty(r.sans.qty)} sans poils · ${U.qty(r.avec.qty)} avec poils (${Math.round(r.pctAvec)} % avec)"><span class="tw-sans" style="width:${100 - r.pctAvec}%">${r.sans.qty ? U.qty(r.sans.qty) : ''}</span><span class="tw-avec" style="width:${r.pctAvec}%">${r.avec.qty ? U.qty(r.avec.qty) : ''}</span></div>`;
+    const legend = `<span class="tw-legend"><i class="tw-dot tw-sans"></i>sans poils <i class="tw-dot tw-avec"></i>avec poils</span>`;
     return `<div class="card mt"><h2>${U.icon('link')} Avec ou sans poils ?</h2>
       <p class="muted help">Pour chaque produit lié à sa version avec poils (Stock → mode pastilles), ce qui se vend le plus sur la période choisie : quantités, et chiffre d'affaires en petit.</p>
       ${sold.length ? `<p style="margin:4px 0 8px;"><b>${U.qty(tS)}</b> sans poils · <b>${U.qty(tA)}</b> avec poils${tA + tS ? ` <span class="muted">(${Math.round(tA / (tA + tS) * 100)} % avec poils)</span>` : ''}</p>` : '<p class="muted">Aucune vente de ces produits sur cette période.</p>'}
-      ${U.fold('twins', rows.length, `<div class="table-wrap"><table><thead><tr><th class="col-name">Produit</th><th class="num">Sans poils</th><th class="num">Avec poils</th><th style="min-width:140px;">Répartition</th></tr></thead>
+      ${U.fold('twins', rows.length, `<div class="table-wrap"><table><thead><tr><th class="col-name">Produit</th><th class="num">Sans poils</th><th class="num">Avec poils</th><th style="min-width:180px;">Répartition ${legend}</th></tr></thead>
         <tbody>${rows.map(r => `<tr${r.tot ? '' : ' class="muted"'}><td class="col-name"><b>${U.esc(r.name)}</b></td>
           <td class="num">${U.qty(r.sans.qty)}<div class="muted sensitive" style="font-size:.78rem;">${U.eur(r.sans.ca)}</div></td>
           <td class="num">${U.qty(r.avec.qty)}<div class="muted sensitive" style="font-size:.78rem;">${U.eur(r.avec.ca)}</div></td>
@@ -1210,8 +1211,8 @@ const Stats = {
       <div class="card mt"><h2>💤 Produits dormants <span class="muted">(${agg.dormant.length})</span></h2>
         <p class="muted help">Produits du catalogue jamais vendus sur cette période : candidats au déstockage, ou à ne pas racheter.</p>
         ${agg.dormant.length ? `<button class="btn-ghost btn-sm" onclick="Stats.toggleDormant()">${this._dormantOpen ? 'Masquer' : 'Afficher la liste'}</button>
-        ${this._dormantOpen ? `<div class="table-wrap mt"><table><thead><tr><th class="col-name">Produit</th><th>Catégorie</th><th>Dernière vente</th></tr></thead>
-          <tbody>${agg.dormant.map(d => `<tr><td class="col-name">${U.esc(d.name)}</td><td>${U.esc(d.cat)}</td><td>${d.last ? U.frDate(U.dayKey(d.last)) : '<span class="muted">jamais</span>'}</td></tr>`).join('')}</tbody></table></div>` : ''}` : '<p class="muted">Aucun : tous tes produits se sont vendus au moins une fois. 🎉</p>'}
+        ${this._dormantOpen ? `<div class="table-wrap mt"><table><thead><tr><th class="col-name">Produit</th><th>Dernière vente</th></tr></thead>
+          <tbody>${(() => { let g = '', c = ''; return agg.dormant.map(d => { let h = ''; if (d.group !== g) { g = d.group; c = ''; h += `<tr><td colspan="2" style="font-weight:700;padding-top:14px;">${U.esc(g)}</td></tr>`; } if (d.cat !== c) { c = d.cat; h += `<tr><td colspan="2" class="muted" style="font-weight:600;">${U.esc(c)}</td></tr>`; } return h + `<tr><td class="col-name" style="padding-left:18px;">${U.esc(d.name)}</td><td>${d.last ? U.frDate(U.dayKey(d.last)) : '<span class="muted">jamais</span>'}</td></tr>`; }).join(''); })()}</tbody></table></div>` : ''}` : '<p class="muted">Aucun : tous tes produits se sont vendus au moins une fois. 🎉</p>'}
       </div>
       `}`);
 
