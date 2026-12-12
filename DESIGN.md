@@ -355,3 +355,7 @@ Checklist à cocher avant de considérer le travail terminé :
 ---
 
 *Ce brief évolue : quand Antho valide un choix (typographie définitive, maquette retenue…), on met à jour ce fichier dans la même modification que le code.*
+
+## Impression (feuilles papier)
+
+Les feuilles imprimées (Stock → Péremptions, Faible stock) ont leur propre style `@media print` (`body.print-light`, voir `css/style.css`) : fond blanc, texte noir, titre + date en tête (`.print-head`), tableau à bordures avec en-tête grisé, statuts en couleur (rouge / orange / jaune / vert). Navigation, filtres et boutons sont masqués (`.no-print`). Ne jamais imprimer le rendu écran tel quel.

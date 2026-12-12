@@ -698,6 +698,28 @@ th .sortable { white-space: nowrap; }
   main.main { padding: 0; max-width: none; }
   .card { box-shadow: none; border: 1px solid #ccc; }
   tr.excluded-from-print, .no-print { display: none !important; }
+  /* Feuille imprimée Péremptions / Faible stock (Antho 2026-12-12) : vrai style papier — titre, tableau à bordures, en-tête grisé, statuts en couleur */
+  body.print-light .view-title, body.print-light .tabs-seg, body.print-light .topnav, body.print-light .perem-mob { display: none !important; }
+  body.print-light .print-head h2 { font-family: 'Quicksand', Arial, sans-serif; font-size: 15pt; margin: 0 0 2px; }
+  body.print-light .print-head p { font-size: 9pt; margin: 0 0 8px; color: #444 !important; }
+  body.print-light .print-card { border: 0 !important; padding: 0 !important; }
+  body.print-light .print-card .table-wrap { overflow: visible !important; display: block !important; }
+  body.print-light .print-card table { width: 100%; border-collapse: collapse; font-size: 9.5pt; line-height: 1.25; }
+  body.print-light .print-card th { background: #e7ddd0 !important; border: 1px solid #555 !important; padding: 5px 7px !important; text-align: left; font-size: 9pt; text-transform: none; white-space: nowrap; }
+  body.print-light .print-card th.num, body.print-light .print-card td.num { text-align: right; }
+  body.print-light .print-card td { border: 1px solid #999 !important; padding: 4px 7px !important; vertical-align: middle; }
+  body.print-light .print-card td.perem-name { vertical-align: top; font-size: 10pt; background: #f6f1ea !important; }
+  body.print-light .print-card tbody.perem-prod { break-inside: avoid; border-top: 2px solid #333; }
+  body.print-light .print-card tbody.perem-prod > tr:first-child > td { border-top: 2px solid #333 !important; }
+  body.print-light .print-card .tag { border: 1px solid #888 !important; border-radius: 3px; padding: 0 5px; font-family: monospace; }
+  body.print-light .print-card .sortable { cursor: default; }
+  body.print-light .print-card .sortable { pointer-events: none; }
+  body.print-light .badge { border: 1px solid currentColor !important; border-radius: 4px !important; font-weight: 700; padding: 1px 6px !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.print-light .print-card .badge.bad { color: #b3261e !important; background: #fde7e5 !important; }
+  body.print-light .print-card .badge.warn { color: #a85b00 !important; background: #fff0d9 !important; }
+  body.print-light .print-card .badge.yellow { color: #7a6200 !important; background: #fff8cf !important; }
+  body.print-light .print-card .badge.ok { color: #1d6b34 !important; background: #e3f4e8 !important; }
+  body.print-light .print-card .badge.info { color: #222 !important; background: #fff !important; border-color: #888 !important; font-weight: 600; }
 }
 
 /* ---------- Multi-sélection (filtres à cocher) ---------- */
