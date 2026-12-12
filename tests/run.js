@@ -1324,7 +1324,56 @@ async function t54() {
   run(`Store.sb = null;`);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 55. RAPPROCHEMENT AUTOMATIQUE VENTES ↔ COMMANDES DU SITE (2026-12-12) ══════════ */
+async function t55() {
+reset();
+eq('55a nom : casse, accents, ordre des mots', run(`WooCmd.sameName('MARTIN julie', 'Julie Martín')`), true);
+eq('55a nom : petite faute de frappe', run(`WooCmd.sameName('Julie Martn', 'Julie Martin')`), true);
+eq('55a nom : prénom seul', run(`WooCmd.sameName('Julie', 'Julie Martin')`), true);
+eq('55a nom : autre client', run(`WooCmd.sameName('Julie Bernard', 'Julie Martin')`), false);
+eq('55a nom : vide', run(`WooCmd.sameName('', 'Julie Martin')`), false);
+/* Commande 62,50 € dont 5,90 € de port → articles 56,60 €. Vente saisie : 56,60 € (sans port), ou 62,50 € (port compris), ou 56,58 € (arrondi). */
+const D0 = Date.parse('2026-12-05T10:00:00Z');
+sandbox.__mo = [{ id: 900, number: '1100', status: 'completed', date: '2026-12-05T10:00:00Z', total: 62.5, shipping_total: 5.9, billing: { first_name: 'Julie', last_name: 'Martin' }, shipping: {}, items: [], coupons: [] }];
+const sale55 = over => Object.assign({ id: 'x', ts: D0 + 86400000, channel: 'online', delivery: 'livraison', customerName: 'julie martin', total: 56.6, items: [], cancelled: false }, over);
+const m55 = sales => { sandbox.__ms = sales; const r = run(`WooCmd.matchOrders(__mo, __ms)`); return { auto: r.auto.map(a => [a.o.id, a.s.id]), choose: r.choose.map(c => [c.o.id, c.list.map(s => s.id)]) }; };
+eq('55b une seule vente : liée toute seule', m55([sale55({ id: 'a' })]), { auto: [[900, 'a']], choose: [] });
+eq('55b montant port compris', m55([sale55({ id: 'a', total: 62.5 })]).auto, [[900, 'a']]);
+eq('55b arrondi de 2 centimes toléré', m55([sale55({ id: 'a', total: 56.58 })]).auto, [[900, 'a']]);
+eq('55b vente + port encaissé = total', m55([sale55({ id: 'a', total: 57.6, shippingFeeCollected: 4.9 })]).auto, [[900, 'a']]);
+eq('55c montant différent : rien', m55([sale55({ id: 'a', total: 50 })]), { auto: [], choose: [] });
+eq('55c date à 4 jours : rien', m55([sale55({ id: 'a', ts: D0 + 4 * 86400000 })]), { auto: [], choose: [] });
+eq('55c vente directe (pas en ligne) : rien', m55([sale55({ id: 'a', channel: 'direct', source: 'general' })]), { auto: [], choose: [] });
+eq('55c vente annulée : rien', m55([sale55({ id: 'a', cancelled: true })]), { auto: [], choose: [] });
+eq('55c vente déjà liée à une autre commande : ignorée', m55([sale55({ id: 'a', wooOrder: '1099', wooId: 899 })]), { auto: [], choose: [] });
+eq('55c commande déjà liée à une vente : ignorée', m55([sale55({ id: 'a' }), sale55({ id: 'b', ts: D0 - 5 * 86400000, wooOrder: '1100', wooId: 900 })]), { auto: [], choose: [] });
+eq('55d deux ventes possibles : au choix', m55([sale55({ id: 'a' }), sale55({ id: 'b', ts: D0 })]), { auto: [], choose: [[900, ['a', 'b']]] });
+eq('55d vente sans nom : au choix, jamais toute seule', m55([sale55({ id: 'a', customerName: '' })]), { auto: [], choose: [[900, ['a']]] });
+eq('55d nom trouvé + vente sans nom : la nommée est liée', m55([sale55({ id: 'a' }), sale55({ id: 'b', customerName: '' })]), { auto: [[900, 'a']], choose: [] });
+sandbox.__mo.push(Object.assign({}, sandbox.__mo[0], { id: 901, number: '1101', date: '2026-12-06T10:00:00Z' }));
+eq('55d une vente pour deux commandes identiques : au choix', m55([sale55({ id: 'a' })]), { auto: [], choose: [[900, ['a']], [901, ['a']]] });
+sandbox.__mo.pop(); sandbox.__mo[0].status = 'refunded';
+eq('55d commande remboursée : ignorée', m55([sale55({ id: 'a' })]), { auto: [], choose: [] });
+sandbox.__mo[0].status = 'completed';
+
+  /* Rapprochement de bout en bout : vente liée (n°, id, port), commande marquée traitée, panier en double retiré */
+  reset();
+  sandbox.__mo[0].status = 'processing'; sandbox.__mo[0].boxtal = [];
+  run(`Store.state.sales = [{ id: 'a', ts: ${D0}, channel: 'online', delivery: 'livraison', customerName: 'Julie Martin', total: 56.6, items: [], cancelled: false }];
+    Store.state.baskets = [WooCmd.toBasket(__mo[0]).rec];
+    window.__upd = [];
+    Store.sb = { from: () => ({ select: () => ({ order: () => ({ limit: async () => ({ data: [{ id: 900, status: 'processing', data: __mo[0] }] }) }) }),
+      update: (v) => ({ eq: (k, id) => ({ eq: async () => { __upd.push(id); return {}; } }) }) }) };
+    Store.session = { user: {} };`);
+  const r = await run(`WooCmd.autoLink()`);
+  eq('55e une vente rapprochée', r.linked, 1);
+  eq('55e n° et id de commande posés, port repris', run(`[Store.state.sales[0].wooOrder, Store.state.sales[0].wooId, Store.state.sales[0].shippingFeeCollected]`), ['1100', 900, 5.9]);
+  eq('55e commande marquée traitée (pas de nouveau panier)', run(`__upd`), [900]);
+  eq('55e panier en double retiré', run(`Store.state.baskets.length`), 0);
+  run(`Store.sb = null; Store.session = null;`);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
