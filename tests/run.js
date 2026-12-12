@@ -1290,6 +1290,10 @@ eq('53b événements triés du plus récent', tn.events.map(e => e.label), ['En 
 eq('53b statut = dernier événement + colis', [tn.status, tn.refs[0].ref, tn.refs[0].url], ['En livraison', 'MR123', 'https://t/x']);
 eq('53b réponse vide', run(`Ship.trackNorm(null).events.length`), 0);
 
+/* ---------- 53 : lien vers la commande WooCommerce (2026-12-12) ---------- */
+eq('53a lien admin de la commande', run(`WooCmd.adminUrl(1234)`), 'https://touffu-shop.com/wp-admin/post.php?post=1234&action=edit');
+eq('53a pas de lien sans identifiant numérique', run(`WooCmd.adminUrl('')`), '');
+
 t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));

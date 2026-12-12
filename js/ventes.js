@@ -623,7 +623,7 @@ const Ventes = {
     Partners.stamp(sale);   // code partenaire reconnu → lien et % de reversement figés sur la vente
     const ba = this._balApplied(sale.total);
     if (ba) { sale.balanceApplied = ba; Clients.adjustBalance(sale.customerName, -ba, (ba > 0 ? 'Avoir utilisé' : 'Solde réglé') + ' — vente du ' + U.frDate(U.today())); }
-    if (this._woo) sale.wooOrder = this._woo.number;
+    if (this._woo) { sale.wooOrder = this._woo.number; if (this._woo.id) sale.wooId = this._woo.id; }   // wooId : lien « Voir sur WooCommerce » (2026-12-12)
     if (this._woo && this._woo.boxtal) { const bx = Ship.boxtalPick(this._woo.boxtal); if (bx) sale.boxtalRef = bx; }   // référence d'envoi Boxtal posée sur la commande du site (2026-12-12)
     if (delivery === 'livraison' && this._woo) {   // commande du site : le port vient de la commande, pas du forfait des réglages
       sale.shippingChargedToCustomer = this._woo.ship > 0;
@@ -1431,6 +1431,7 @@ const Ventes = {
           ${s.delivery === 'livraison' ? field('Port client', `<span class="badge ${s.shippingChargedToCustomer ? 'info' : 'warn'}" style="cursor:pointer;" title="Cliquer pour changer" onclick="Ventes.toggleShippingCharged('${s.id}')">${s.shippingChargedToCustomer ? `✅ Facturé (${U.eur(s.shippingFeeCollected)})` : '❌ Offert'}</span>`) : ''}
           ${s.delivery === 'livraison' ? field('Frais d\'envoi', this._shipField(s, 'width:130px;')) : ''}
           ${s.delivery === 'livraison' && !s.cancelled ? field('Suivi Boxtal', `<span class="bx-field"><input type="text" value="${U.esc(s.boxtalRef || '')}" placeholder="réf. d'envoi" style="width:150px;" onchange="Ventes.setBoxtalRef('${s.id}',this.value)"><button class="btn-ghost btn-sm" onclick="Ventes.showTracking('${s.id}')" title="Étapes du colis, statut et référence, lus chez Boxtal">📦 Suivi</button></span>`) : ''}
+          ${s.wooOrder ? field('Commande du site', `n° ${U.esc(s.wooOrder)} ${WooCmd.linkBtn(s.wooId || s.wooOrder)}`) : ''}
           ${this._isRealEvent(s) ? field('Frais stand', `<input type="number" step="0.01" min="0" value="${U.num(s.eventFee)}" style="width:80px;" onchange="Ventes.setEventFee('${s.id}',this.value)">`) : ''}
           ${this._isRealEvent(s) ? field('Repas', `<input type="number" step="0.01" min="0" value="${U.num(s.mealFee)}" style="width:80px;" onchange="Ventes.setMealFee('${s.id}',this.value)">`) : ''}
           ${this._isRealEvent(s) ? field('Déplacement', `<span class="sensitive" title="Détail km / carburant / péages : bouton 🎪 Modifier">${U.eur(s.travelCost)}</span>`) : ''}
