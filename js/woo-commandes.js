@@ -186,6 +186,15 @@ const WooCmd = {
   },
   missingLines(rec) { const w = rec.woo || {}; return (w.lines || []).map((l, i) => (!l.ok && !l.linked && !l.panier && U.num(l.qty) > 0 ? i : -1)).filter(i => i >= 0); },
   pendingPaniers(rec) { return ((rec.woo || {}).paniers || []).filter(p => !p.done); },
+  /* Lien vers la commande dans WooCommerce (WordPress), ouvert d'un clic depuis « Commandes du site » (Antho 2026-12-12) */
+  SITE: 'https://touffu-shop.com',
+  adminUrl(id) { return this.SITE + '/wp-admin/post.php?post=' + encodeURIComponent(String(id)) + '&action=edit'; },
+  /* Montants de la commande, TTC tels que payés : total, dont frais d'envoi, et produits sans frais d'envoi (après code promo) */
+  amounts(rec) {
+    const w = rec.woo || {}, total = U.num(w.total) || U.num(rec.budget) + U.num(rec.livraison);
+    const ship = w.ship != null ? U.num(w.ship) : U.num(rec.livraison);
+    return { total, ship, produits: Math.max(0, Math.round((total - ship) * 100) / 100) };
+  },
   _missingNote(rec) {
     const m = this.missingLines(rec).map(i => rec.woo.lines[i]);
     return m.length ? '⚠️ Article(s) sans SKU reconnu dans le stock, à ajouter à la main : ' + m.map(l => `${U.qty(l.qty)}× ${l.name}${l.sku ? ' (SKU ' + l.sku + ')' : ' (sans SKU)'}`).join(', ') + '.' : '';
