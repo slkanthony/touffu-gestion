@@ -523,6 +523,12 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .woo-qcm dl { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 4px 14px; margin: 6px 0 0; }
 .woo-qcm dt { color: var(--gris); font-weight: 600; font-size: .85rem; }
 .woo-qcm dd { margin: 0; white-space: pre-wrap; }
+/* Réponses du questionnaire rattachées à un article (sous sa ligne dans la commande du site) */
+.woo-hasq td { border-bottom: 0 !important; }
+.woo-qrow td { padding-top: 0 !important; }
+.woo-qline { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 2px 14px; margin: 0; padding: 8px 12px; background: var(--well); border: 1px solid var(--line); border-left: 3px solid var(--caramel-2); border-radius: var(--radius-sm); font-size: .9rem; }
+.woo-qline dt { color: var(--gris); font-weight: 600; }
+.woo-qline dd { margin: 0; white-space: pre-wrap; }
 .woo-st { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .woo-st + .woo-st { margin-top: 4px; }
 button.badge.woo-link { cursor: pointer; font: inherit; font-size: .78rem; font-weight: 700; border: 1px dashed currentColor; transition: transform .15s var(--ease); }
@@ -534,7 +540,7 @@ button.badge.woo-link:hover, button.badge.woo-link:focus-visible { transform: tr
 @media (max-width: 860px) {
   .woo-compose-act { margin-left: 0; width: 100%; }
   .woo-compose-act > button { flex: 1 1 0; }
-  .woo-qcm dl { grid-template-columns: 1fr; gap: 0; }
+  .woo-qcm dl, .woo-qline { grid-template-columns: 1fr; gap: 0; }
   .woo-qcm dd { margin-bottom: 6px; }
   .wl-row { flex-direction: column; align-items: flex-start; gap: 2px; }
 }
