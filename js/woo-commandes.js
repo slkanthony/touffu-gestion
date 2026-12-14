@@ -494,7 +494,9 @@ const WooCmd = {
     const rows = lines.map((l, i) => {
       const nameCell = !l.panier && !l.ok && !l.linked && admin && w.lines && !w.cancelled && !(old && by.bySku.has(this._skuKey(l.sku)))
         ? `<a href="javascript:void 0" onclick="WooCmd.linkLine('${rec.id}',${i})" title="Associer à un article du stock">${U.esc(l.name)}</a>` : U.esc(l.name);
-      return `<tr><td class="num"><b>${U.qty(l.qty)}×</b></td><td>${nameCell}</td><td class="muted">${l.sku ? U.esc(l.sku) : '—'}</td><td>${status(l, i)}</td><td class="num" style="white-space:nowrap;">${U.eur(l.total)}</td></tr>`; }).join('');
+      // réponses du questionnaire collées à l'article (sous sa ligne), pour ne rien aller vérifier sur le site (Antho 2026-12-14)
+      const qa = (l.meta || []).length ? `<tr class="woo-qrow"><td></td><td colspan="4"><dl class="woo-qline">${l.meta.map(x => `<dt>${U.esc(x.k)}</dt><dd>${U.esc(x.v)}</dd>`).join('')}</dl></td></tr>` : '';
+      return `<tr${qa ? ' class="woo-hasq"' : ''}><td class="num"><b>${U.qty(l.qty)}×</b></td><td>${nameCell}</td><td class="muted">${l.sku ? U.esc(l.sku) : '—'}</td><td>${status(l, i)}</td><td class="num" style="white-space:nowrap;">${U.eur(l.total)}</td></tr>${qa}`; }).join('');
     const addrTxt = [a.name, a.company, a.l1, a.l2, [a.postcode, a.city].filter(Boolean).join(' '), a.country && a.country !== 'FR' ? a.country : ''].filter(Boolean).map(U.esc).join('<br>');
     const todo = this.pendingPaniers(rec).length;
     const body = `
@@ -524,7 +526,7 @@ const WooCmd = {
         <div>Frais d'envoi : <b>${ship > 0 ? U.eur(ship) : 'offerts'}</b></div>`; })()}
         <div style="font-size:1.15rem;">Total payé (articles + frais d'envoi) : <b>${U.eur(U.num(w.total))}</b></div>
       </div>
-      ${this._qcmHTML(rec)}
+      ${this._qcmHTML(rec, [])}   <!-- réponses de la commande entière ; celles des articles sont sous leur ligne -->
       ${w.note ? `<p class="mt" style="margin-bottom:0;">📝 <i>${U.esc(w.note)}</i></p>` : ''}
       ${todo && !w.cancelled ? `<p class="warn-txt mt mb0">${U.icon('shopping-basket')} ${todo > 1 ? todo + ' paniers personnalisés sont' : 'Un panier personnalisé est'} encore à composer avant l'envoi en vente.</p>` : ''}
       ${w.cancelled ? `<p class="warn-txt mt mb0">⚠️ Commande ${w.cancelled === 'refunded' ? 'remboursée' : 'annulée'} sur le site.</p>` : ''}`;
