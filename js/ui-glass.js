@@ -255,7 +255,10 @@ const Notif = {
         </span></div>`;
     });
     if (!(Store.state.baskets || []).some(b => b.woo)) h += `<div class="ng">Commandes en ligne</div><p class="muted" style="margin:2px 8px 4px;font-size:.84rem;">Aucune commande du site en attente.</p>`;
-    if (items.length || hidden) h += `<div class="notif-foot">${items.length ? `<button class="btn-ghost btn-sm" onclick="event.stopPropagation();Notif.hideAll()">Tout masquer</button>` : ''}${hidden ? `<button class="btn-ghost btn-sm" onclick="event.stopPropagation();Notif.unhideAll()">Réafficher les masquées (${hidden})</button>` : ''}</div>`;
+    // Notifications du téléphone / de l'ordinateur (Web Push, 2026-12-15) : réglage de cet appareil, toujours accessible depuis la cloche
+    const pushOn = typeof Push !== 'undefined' && Push.active();
+    const pushBtn = typeof Push !== 'undefined' ? `<button class="btn-ghost btn-sm notif-push${pushOn ? ' on' : ''}" onclick="event.stopPropagation();Notif.toggle(false);Push.form()">${U.icon(pushOn ? 'bell-ring' : 'smartphone')} ${pushOn ? 'Alertes de cet appareil' : 'Recevoir sur cet appareil'}</button>` : '';
+    h += `<div class="notif-foot">${pushBtn}<span class="notif-foot-r">${items.length ? `<button class="btn-ghost btn-sm" onclick="event.stopPropagation();Notif.hideAll()">Tout masquer</button>` : ''}${hidden ? `<button class="btn-ghost btn-sm" onclick="event.stopPropagation();Notif.unhideAll()">Réafficher les masquées (${hidden})</button>` : ''}</span></div>`;
     p.innerHTML = h;
   },
   goPaniers() {
