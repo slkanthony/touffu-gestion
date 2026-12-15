@@ -580,6 +580,17 @@ button.badge.woo-link:hover, button.badge.woo-link:focus-visible { transform: tr
   background-repeat: no-repeat; background-position: right 12px center; background-size: 13px 13px;
 }
 @media (prefers-reduced-motion: reduce) { :root[data-theme] :is(.nsel-panel, .ac-list, .multiselect-panel) { animation: none; } }
+/* Calendrier maison (.dsel-panel) et petits menus flottants (#pan_sharemenu) : même verre quasi opaque.
+   2026-12-15, Antho : calendrier « trop transparent, illisible » dans Répertoire (date de naissance). */
+:root[data-theme] :is(.dsel-panel, #pan_sharemenu) {
+  border: 1px solid rgba(166, 113, 83, .5) !important; border-radius: var(--radius-sm) !important;
+  box-shadow: var(--glass-shadow), 0 22px 50px -18px rgba(0, 0, 0, .55) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%); backdrop-filter: blur(var(--glass-blur)) saturate(160%);
+  animation: drop .18s var(--ease);
+}
+:root[data-theme="dark"] :is(.dsel-panel, #pan_sharemenu) { background: var(--glass-shine), rgba(20, 44, 56, .97) !important; color-scheme: dark; }
+:root[data-theme="light"] :is(.dsel-panel, #pan_sharemenu) { background: var(--glass-shine), rgba(255, 253, 249, .97) !important; }
+@media (prefers-reduced-motion: reduce) { :root[data-theme] :is(.dsel-panel, #pan_sharemenu) { animation: none; } }
 /* ---------- Menus ouverts toujours AU-DESSUS des blocs suivants (2026-12-12, Antho : « quasiment tous les menus déroulants s'affichent sous le bloc ») ----------
    Chaque carte en verre (backdrop-filter) et chaque bloc de page animé (« rise ») forme sa propre pile d'affichage : le panneau d'un menu
    maison (<details class="multiselect">, choix de sachet, liste de suggestions) ne peut pas dépasser de sa carte, et la carte SUIVANTE se
