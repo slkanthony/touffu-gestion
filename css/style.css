@@ -2026,24 +2026,39 @@ details.fold.pan-adv .fold-body { padding-bottom: 10px; }
    Classes posées par js/utils.js (bloc « Tableaux sur téléphone ») seulement quand le tableau déborde de sa carte : plus jamais de défilement de côté.
    fit1 = resserré (titres sur 2 lignes, marges réduites, champs plus étroits) ; fit2 = fiches empilées en grille, comme sur téléphone. */
 @media (min-width: 701px) {
-  .table-wrap table.fit1 th { white-space: normal; line-height: 1.25; padding: 7px 6px; font-size: .66rem; letter-spacing: .3px; vertical-align: bottom; }
-  .table-wrap table.fit1 td { padding: 7px 6px; font-size: .84rem; }
-  .table-wrap table.fit1 td input[type="number"] { width: 68px !important; min-width: 0; padding-left: 8px; padding-right: 6px; }
-  .table-wrap table.fit1 td input:not([type="number"]):not([type="checkbox"]):not([type="radio"]), .table-wrap table.fit1 td select { max-width: 150px; min-width: 0; }
-  .table-wrap table.fit1 td:has(.sku-input) { min-width: 110px; }
-  .table-wrap table.fit1 td.var-cell, .table-wrap table.fit1 th.var-cell { padding-left: 30px !important; }
+  .table-wrap table.fit1 > thead > tr > th { white-space: normal; line-height: 1.25; padding: 7px 6px; font-size: .66rem; letter-spacing: .3px; vertical-align: bottom; }
+  .table-wrap table.fit1 > tbody > tr > td { padding: 7px 6px; font-size: .84rem; }
+  .table-wrap table.fit1 > tbody > tr > td input[type="number"] { width: 68px !important; min-width: 0; padding-left: 8px; padding-right: 6px; }
+  .table-wrap table.fit1 > tbody > tr > td input:not([type="number"]):not([type="checkbox"]):not([type="radio"]), .table-wrap table.fit1 > tbody > tr > td select { max-width: 150px; min-width: 0; }
+  .table-wrap table.fit1 > tbody > tr > td:has(.sku-input) { min-width: 110px; }
+  .table-wrap table.fit1 > tbody > tr > td.var-cell, .table-wrap table.fit1 > thead > tr > th.var-cell { padding-left: 30px !important; }
+  /* Stock : pastilles d'une variante (« pris sur … ÷ 2 », « prix non lié ») sous son nom, la colonne reste étroite (2026-12-15) */
+  .table-wrap table.fit1 > tbody > tr > td.var-cell .vc { flex-wrap: wrap; row-gap: 2px; min-width: 160px; }
+  .table-wrap table.fit1 > tbody > tr > td.var-cell .vc-name { flex: 1 1 60px; width: auto; min-width: 0; }
+  .table-wrap table.fit1 > tbody > tr > td.var-cell .vc-badges { flex-basis: 100%; margin-left: 42px; }
+
+  /* la boîte des lots ne dicte plus la largeur du tableau des variantes : son propre tableau se resserre dans la place qu'il a (2026-12-15) */
+  table.stk > tbody > tr.lots-row > td .lots-box { contain: inline-size; box-sizing: border-box; }
+  table.stk > tbody > tr.lots-row > td > .stk-v { display: block !important; width: 100%; }
+  /* colonnes secondaires retirées avant les fiches (2026-12-15) : data-p="3" puis data-p="2" */
+  table.fitp3 > thead > tr > th[data-p="3"], table.fitp3 > tbody > tr > td[data-p="3"],
+  table.fitp2 > thead > tr > th[data-p="2"], table.fitp2 > tbody > tr > td[data-p="2"] { display: none; }
 
   table.stk.fit2, table.stk.fit2 > tbody, table.stk.fit2 > tfoot { display: block; width: 100%; }
   table.stk.fit2 > thead { display: none; }
   table.stk.fit2 > tbody > tr, table.stk.fit2 > tfoot > tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 14px; width: 100%; margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--card-border); border-radius: var(--radius-sm, 12px); background: var(--glass-soft, rgba(255,255,255,.025)); }
-  table.stk.fit2 td { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; border: 0; padding: 4px 0; text-align: left; white-space: normal; min-width: 0 !important; width: auto !important; background: transparent !important; }
-  table.stk.fit2 td[data-l]:not([data-l=""])::before { content: attr(data-l); color: var(--gris); font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
-  table.stk.fit2 td.col-name, table.stk.fit2 td.var-cell, table.stk.fit2 td[data-l=""], table.stk.fit2 td[colspan], table.stk.fit2 td:last-child { grid-column: 1 / -1; }
-  table.stk.fit2 td.col-name, table.stk.fit2 td.var-cell { font-weight: 700; padding-left: 0 !important; }
-  table.stk.fit2 td.col-name::before, table.stk.fit2 td.var-cell::before { display: none !important; }
-  table.stk.fit2 td[data-l=""], table.stk.fit2 td:last-child { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
-  table.stk.fit2 td > .stk-v { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
-  table.stk.fit2 td input:not([type="checkbox"]):not([type="radio"]), table.stk.fit2 td select { max-width: 100%; }
+  table.stk.fit2 > :is(tbody, tfoot) > tr > td { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; border: 0; padding: 4px 0; text-align: left; white-space: normal; min-width: 0 !important; width: auto !important; background: transparent !important; }
+  table.stk.fit2 > :is(tbody, tfoot) > tr > td[data-l]:not([data-l=""])::before { content: attr(data-l); color: var(--gris); font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+  table.stk.fit2 > :is(tbody, tfoot) > tr > td.col-name, table.stk.fit2 > :is(tbody, tfoot) > tr > td.var-cell, table.stk.fit2 > :is(tbody, tfoot) > tr > td[data-l=""], table.stk.fit2 > :is(tbody, tfoot) > tr > td[colspan], table.stk.fit2 > :is(tbody, tfoot) > tr > td:last-child { grid-column: 1 / -1; }
+  table.stk.fit2 > :is(tbody, tfoot) > tr > td.col-name, table.stk.fit2 > :is(tbody, tfoot) > tr > td.var-cell { font-weight: 700; padding-left: 0 !important; }
+  table.stk.fit2 > :is(tbody, tfoot) > tr > td.col-name::before, table.stk.fit2 > :is(tbody, tfoot) > tr > td.var-cell::before { display: none !important; }
+  table.stk.fit2 > :is(tbody, tfoot) > tr > td[data-l=""], table.stk.fit2 > :is(tbody, tfoot) > tr > td:last-child { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-end; }
+  table.stk.fit2 > :is(tbody, tfoot) > tr > td > .stk-v { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+  table.stk.fit2 > :is(tbody, tfoot) > tr > td input:not([type="checkbox"]):not([type="radio"]), table.stk.fit2 > :is(tbody, tfoot) > tr > td select { max-width: 100%; }
+  /* ligne des lots (2026-12-15, Antho : lots empilés à droite sur PC) : la boîte prend toute la largeur ; son propre tableau garde ses colonnes */
+  table.stk.fit2 > tbody > tr.lots-row { display: block; padding: 0; border: 0; background: transparent; }
+  table.stk.fit2 > tbody > tr.lots-row > td { display: block; padding: 0 !important; width: 100% !important; }
+}
 }
 
 /* ---------- Historique des ventes sans défilement (Ventes, 2026-12-12) ----------
