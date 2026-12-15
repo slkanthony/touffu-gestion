@@ -1408,7 +1408,38 @@ sandbox.__mo[0].status = 'completed';
   run(`Store.sb = null; Store.session = null;`);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 56. STOCK PARTAGÉ CÔTÉ RELAIS SUPABASE (2026-12-15) : la commande du site corrige tout de suite l'unité et les lots ══════════ */
+async function t56() {
+  const P = await import(path.join(__dirname, '..', 'supabase', 'functions', 'woo-commandes', 'partage.ts'));
+  const stockM = [
+    { id: 'sab', variants: [
+      { id: 'u', sku: 'sabot', lots: [] },
+      { id: 'l2', sku: 'SABOT-LOT2', virtual: true, parentId: 'u', packQty: 2 },
+      { id: 'l5', sku: 'SABOT-LOT5', virtual: true, parentId: 'u', packQty: 5 }] },
+    // lot de 3 avec SON stock (conditionné à part) : pas une famille
+    { id: 'ore', variants: [{ id: 'o', sku: 'ORE' }, { id: 'o3', sku: 'ORE-LOT3', parentId: 'o', packQty: 3 }] }];
+  const fam = P.familles(stockM, []);
+  eq('56a seule la famille à stock commun est retenue', [...fam.byKey.values()].map(l => l.map(m => m.sku + '×' + m.n)), [['SABOT×1', 'SABOT-LOT2×2', 'SABOT-LOT5×5']]);
+  eq('56a produit exclu du site ignoré', P.familles(stockM, ['sabot-lot2', 'sabot-lot5']).byKey.size, 0);
+  eq('56b SKU touchés par une commande', P.skusTouches([{ sku: 'sabot-lot5', qty: 1 }, { sku: 'ORE-LOT3', qty: 1 }], fam), ['SABOT', 'SABOT-LOT2', 'SABOT-LOT5']);
+  // Site cohérent avant : 12 / 6 / 2. Commande d'un lot de 5 : le site a déjà retiré le lot de 5 (2 → 1).
+  let site = new Map([['SABOT', 12], ['SABOT-LOT2', 6], ['SABOT-LOT5', 1]]);
+  eq('56c lot de 5 commandé : 7 pièces, unité, lot de 2 et lot de 5 recalculés', P.ajustements([{ sku: 'SABOT-LOT5', qty: 1 }], -1, fam, site), [{ sku: 'SABOT', stock: 7 }, { sku: 'SABOT-LOT2', stock: 3 }, { sku: 'SABOT-LOT5', stock: 1 }]);
+  // 3 unités + 1 lot de 2 : le site a retiré 3 unités (12 → 9) et 1 lot de 2 (6 → 5) → 12 − 5 = 7 pièces
+  site = new Map([['SABOT', 9], ['SABOT-LOT2', 5], ['SABOT-LOT5', 2]]);
+  eq('56c unités et lot dans la même commande', P.ajustements([{ sku: 'SABOT', qty: 3 }, { sku: 'SABOT-LOT2', qty: 1 }], -1, fam, site), [{ sku: 'SABOT', stock: 7 }, { sku: 'SABOT-LOT2', stock: 3 }, { sku: 'SABOT-LOT5', stock: 1 }]);
+  // Annulation du lot de 5 : le site l'a remis (1 → 2), on rend les 5 pièces à l'unité (7 → 12)
+  site = new Map([['SABOT', 7], ['SABOT-LOT2', 3], ['SABOT-LOT5', 2]]);
+  eq('56d commande annulée : pièces rendues à toute la famille', P.ajustements([{ sku: 'SABOT-LOT5', qty: 1 }], 1, fam, site), [{ sku: 'SABOT', stock: 12 }, { sku: 'SABOT-LOT2', stock: 6 }, { sku: 'SABOT-LOT5', stock: 2 }]);
+  // Unité absente du site : estimation prudente par les lots (lot de 2 : 6 → 12 pièces), jamais de stock négatif
+  site = new Map([['SABOT', null], ['SABOT-LOT2', 6], ['SABOT-LOT5', 1]]);
+  eq('56e sans unité sur le site : estimation par les lots', P.ajustements([{ sku: 'SABOT-LOT5', qty: 1 }], -1, fam, site), [{ sku: 'SABOT-LOT2', stock: 3 }, { sku: 'SABOT-LOT5', stock: 1 }]);
+  eq('56e jamais négatif', P.ajustements([{ sku: 'SABOT-LOT5', qty: 3 }], -1, fam, new Map([['SABOT', 4]])), [{ sku: 'SABOT', stock: 0 }]);
+  eq('56e produit sans stock commun : rien', P.ajustements([{ sku: 'ORE-LOT3', qty: 1 }], -1, fam, new Map([['ORE', 9]])), []);
+  eq('56f passages de statut', [P.sensDuPassage(null, 'processing'), P.sensDuPassage('pending', 'on-hold'), P.sensDuPassage('processing', 'completed'), P.sensDuPassage('processing', 'cancelled'), P.sensDuPassage('pending', 'cancelled'), P.sensDuPassage(null, 'completed')], [-1, -1, 0, 1, 0, 0]);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

@@ -8,6 +8,8 @@
 // 3) POST { action: "stock", items: [{ sku, stock }] } envoyé PAR L'APPLI (admin ou équipe) :
 //    retrouve chaque produit / variation du site par son UGS (SKU) et met son stock à jour (gestion du stock activée).
 // 5) POST { action: "suivi", ref } envoyé PAR L'APPLI (admin) : interroge l'API Boxtal (suivi d'un envoi) et renvoie la réponse brute (2026-12-12).
+// 7) Stock partagé (2026-12-15) : à l'arrivée d'une commande payée (ou à son annulation), si un article partage son stock avec d'autres variantes
+//    (unité + lots sans stock propre dans l'appli, lu dans app_state « stockM »), les autres variantes sont recalculées et posées sur le site — voir partage.ts.
 // 6) POST { action: "commande", numero } envoyé PAR L'APPLI (admin) : relit UNE commande du site (par n° de commande) et la renvoie, sans la ranger
 //    dans woo_commandes (sinon elle redeviendrait un panier en attente) — sert à compléter une vente saisie avant l'intégration (2026-12-12).
 // 4) POST { action: "terminer", id } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
@@ -21,6 +23,7 @@
 // Déploiement : la vérification JWT doit être DÉSACTIVÉE (WooCommerce n'envoie pas de jeton Supabase) — voir GUIDE_INSTALLATION.md §7.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { ajustements, familles, sensDuPassage, skusTouches } from "./partage.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -115,16 +118,44 @@ function slim(o: any) {
 }
 
 // deno-lint-ignore no-explicit-any
+function rowOf(o: any): Record<string, unknown> {
+  const data = slim(o);
+  // annulée / remboursée : repasse « non traitée » pour que l'appli marque le panier en attente correspondant
+  const row: Record<string, unknown> = { id: data.id, status: data.status, data, updated_at: new Date().toISOString() };
+  if (["cancelled", "refunded", "failed", "trash"].includes(data.status)) row.traite = false;
+  return row;
+}
+
+// Webhook : enregistre la commande et dit si CE passage de statut change le stock partagé (-1 payée, +1 annulée, 0 rien).
+// Le passage est « réservé » par une écriture conditionnelle sur le statut : si WooCommerce envoie deux webhooks en même temps
+// (commande créée + mise à jour), un seul des deux le voit. Aucune colonne en plus dans la table.
+// deno-lint-ignore no-explicit-any
+async function storeWebhook(o: any): Promise<-1 | 1 | 0> {
+  if (!o || !o.id) return 0;
+  const row = rowOf(o), st = String(row.status || "");
+  const cand = sensDuPassage(null, st) === -1 ? -1 : sensDuPassage("processing", st) === 1 ? 1 : 0;
+  if (cand) {
+    const { id: _id, ...vals } = row;
+    let q = admin.from("woo_commandes").update(vals).eq("id", row.id);
+    q = cand === -1 ? q.not("status", "in", "(processing,on-hold,completed)") : q.in("status", ["processing", "on-hold", "completed"]);
+    const { data: upd, error } = await q.select("id");
+    if (error) throw error;
+    if (upd && upd.length === 1) return cand;
+    if (cand === -1) {   // commande jamais vue : la première insertion gagne
+      const { error: insErr } = await admin.from("woo_commandes").insert(row);
+      if (!insErr) return -1;
+      if (insErr.code !== "23505") throw insErr;   // 23505 = déjà là (l'autre webhook est passé avant) : simple mise à jour ci-dessous
+    }
+  }
+  await store(o);
+  return 0;
+}
+
+// deno-lint-ignore no-explicit-any
 async function store(o: any) {
   if (!o || !o.id) return;
-  const data = slim(o);
-  // upsert : met à jour statut et contenu ; la case « traite » n'est touchée que pour une annulation (l'appli la gère)
-  const row: Record<string, unknown> = { id: data.id, status: data.status, data, updated_at: new Date().toISOString() };
-  // annulée / remboursée : repasse « non traitée » pour que l'appli marque le panier en attente correspondant
-  if (["cancelled", "refunded", "failed", "trash"].includes(data.status)) row.traite = false;
-  const { error } = await admin.from("woo_commandes").upsert(row,
-    { onConflict: "id" },
-  );
+  // upsert : met à jour statut et contenu ; la case « traite » n'est touchée que pour une annulation (l'appli la gère) — voir rowOf
+  const { error } = await admin.from("woo_commandes").upsert(rowOf(o), { onConflict: "id" });
   if (error) throw error;
 }
 
@@ -167,25 +198,39 @@ async function envoyerStock(req: Request, items: unknown) {
   if (role !== "admin" && role !== "team") return json({ ok: false, error: "réservé à l'équipe connectée" }, 403);
   const api = wooApi();
   if (!api) return json({ ok: false, error: NO_API }, 400);
+  const r = await poserStock(api, items);
+  return "status" in r ? json({ ok: false, error: r.error }, r.status) : json(r);
+}
+
+type Api = { base: string; auth: string };
+// Fiches du site par UGS (produits simples et variations), par paquets de 40
+// deno-lint-ignore no-explicit-any
+async function trouver(api: Api, keys: string[]): Promise<Map<string, any> | string> {
+  // deno-lint-ignore no-explicit-any
+  const found = new Map<string, any>();
+  for (let i = 0; i < keys.length; i += 40) {
+    const part = keys.slice(i, i + 40);
+    const r = await fetch(`${api.base}/products?sku=${encodeURIComponent(part.join(","))}&per_page=100&status=any`, { headers: { Authorization: api.auth } });
+    if (!r.ok) return `WooCommerce a répondu ${r.status} (lecture des produits)`;
+    for (const p of await r.json()) if (p?.sku) found.set(String(p.sku).trim().toUpperCase(), p);
+  }
+  return found;
+}
+
+// deno-lint-ignore no-explicit-any
+async function poserStock(api: Api, items: unknown, known?: Map<string, any>): Promise<{ ok: true; updated: string[]; unchanged: string[]; notFound: string[]; errors: { sku: string; error: string }[] } | { status: number; error: string }> {
   // Nettoyage : UGS non vide, stock entier ≥ 0 ; un UGS en double garde la dernière valeur
   const want = new Map<string, { sku: string; stock: number }>();
   for (const it of (Array.isArray(items) ? items : []) as { sku?: unknown; stock?: unknown }[]) {
     const sku = String(it?.sku ?? "").trim(), stock = Math.max(0, Math.round(Number(it?.stock)));
     if (sku && Number.isFinite(stock)) want.set(sku.toUpperCase(), { sku, stock });
   }
-  if (!want.size) return json({ ok: true, updated: [], unchanged: [], notFound: [], errors: [] });
-  if (want.size > 500) return json({ ok: false, error: "500 produits maximum par envoi" }, 400);
+  if (!want.size) return { ok: true, updated: [], unchanged: [], notFound: [], errors: [] };
+  if (want.size > 500) return { status: 400, error: "500 produits maximum par envoi" };
   const H = { Authorization: api.auth, "Content-Type": "application/json" };
-  // 1) Recherche des fiches du site par UGS, par paquets
-  // deno-lint-ignore no-explicit-any
-  const found = new Map<string, any>();
-  const keys = [...want.values()].map((w) => w.sku);
-  for (let i = 0; i < keys.length; i += 40) {
-    const part = keys.slice(i, i + 40);
-    const r = await fetch(`${api.base}/products?sku=${encodeURIComponent(part.join(","))}&per_page=100&status=any`, { headers: H });
-    if (!r.ok) return json({ ok: false, error: `WooCommerce a répondu ${r.status} (lecture des produits)` }, 502);
-    for (const p of await r.json()) if (p?.sku) found.set(String(p.sku).trim().toUpperCase(), p);
-  }
+  // 1) Recherche des fiches du site par UGS (déjà faite par l'appelant pour le stock partagé)
+  const found = known || await trouver(api, [...want.values()].map((w) => w.sku));
+  if (typeof found === "string") return { status: 502, error: found };
   const updated: string[] = [], unchanged: string[] = [], notFound: string[] = [], errors: { sku: string; error: string }[] = [];
   // 2) Regroupement : produits simples d'un côté, variations par produit parent
   const groups = new Map<string, { path: string; rows: { id: number; sku: string; stock: number }[] }>();
@@ -217,7 +262,30 @@ async function envoyerStock(req: Request, items: unknown) {
       }
     }
   }
-  return json({ ok: true, updated, unchanged, notFound, errors });
+  return { ok: true, updated, unchanged, notFound, errors };
+}
+
+// Stock partagé : après une commande payée / annulée, recalcule les variantes de la même famille sur le site (voir partage.ts).
+// Ne bloque jamais l'enregistrement de la commande : une erreur est seulement notée dans les journaux de la fonction.
+// deno-lint-ignore no-explicit-any
+async function partager(o: any, sens: -1 | 1) {
+  const api = wooApi();
+  if (!api) return;
+  const items = slim(o).items;
+  const { data: rows } = await admin.from("app_state").select("key,data").in("key", ["stockM", "settings"]);
+  // deno-lint-ignore no-explicit-any
+  const get = (k: string) => (rows || []).find((r: any) => r.key === k)?.data;
+  const fam = familles(get("stockM"), get("settings")?.wooExclude);
+  const skus = skusTouches(items, fam);
+  if (!skus.length) return;
+  const found = await trouver(api, skus);
+  if (typeof found === "string") { console.error("stock partagé", found); return; }
+  const site = new Map<string, number | null>();
+  for (const k of skus) { const p = found.get(k); site.set(k, p && p.manage_stock === true && Number.isFinite(Number(p.stock_quantity)) ? Number(p.stock_quantity) : null); }
+  const want = ajustements(items, sens, fam, site);
+  if (!want.length) return;
+  const r = await poserStock(api, want, found);
+  console.log("stock partagé", o.id, sens, JSON.stringify(want), JSON.stringify(r));
 }
 
 // Commande du site vendue dans l'appli → « Terminée » sur WooCommerce (seulement depuis « En cours » ou « En attente »)
@@ -289,7 +357,9 @@ Deno.serve(async (req) => {
       if (raw.startsWith("webhook_id=")) return json({ ok: true, ping: true });   // test envoyé par WooCommerce à la création du webhook
       const topic = req.headers.get("x-wc-webhook-topic") || "";
       if (!topic.startsWith("order.")) return json({ ok: true, ignored: topic });
-      await store(JSON.parse(raw));
+      const o = JSON.parse(raw);
+      const sens = await storeWebhook(o);   // stock partagé : seulement au passage « payée » ou « annulée », une seule fois par commande
+      if (sens) { try { await partager(o, sens); } catch (e) { console.error("stock partagé", o.id, e); } }
       return json({ ok: true });
     }
     if (raw.startsWith("webhook_id=")) return json({ ok: true, ping: true });
