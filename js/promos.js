@@ -81,7 +81,7 @@ const Promos = {
   },
 
   /* ---------- catalogue du site ---------- */
-  _isPanier(cats) {   // « Le panier sur mesure » : prix composé à la main → jamais en promo
+  _isPanier(cats) {   // « Le panier sur mesure » : pris par une promo seulement si on le vise exprès (catégorie Paniers ou ajout à la main), jamais par « Tout accessoires » (2026-12-15)
     const C = this._cat; if (!C) return false;
     return cats.some(id => { for (let c = C.byId.get(id); c; c = C.byId.get(c.parent)) if (/panier/i.test(c.name)) return true; return false; });
   },
@@ -94,7 +94,7 @@ const Promos = {
       if (!res || !res.ok) throw new Error((res && res.error) || 'erreur inconnue');
       const byId = new Map(res.cats.map(c => [c.id, c]));
       this._cat = { cats: res.cats, items: res.items, today: res.today, at: Date.now(), byId, erreurs: res.erreurs || [] };
-      this._cat.items = res.items.filter(i => !this._isPanier(i.cats));
+      this._cat.items = res.items.map(i => ({ ...i, panier: this._isPanier(i.cats) }));
       if (res.erreurs && res.erreurs.length) U.toast('Certains produits n’ont pas pu être lus : ' + res.erreurs.slice(0, 2).join(' · '), true);
     } catch (e) { U.toast('Lecture des produits du site impossible : ' + ((e && e.message) || e), true); }
     this._loading = false; App.rerender();
@@ -109,11 +109,11 @@ const Promos = {
   groups() {
     const C = this._cat; if (!C) return [];
     const kids = id => C.cats.filter(c => c.parent === id).sort((a, b) => U.sortFr(a.name, b.name));
-    const parents = C.cats.filter(c => kids(c.id).length && !/panier/i.test(c.name));
+    const parents = C.cats.filter(c => kids(c.id).length);
     const order = ['type de viande', 'accessoires', 'age', 'resistance', 'gabarit', 'profil', 'type de friandises', 'odeur', 'mastication'];
     const rank = c => { const n = U.normSearch(c.name); const i = order.findIndex(o => n.startsWith(o)); return i < 0 ? 99 : i; };
-    const out = parents.sort((a, b) => rank(a) - rank(b) || U.sortFr(a.name, b.name)).map(c => ({ id: c.id, name: c.name, cats: kids(c.id).filter(k => !/panier/i.test(k.name)) }));
-    const loose = C.cats.filter(c => !c.parent && !kids(c.id).length && c.count && !/panier|non class/i.test(c.name));
+    const out = parents.sort((a, b) => rank(a) - rank(b) || U.sortFr(a.name, b.name)).map(c => ({ id: c.id, name: c.name, cats: kids(c.id) }));
+    const loose = C.cats.filter(c => !c.parent && !kids(c.id).length && c.count && !/non class/i.test(c.name));
     if (loose.length) out.push({ id: 0, name: 'Autres', cats: loose });
     return out;
   },
@@ -128,7 +128,8 @@ const Promos = {
       return all;
     }).filter(Boolean);
     const extra = new Set(d.extra || []);
-    return C.items.filter(i => i.regular > 0 && ((byGroup.length && byGroup.every(set => i.cats.some(c => set.has(c)))) || extra.has(i.id) || extra.has(i.parent)));
+    const panierVise = [...sel].some(id => this._isPanier([id]));   // une catégorie « panier » cochée exprès
+    return C.items.filter(i => i.regular > 0 && ((byGroup.length && (!i.panier || panierVise) && byGroup.every(set => i.cats.some(c => set.has(c)))) || extra.has(i.id) || extra.has(i.parent)));
   },
 
   /* ---------- page ---------- */
@@ -278,7 +279,7 @@ const Promos = {
     }).join('');
     const ca = on.reduce((a, r) => a + r.regular, 0), cb = on.reduce((a, r) => a + r.sale, 0);
     App.mount(`${head}${form}
-      <section class="card mt"><header class="card-head"><div><h2>Ce qui est en promo</h2><p class="muted help mb0">Choisis une ou plusieurs catégories du site. Dans un même groupe, c’est l’une <b>ou</b> l’autre (Bœuf ou Agneau) ; entre deux groupes, il faut les deux (Bœuf <b>et</b> Très Forte). « Le panier sur mesure » n’est jamais mis en promo.</p></div>
+      <section class="card mt"><header class="card-head"><div><h2>Ce qui est en promo</h2><p class="muted help mb0">Choisis une ou plusieurs catégories du site. Dans un même groupe, c’est l’une <b>ou</b> l’autre (Bœuf ou Agneau) ; entre deux groupes, il faut les deux (Bœuf <b>et</b> Très Forte). « Le panier sur mesure » n’est pris que si tu le choisis exprès (catégorie Paniers ou « Ajouter un produit précis »), jamais par « Tout accessoires ».</p></div>
         <button class="btn-ghost btn-sm" onclick="Promos.loadCatalogue(true)" title="Relire les produits et les prix du site">${U.icon('refresh-cw')} Relire le site</button></header>
         <div class="promo-groups">${groups}</div>
         <div class="fg mt"><label>Ajouter un produit précis</label><input id="promo_q" value="${U.esc(this._q)}" placeholder="Rechercher un produit du site…" autocomplete="off" oninput="Promos.setQ(this.value)">
