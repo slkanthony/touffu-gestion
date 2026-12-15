@@ -28,7 +28,7 @@ const sandbox = {
 sandbox.document.readyState = 'complete';
 sandbox.window = sandbox; sandbox.globalThis = sandbox;
 const ctx = vm.createContext(sandbox);
-const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe'];
+const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe', 'promos'];
 FILES.forEach(f => { const p = path.join(root, 'js', f + '.js'); vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: 'js/' + f + '.js' }); });
 const run = code => vm.runInContext(code, ctx);
 run(`Store.__save = Store.save;`);   // le vrai enregistrement, remis en place pour les cas « deux appareils »
@@ -1439,7 +1439,77 @@ async function t56() {
   eq('56f passages de statut', [P.sensDuPassage(null, 'processing'), P.sensDuPassage('pending', 'on-hold'), P.sensDuPassage('processing', 'completed'), P.sensDuPassage('processing', 'cancelled'), P.sensDuPassage('pending', 'cancelled'), P.sensDuPassage(null, 'completed')], [-1, -1, 0, 1, 0, 0]);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 57. PROMOTIONS PLANIFIÉES SUR LE SITE (2026-12-15) : prix promo au centime, une promo à la fois par article ══════════ */
+async function t57() {
+  const P = await import(path.join(__dirname, '..', 'supabase', 'functions', 'woo-commandes', 'promo.ts'));
+  reset();
+  // Prix promo au centime : 9,90 € − 20 % = 7,92 € ; 4,50 € − 15 % = 3,825 → 3,83 € ; 0,99 € − 50 % = 0,495 → 0,50 €
+  eq('57a prix promo arrondi au centime', [P.prixPromo(9.9, 20), P.prixPromo(4.5, 15), P.prixPromo(0.99, 50), P.prixPromo(12, 10)], [7.92, 3.83, 0.5, 10.8]);
+  eq('57a remise impossible → 0 (rien envoyé)', [P.prixPromo(9.9, 0), P.prixPromo(9.9, 100), P.prixPromo(0, 20), P.prixPromo('x', 20)], [0, 0, 0, 0]);
+  const grid = []; for (let c = 1; c <= 3000; c += 37) for (const pct of [5, 10, 15, 20, 25, 30, 33, 50]) grid.push([c / 100, pct]);
+  sandbox.__grid = grid;
+  eq('57a appli et relais calculent le même prix', run(`__grid.map(g => Promos.prixPromo(g[0], g[1]))`), grid.map(g => P.prixPromo(g[0], g[1])));
+  // Deux semaines qui se suivent sur l'article 1 : A (21→27/12, articles 1 et 2) puis B (28/12→03/01, articles 1 et 3) ; C annulée
+  const L = (id, sale, parent = 0) => ({ id, parent, sku: 'S' + id, regular: 10, sale });
+  const promos = [
+    { id: 'A', name: 'Semaine du Bœuf', pct: 20, from: '2026-12-21', to: '2026-12-27', lines: [L(1, 8), L(2, 8, 50)] },
+    { id: 'B', name: 'Spécial seniors', pct: 10, from: '2026-12-28', to: '2027-01-03', lines: [L(1, 9), L(3, 9)] },
+    { id: 'C', name: 'Annulée', pct: 50, from: '2026-12-20', to: '2026-12-31', cancelled: true, lines: [L(1, 5)] }];
+  const pick = m => [...m.entries()].map(([id, v]) => id + ':' + v.promo).sort();
+  eq('57b avant et pendant A : A sur 1 et 2, B attend sur 1, B déjà posée sur 3', pick(P.plan(promos, '2026-12-16')), ['1:A', '2:A', '3:B']);
+  eq('57b A finie : B prend le relais sur 1', pick(P.plan(promos, '2026-12-28')), ['1:B', '3:B']);
+  eq('57b tout fini : plus rien à poser', pick(P.plan(promos, '2027-01-04')), []);
+  sandbox.__pr = promos;
+  eq('57b appli = relais (même choix de promo)', run(`[...Promos.plan(__pr, '2026-12-16').entries()].map(([id, v]) => id + ':' + v.promo).sort()`), pick(P.plan(promos, '2026-12-16')));
+  // Chevauchement : une promo du 26 au 29/12 sur les articles 2 et 4 → l'article 2 est déjà pris par A
+  const cand = { id: 'D', from: '2026-12-26', to: '2026-12-29', lines: [L(2, 7), L(4, 7)] };
+  eq('57c article déjà pris sur ces dates', [...P.chevauchements(promos, cand).entries()], [[2, 'Semaine du Bœuf']]);
+  sandbox.__cand = cand;
+  eq('57c appli = relais (chevauchement)', run(`[...Promos.overlaps(__pr, __cand).entries()]`), [[2, 'Semaine du Bœuf']]);
+  eq('57c pas de chevauchement après la fin', P.chevauchements(promos, { ...cand, from: '2027-01-04', to: '2027-01-10' }).size, 0);
+  // Écritures : 1 déjà bon sur le site, 2 à poser, 5 retiré (le site affiche encore NOTRE prix), 6 retiré mais promo faite à la main → on n'y touche pas
+  const voulu = P.plan(promos, '2026-12-16');
+  const site = new Map([[1, { sale: '8.00', from: '2026-12-21T00:00:00', to: '2026-12-27T23:59:59' }], [2, { sale: '', from: '', to: '' }], [3, { sale: '', from: '', to: '' }],
+    [5, { sale: '6.50', from: '2026-12-01T00:00:00', to: '2026-12-31T23:59:59' }], [6, { sale: '4.00', from: '', to: '' }]]);
+  const w = P.ecritures(voulu, site, [{ id: 5, parent: 0, sale: 6.5 }, { id: 6, parent: 0, sale: 5 }, { id: 1, parent: 0, sale: 8 }]);
+  eq('57d prix posés avec leurs dates (journée entière)', w.poser, [
+    { id: 2, parent: 50, sale_price: '8.00', date_on_sale_from: '2026-12-21T00:00:00', date_on_sale_to: '2026-12-27T23:59:59' },
+    { id: 3, parent: 0, sale_price: '9.00', date_on_sale_from: '2026-12-28T00:00:00', date_on_sale_to: '2027-01-03T23:59:59' }]);
+  eq('57d article déjà à jour : rien à écrire', w.pareil, 1);
+  eq('57d retrait : seulement si le site affiche encore notre prix promo', w.effacer, [{ id: 5, parent: 0 }]);
+  eq('57e date du jour en heure française (le réveil tourne en UTC)', [P.aujourdhui(new Date('2026-12-27T23:30:00Z')), P.aujourdhui(new Date('2026-06-30T21:59:00Z'))], ['2026-12-28', '2026-06-30']);
+  // Semaines rapides (mardi 15/12/2026)
+  eq('57f semaine prochaine = lundi → dimanche', run(`Promos.week('2026-12-15', 1)`), { from: '2026-12-21', to: '2026-12-27' });
+  eq('57f cette semaine = aujourd’hui → dimanche', run(`Promos.week('2026-12-15', 0)`), { from: '2026-12-15', to: '2026-12-20' });
+  // Ciblage par catégories du site : même groupe = OU, groupes différents = ET, sous-catégories comprises, panier sur mesure exclu
+  sandbox.__cat = {
+    cats: [{ id: 28, name: 'Mastication', parent: 0 }, { id: 29, name: 'Type de viande', parent: 28 }, { id: 30, name: 'Bœuf', parent: 29 }, { id: 43, name: 'Agneau', parent: 29 },
+      { id: 462, name: 'Resistance', parent: 0 }, { id: 466, name: 'Très Forte', parent: 462 }, { id: 463, name: 'Faible', parent: 462 },
+      { id: 58, name: 'Accessoires', parent: 0 }, { id: 436, name: 'Longes', parent: 58 }, { id: 52, name: 'Les Paniers', parent: 0 }, { id: 54, name: 'Panier personnalisé', parent: 52 }],
+    items: [{ id: 1, parent: 0, name: 'Joue de bœuf', regular: 8.5, cats: [30, 466] }, { id: 2, parent: 0, name: 'Trachée de bœuf', regular: 4, cats: [30, 463] },
+      { id: 3, parent: 0, name: 'Nerf d’agneau', regular: 2, cats: [43, 466] }, { id: 4, parent: 9, name: 'Longe — 15 m', regular: 25, cats: [58, 436] },
+      { id: 5, parent: 8, name: 'Panier sur mesure — 30 €', regular: 30, cats: [58, 54] }, { id: 6, parent: 0, name: 'Sans prix', regular: 0, cats: [30] }]
+  };
+  run(`Promos._cat = { cats: __cat.cats, byId: new Map(__cat.cats.map(c => [c.id, c])) }; Promos._cat.items = __cat.items.filter(i => !Promos._isPanier(i.cats));`);
+  const ids = d => { sandbox.__d = Object.assign({ cats: [], extra: [], off: [] }, d); return run(`Promos.target(__d).map(i => i.id)`); };
+  eq('57g Bœuf ou Agneau', ids({ cats: [30, 43] }), [1, 2, 3]);
+  eq('57g Bœuf et Très Forte (gros masticateurs)', ids({ cats: [30, 466] }), [1]);
+  eq('57g « Tout type de viande » comprend les sous-catégories', ids({ cats: [29] }), [1, 2, 3]);
+  eq('57g accessoires : le panier sur mesure n’est jamais en promo', ids({ cats: [58] }), [4]);
+  eq('57g produit ajouté à la main en plus', ids({ cats: [466], extra: [9] }), [1, 3, 4]);
+  sandbox.__d = { pct: 20, from: '2026-12-21', to: '2026-12-27', cats: [30], extra: [], off: [2] };
+  eq('57h aperçu : prix promo et article décoché', run(`Promos.rows(__d).map(r => [r.id, r.sale, r.on])`), [[1, 6.8, true], [2, 3.2, false]]);
+  // Bilan : ventes du site (n° de commande) pendant la promo, sur ses SKU
+  run(`Store.state.sales = [
+    { id: 'a', ts: new Date('2026-12-22T10:00:00').getTime(), wooOrder: '1201', items: [{ sku: 's1', price: 8, qty: 2 }, { sku: 'AUTRE', price: 5, qty: 1 }] },
+    { id: 'b', ts: new Date('2026-12-23T10:00:00').getTime(), items: [{ sku: 'S1', price: 8, qty: 1 }] },
+    { id: 'c', ts: new Date('2026-12-28T10:00:00').getTime(), wooOrder: '1202', items: [{ sku: 'S2', price: 8, qty: 1 }] },
+    { id: 'd', ts: new Date('2026-12-24T10:00:00').getTime(), wooOrder: '1203', cancelled: true, items: [{ sku: 'S2', price: 8, qty: 1 }] }];`);
+  sandbox.__pA = promos[0];
+  eq('57i bilan : seulement les commandes du site, pendant la promo, sur ses articles', run(`Promos.bilan(__pA)`), { qty: 2, ca: 16, orders: 1 });
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

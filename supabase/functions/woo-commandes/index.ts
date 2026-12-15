@@ -12,6 +12,11 @@
 //    (unité + lots sans stock propre dans l'appli, lu dans app_state « stockM »), les autres variantes sont recalculées et posées sur le site — voir partage.ts.
 // 6) POST { action: "commande", numero } envoyé PAR L'APPLI (admin) : relit UNE commande du site (par n° de commande) et la renvoie, sans la ranger
 //    dans woo_commandes (sinon elle redeviendrait un panier en attente) — sert à compléter une vente saisie avant l'intégration (2026-12-12).
+// 8) Promotions planifiées (2026-12-15, voir promo.ts) :
+//    POST { action: "promos-catalogue" } (admin) : catégories + produits et variantes du site avec leur prix (pour composer une promo).
+//    POST { action: "promos-envoyer", retirer?: [{ id, parent, sale }] } (admin) ou réveil quotidien (en-tête x-promo-reveil, jeton de la table
+//    promo_reveil, voir supabase_promos_2026-12-15.sql) : lit les promos de l'appli (app_state « promos ») et pose sur le site le bon prix promo
+//    et ses dates pour chaque article (une seule promo à la fois par article : la suivante part quand la précédente est terminée).
 // 4) POST { action: "terminer", id } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
 //
 // Secrets à définir dans Supabase (Edge Functions → Secrets) :
@@ -24,10 +29,11 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ajustements, familles, sensDuPassage, skusTouches } from "./partage.ts";
+import { aujourdhui, ecritures, plan, type Promo, type Site } from "./promo.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-promo-reveil",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (o: unknown, status = 200) =>
@@ -345,6 +351,130 @@ async function suivi(req: Request, ref: unknown) {
   return json({ ok: true, data });
 }
 
+// ---------- Promotions planifiées (2026-12-15) ----------
+// Toutes les pages d'une liste WooCommerce (100 par page, 20 pages au plus)
+// deno-lint-ignore no-explicit-any
+async function toutes(api: Api, path: string): Promise<any[] | string> {
+  // deno-lint-ignore no-explicit-any
+  const out: any[] = [];
+  for (let page = 1; page <= 20; page++) {
+    const r = await fetch(`${api.base}${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`, { headers: { Authorization: api.auth } });
+    if (!r.ok) return `WooCommerce a répondu ${r.status} (${path.split("?")[0]})`;
+    const list = await r.json();
+    if (!Array.isArray(list)) break;
+    out.push(...list);
+    if (list.length < 100) break;
+  }
+  return out;
+}
+// Par petits groupes en parallèle (pour ne pas saturer le site)
+async function parPaquets<T, R>(list: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < list.length; i += n) out.push(...await Promise.all(list.slice(i, i + n).map(f)));
+  return out;
+}
+const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+const dateOf = (v: unknown) => (typeof v === "string" ? v : "");
+
+async function promosCatalogue(req: Request) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const cats = await toutes(api, "/products/categories?hide_empty=false");
+  if (typeof cats === "string") return json({ ok: false, error: cats }, 502);
+  const prods = await toutes(api, "/products?status=publish");
+  if (typeof prods === "string") return json({ ok: false, error: prods }, 502);
+  // deno-lint-ignore no-explicit-any
+  const items: any[] = [];
+  // deno-lint-ignore no-explicit-any
+  const base = (p: any) => ({ cats: (p.categories || []).map((c: any) => Number(c.id)), image: p.images?.[0]?.src || "" });
+  const variables = prods.filter((p) => p.type === "variable");
+  for (const p of prods) {
+    if (p.type !== "simple") continue;
+    items.push({ id: p.id, parent: 0, name: p.name, sku: p.sku || "", regular: num(p.regular_price), sale: p.sale_price || "",
+      from: dateOf(p.date_on_sale_from), to: dateOf(p.date_on_sale_to), ...base(p) });
+  }
+  const erreurs: string[] = [];
+  const vars = await parPaquets(variables, 6, async (p) => ({ p, v: await toutes(api, `/products/${p.id}/variations?status=publish`) }));
+  for (const { p, v } of vars) {
+    if (typeof v === "string") { erreurs.push(`${p.name} : ${v}`); continue; }
+    for (const x of v) {
+      // deno-lint-ignore no-explicit-any
+      const opts = (x.attributes || []).map((a: any) => a.option).filter(Boolean).join(" · ");
+      items.push({ id: x.id, parent: p.id, name: p.name + (opts ? " — " + opts : ""), sku: x.sku || "", regular: num(x.regular_price), sale: x.sale_price || "",
+        from: dateOf(x.date_on_sale_from), to: dateOf(x.date_on_sale_to), ...base(p) });
+    }
+  }
+  return json({
+    ok: true, today: aujourdhui(), erreurs,
+    // deno-lint-ignore no-explicit-any
+    cats: cats.map((c: any) => ({ id: c.id, name: String(c.name || "").replace(/&amp;/g, "&").replace(/&rsquo;/g, "’"), parent: c.parent || 0, count: c.count || 0 })),
+    items,
+  });
+}
+
+// Qui peut lancer l'envoi des promos : l'administrateur, ou le réveil quotidien (jeton de la table promo_reveil)
+async function reveilOK(req: Request): Promise<boolean> {
+  const t = req.headers.get("x-promo-reveil") || "";
+  if (t.length < 20) return false;
+  const { data, error } = await admin.from("promo_reveil").select("token").limit(1);
+  if (error || !data?.[0]?.token) return false;
+  return sameText(String(data[0].token), t);
+}
+
+// deno-lint-ignore no-explicit-any
+async function promosEnvoyer(req: Request, body: any) {
+  const reveil = await reveilOK(req);
+  if (!reveil && (await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const { data: rows, error } = await admin.from("app_state").select("data").eq("key", "promos").limit(1);
+  if (error) return json({ ok: false, error: error.message }, 500);
+  const promos = (Array.isArray(rows?.[0]?.data) ? rows![0].data : []) as Promo[];
+  const today = aujourdhui();
+  const voulu = plan(promos, today);
+  const retirer = reveil ? [] : (Array.isArray(body?.retirer) ? body.retirer : []).slice(0, 2000)
+    // deno-lint-ignore no-explicit-any
+    .map((r: any) => ({ id: Number(r?.id), parent: Number(r?.parent) || 0, sale: Number(r?.sale) })).filter((r: { id: number }) => Number.isInteger(r.id) && r.id > 0);
+  // 1) État actuel des articles concernés sur le site, regroupés par produit parent (0 = produits simples)
+  const parParent = new Map<number, Set<number>>();
+  const ajoute = (id: number, parent: number) => { if (!parParent.has(parent)) parParent.set(parent, new Set()); parParent.get(parent)!.add(id); };
+  for (const v of voulu.values()) ajoute(v.id, v.parent);
+  for (const r of retirer) ajoute(r.id, r.parent);
+  const site = new Map<number, Site>();
+  const erreurs: string[] = [];
+  await parPaquets([...parParent.entries()], 6, async ([parent, ids]) => {
+    const list = [...ids];
+    for (let i = 0; i < list.length; i += 100) {
+      const inc = list.slice(i, i + 100).join(",");
+      const got = await toutes(api, parent ? `/products/${parent}/variations?include=${inc}` : `/products?include=${inc}`);
+      if (typeof got === "string") { erreurs.push(got); continue; }
+      for (const x of got) site.set(Number(x.id), { sale: String(x.sale_price ?? ""), from: dateOf(x.date_on_sale_from), to: dateOf(x.date_on_sale_to) });
+    }
+  });
+  // 2) Écritures, groupées par produit parent (≤ 100 par appel)
+  const w = ecritures(voulu, site, retirer);
+  const groupes = new Map<number, Record<string, unknown>[]>();
+  const range = (parent: number, row: Record<string, unknown>) => { if (!groupes.has(parent)) groupes.set(parent, []); groupes.get(parent)!.push(row); };
+  for (const x of w.poser) range(x.parent, { id: x.id, sale_price: x.sale_price, date_on_sale_from: x.date_on_sale_from, date_on_sale_to: x.date_on_sale_to });
+  for (const x of w.effacer) range(x.parent, { id: x.id, sale_price: "", date_on_sale_from: null, date_on_sale_to: null });
+  let ok = 0;
+  const H = { Authorization: api.auth, "Content-Type": "application/json" };
+  await parPaquets([...groupes.entries()], 4, async ([parent, list]) => {
+    for (let i = 0; i < list.length; i += 100) {
+      const part = list.slice(i, i + 100);
+      const r = await fetch(api.base + (parent ? `/products/${parent}/variations/batch` : "/products/batch"), { method: "POST", headers: H, body: JSON.stringify({ update: part }) });
+      if (!r.ok) { erreurs.push(`WooCommerce a répondu ${r.status} (${part.length} article(s))`); continue; }
+      const out = await r.json();
+      // deno-lint-ignore no-explicit-any
+      for (const u of out?.update || []) { if (u && !u.error) ok++; else erreurs.push(u?.error?.message || "pas de réponse"); }
+    }
+  });
+  const res = { ok: true, today, poses: w.poser.length, effaces: w.effacer.length, pareil: w.pareil, absents: [...voulu.keys()].filter((id) => !site.has(id)).length, ecrits: ok, erreurs };
+  if (reveil) console.log("promos (réveil)", JSON.stringify(res));
+  return json(res);
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ ok: true, info: "woo-commandes" });
@@ -369,6 +499,8 @@ Deno.serve(async (req) => {
     if (body.action === "suivi") return await suivi(req, body.ref);
     if (body.action === "terminer") return await terminer(req, body.id);
     if (body.action === "commande") return await commande(req, body.numero);
+    if (body.action === "promos-catalogue") return await promosCatalogue(req);
+    if (body.action === "promos-envoyer") return await promosEnvoyer(req, body);
     return json({ ok: false, error: "requête non reconnue" }, 400);
   } catch (e) {
     console.error("woo-commandes", e);

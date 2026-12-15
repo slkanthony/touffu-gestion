@@ -5,7 +5,7 @@
                  journal + instantanés quotidiens, temps réel)
    ============================================================ */
 const Store = {
-  DOMAINS: ['settings', 'catalogM', 'stockM', 'materials', 'catalogA', 'consumables', 'sales', 'clients', 'baskets', 'purchases', 'receptions', 'bank', 'journal', 'meta', 'panLearn', 'team', 'todos', 'labels', 'inventory'],   // inventory (2026-12-10) : emplacements, tournées d'inventaire, SKU à renvoyer au site — sorti de settings pour que l'équipe puisse l'enregistrer
+  DOMAINS: ['settings', 'catalogM', 'stockM', 'materials', 'catalogA', 'consumables', 'sales', 'clients', 'baskets', 'purchases', 'receptions', 'bank', 'journal', 'meta', 'panLearn', 'team', 'todos', 'labels', 'inventory', 'promos'],   // promos (2026-12-15, admin) : promotions planifiées sur le site — voir promos.js ; inventory (2026-12-10) : emplacements, tournées d'inventaire, SKU à renvoyer au site — sorti de settings pour que l'équipe puisse l'enregistrer
     // team / todos / labels : membres, tâches et demandes d'étiquettes (equipe.js, 2026-12-09) ; panLearn : ce que le générateur de paniers apprend d'Antho (2026-11-19)
   state: null,
   sb: null,            // client supabase
@@ -91,6 +91,7 @@ const Store = {
       purchases: [],   // achats (admin seulement) : factures saisies — voir achats.js
       receptions: [],  // copie SANS PRIX des commandes « à recevoir » (id = facture) : lignes + coches + n° de lot + DLUO ; l'équipe y écrit (page Réception), l'admin la tient à jour — voir Achats.syncReceptions
       bank: { points: [], moves: [] },   // pointage bancaire (admin seulement) : soldes relevés + mouvements hors appli — voir compta.js
+      promos: [],      // promotions planifiées sur le site (admin) — voir promos.js
       journal: [],     // {id,ts,action,label,undo}
       meta: { lastSnapshotDay: '' }
     };
@@ -178,7 +179,7 @@ const Store = {
   },
 
   _saveSeq: 0,
-  DOMAIN_NAMES: { stockM: 'stock mastication', catalogM: 'fiches Prix mastication', catalogA: 'accessoires', materials: 'matières premières', consumables: 'consommables', settings: 'réglages', sales: 'ventes', clients: 'clients', baskets: 'paniers en attente', purchases: 'achats', journalAdmin: 'copies d’annulation des achats', receptions: 'réception des commandes', team: 'membres de l’équipe', todos: 'tâches de l’équipe', labels: 'demandes d’étiquettes', inventory: 'inventaire et emplacements', journal: 'journal', meta: 'infos techniques' },
+  DOMAIN_NAMES: { stockM: 'stock mastication', catalogM: 'fiches Prix mastication', catalogA: 'accessoires', materials: 'matières premières', consumables: 'consommables', settings: 'réglages', sales: 'ventes', clients: 'clients', baskets: 'paniers en attente', purchases: 'achats', journalAdmin: 'copies d’annulation des achats', receptions: 'réception des commandes', team: 'membres de l’équipe', todos: 'tâches de l’équipe', labels: 'demandes d’étiquettes', inventory: 'inventaire et emplacements', promos: 'promotions du site', journal: 'journal', meta: 'infos techniques' },
   /* VERSIONS (audit A1, 2026-11-16) : chaque clé de `app_state` porte un numéro `rev` qui avance à chaque écriture (voir supabase_versions_2026-11-16.sql).
      · Au chargement on lit d'abord seulement les numéros (quelques octets) et on ne télécharge que les clés qui ont changé ;
      · à l'enregistrement on renvoie le numéro qu'on avait chargé : si un autre appareil a écrit entre-temps, la base refuse TOUT (voir flush / _onConflict). */

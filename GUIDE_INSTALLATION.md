@@ -177,6 +177,20 @@ WooCommerce ne sait pas partager un stock entre variantes : une commande d'un lo
 - Les saisies **pas encore validées** restent sur l'appareil où tu les as tapées (« ← Retour au stock » les garde ; le bouton Inventaire affiche « n en cours »).
 - Après validation, l'appli propose **« Envoyer ces produits au site »** : seuls les SKU comptés partent sur WooCommerce (prix, textes et autres produits ne bougent pas). « Plus tard » : le bouton **« Envoyer au site (n) »** reste en haut de l'inventaire.
 
+## 7 quinquies. Promotions planifiées sur le site (2026-12-15)
+
+Page **Promotions** (barre du haut, admin seulement). Tu prépares à l'avance tes semaines promo (« −20 % sur le Bœuf », « Spécial seniors », « gros masticateurs ») et l'appli pose sur chaque article du site un **prix promo avec sa date de début et de fin**. Le site affiche l'ancien prix barré pendant la période et revient tout seul au prix normal à la fin.
+
+- **Choisir les articles** : par catégories du site (type de viande, accessoires, âge, résistance, gabarit, profil…). Dans un même groupe, c'est l'une *ou* l'autre (Bœuf ou Agneau) ; entre deux groupes, il faut les deux (Bœuf *et* Très Forte). Tu peux ajouter un produit précis et décocher des variantes dans l'aperçu. « Le panier sur mesure » n'est jamais mis en promo.
+- **Prix arrondi au centime** : la remise est exactement celle annoncée (9,90 € − 20 % = 7,92 €). Les commandes arrivent avec le prix payé : ventes, compta et stats restent justes.
+- **Une promo à la fois par article** (limite de WooCommerce) : deux promos qui se chevauchent sur le même article sont refusées dans l'aperçu ; deux promos qui se **suivent** sont acceptées, la deuxième part sur le site quand la première est finie (réveil automatique chaque nuit, et à l'ouverture de la page Promotions).
+- **Refaire** : recopie une promo une semaine plus tard (pratique pour une promo qui revient). **Annuler** : les articles reviennent tout de suite au prix normal. Un prix promo mis à la main dans WordPress n'est jamais effacé par l'appli.
+- **Bilan** : sur chaque promo en cours ou passée, les ventes du site sur ses articles pendant la période, comparées à la même durée juste avant.
+
+Prérequis (une fois) :
+1. **Edge Function** : Supabase → Edge Functions → `woo-commandes` → *Code* : colle le contenu à jour de `index.ts`, ajoute un fichier **`promo.ts`** (bouton « + ») avec le contenu de `supabase/functions/woo-commandes/promo.ts` (garde `partage.ts`) → *Deploy* (« Verify JWT » reste désactivé). La clé API WooCommerce (`WOO_CK` / `WOO_CS`) doit être en **lecture/écriture**, comme pour l'envoi du stock.
+2. **Réveil de la nuit** : Supabase → SQL Editor → colle `supabase_promos_2026-12-15.sql` → *Run*. La dernière ligne doit afficher `touffu-promos`.
+
 ## 7 quater. Utiliser l'appli sans ton serveur
 
 - Le dossier du dépôt GitHub **est** l'appli complète : rien n'est chargé depuis Internet sauf ta base Supabase. Double-clic sur `index.html` depuis une copie (PC, clé USB, autre ordinateur) : elle se connecte à ta base Supabase grâce à `js/config.js` et tu retrouves tes données, même si le serveur Proxmox est arrêté.

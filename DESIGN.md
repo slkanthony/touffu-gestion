@@ -295,6 +295,11 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - **Longueur à recette propre** : badge `.badge.warn` « 🧬 recette propre » sur la ligne (et « 🧬 propre (n) » sur le produit), encadré `.acc-own` à bord `--warn` qui dit la différence + bouton caramel « Suivre la recette de la famille ». Rien n'est bloqué. (Remplace l'ancienne alerte « X semble anormal ».)
 - **Quincaillerie de la famille** : dans « Modifier la famille », une rangée `.acc-hw-row` par pièce (menu pièce · quantité · corbeille), bouton « ＋ Ajouter une pièce » dessous.
 
+### Promotions : carte de promo, puces de catégories, aperçu des prix (`js/promos.js`, `css/promos.css`, 2026-12-15)
+- **Carte de promo** (`.promo-card`) : pastille de remise caramel à gauche (`.promo-pct`, « −20 % », grise quand la promo est finie ou annulée), nom + badge d'état (En cours = ok, Programmée = warn, Terminée / Annulée = info), dates, catégories, bilan avec pastille `.delta`, actions empilées à droite (en ligne sur téléphone).
+- **Puces de catégories** (`.promo-chip`) : pilule de verre, pleine `--solid` quand elle est choisie ; regroupées dans des `details.promo-group` repliables (un groupe par catégorie mère du site).
+- **Aperçu des prix** : tableau `keep-table` (reste un tableau sur téléphone), produit en ligne de tête, variantes indentées, prix normal barré + prix promo en gras. Barre d'enregistrement collante en bas (`.promo-save`, verre `--glass-strong`).
+
 ### Messages éphémères (`#toast`)
 - Pilule en verre en bas de l'écran, icône d'état à gauche, disparition automatique.
 

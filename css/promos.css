@@ -1,0 +1,75 @@
+/* ============================================================
+   PROMOTIONS (2026-12-15) — page Promotions (js/promos.js)
+   Uniquement des variables de css/glass.css (DESIGN.md §2 et §4).
+   ============================================================ */
+.promo-bar { align-items: center; }
+.promo-kpis { margin-bottom: 16px; }
+.promo-kpis .kpi-foot .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; max-width: 100%; }
+.promo-list { display: grid; gap: 14px; }
+.promo-empty p { margin: 0; }
+
+/* ---------- Carte d'une promo ---------- */
+.promo-card { display: flex; gap: 16px; align-items: flex-start; }
+.promo-pct {
+  flex: none; min-width: 76px; height: 76px; padding: 0 10px; border-radius: var(--radius); display: grid; place-items: center;
+  font-family: var(--font-title); font-weight: 700; font-size: 1.35rem; color: #fff; background: var(--caramel);
+  box-shadow: var(--glass-shadow);
+}
+.promo-card.st-done .promo-pct, .promo-card.st-cancelled .promo-pct { background: var(--glass-soft); color: var(--texte); box-shadow: none; }
+.promo-card.st-cancelled .promo-name { text-decoration: line-through; }
+.promo-main { flex: 1; min-width: 0; display: grid; gap: 5px; }
+.promo-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.promo-name { font-family: var(--font-title); font-size: 1.08rem; }
+.promo-cats { font-size: .85rem; color: var(--texte); opacity: .85; }
+.promo-note { font-size: .85rem; padding: 6px 12px; border-radius: var(--radius-sm); background: var(--glass-soft); }
+.promo-bilan { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: .9rem; }
+.promo-bilan .delta.up { color: var(--ok); }
+.promo-bilan .delta.down { color: var(--alerte); }
+.promo-sent { font-size: .78rem; }
+.promo-actions { display: flex; flex-direction: column; gap: 6px; flex: none; }
+
+/* ---------- Éditeur ---------- */
+.promo-pct-in, .promo-dates { display: flex; align-items: center; gap: 8px; }
+.promo-pct-in input { max-width: 96px; text-align: right; }
+.promo-dates input { flex: 1; min-width: 0; }
+.promo-dates + .seg { margin-top: 8px; }
+.promo-groups { display: grid; gap: 8px; }
+.promo-group { border: 1px solid var(--glass-border); border-radius: var(--radius); background: var(--glass-soft); }
+.promo-group > summary { padding: 10px 14px; cursor: pointer; display: flex; gap: 8px; align-items: center; min-height: 44px; }
+.promo-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 14px 12px; }
+.promo-chips.mt { padding: 0; }
+:root[data-theme] .promo-chip {
+  min-height: 36px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--glass-border); background: var(--glass-bg);
+  color: var(--texte); font: inherit; font-size: .88rem; cursor: pointer; box-shadow: none; display: inline-flex; gap: 6px; align-items: center;
+  transition: transform .18s var(--ease), box-shadow .18s var(--ease);
+}
+:root[data-theme] .promo-chip:hover { transform: translateY(-2px); box-shadow: var(--glass-shadow); }
+:root[data-theme] .promo-chip.on { background: var(--solid); color: var(--on-solid); border-color: transparent; }
+.promo-chip .ico { width: 14px; height: 14px; }
+.promo-hits { display: grid; gap: 4px; margin-top: 6px; }
+.promo-table table { width: 100%; }
+.promo-table td { vertical-align: middle; }
+.promo-prod-head td { padding-top: 12px; border-top: 1px solid var(--line); }
+.promo-prod tr:not(.promo-prod-head) td:first-child { padding-left: 30px; }
+.promo-table tr.off td { opacity: .55; }
+.promo-row { display: inline-flex; gap: 10px; align-items: center; cursor: pointer; min-height: 32px; }
+.promo-row input { width: 18px; height: 18px; flex: none; }
+.promo-save { position: sticky; bottom: 10px; margin-top: 16px; padding: 10px 14px; border-radius: var(--radius-lg);
+  background: var(--glass-shine), var(--glass-strong); border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  backdrop-filter: blur(var(--glass-blur)) saturate(140%); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%); align-items: center; flex-wrap: wrap; z-index: 5; }
+
+@media (max-width: 640px) {
+  .promo-card { flex-wrap: wrap; }
+  .promo-pct { min-width: 60px; height: 60px; font-size: 1.1rem; }
+  .promo-actions { flex-direction: row; flex-wrap: wrap; width: 100%; }
+  .promo-pct-in input, .promo-dates input { font-size: 16px; }
+  .promo-prod tr:not(.promo-prod-head) td:first-child { padding-left: 12px; }
+}
+@media (prefers-reduced-motion: reduce) { :root[data-theme] .promo-chip { transition: none; } }
+.promo-form .grid { align-items: end; }
+.promo-quick { margin-top: 10px; }
+@media (max-width: 640px) {
+  .promo-table th, .promo-table td { padding: 8px 6px; font-size: .86rem; }
+  .promo-table td .muted { display: block; font-size: .74rem; }
+  .promo-save > .muted { flex-basis: 100%; font-size: .8rem; }
+}
