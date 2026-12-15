@@ -91,6 +91,17 @@ eq('0f texte à copier', run(`Etiq.copyTxt({ productId: 'sp', lot: '338126', dlu
 /* Tâches : « personne » = la personne qui l'a créée ; une tâche pour toute l'équipe concerne tout le monde. */
 eq('0g tâche sans destinataire = pour son auteur', run(`Todo.to({ by: 'a@x.fr', to: '' })`), 'a@x.fr');
 eq('0g tâche pour toute l’équipe concerne chacun', run(`Todo.concerns({ by: 'a@x.fr', to: '*' }, 'c@x.fr')`), true);
+/* Produit lié d'une tâche (2026-12-15) : en modifiant une tâche, le produit déjà lié ne doit pas disparaître,
+   même s'il a été tapé à la main (pas dans le stock) ou si le produit a été renommé / supprimé du stock depuis. */
+eq('0h produit du stock reconnu', run(`Todo._prodOf('spratt', null)`), { productId: 'sp', productName: '' });
+eq('0h texte libre gardé tel quel', run(`Todo._prodOf('Eglefin', null)`), { productId: '', productName: 'Eglefin' });
+eq('0h champ inchangé : le lien vers un produit disparu du stock est gardé', run(`Todo._prodOf('Ancien nom', { productId: 'zz', productName: 'Ancien nom' })`), { productId: 'zz', productName: 'Ancien nom' });
+eq('0h champ vidé : plus de produit', run(`Todo._prodOf('', { productId: 'sp' })`), { productId: '', productName: '' });
+eq('0h le champ de la fenêtre affiche le produit libre', run(`Todo._prodName({ productId: '', productName: 'Eglefin' })`), 'Eglefin');
+eq('0h le champ affiche le nom du stock', run(`Todo._prodName({ productId: 'sp' })`), 'Spratt');
+/* Dupliquer : même contenu, nouvelle tâche « à faire », sans l'historique de la tâche d'origine. */
+eq('0i copie d’une tâche', run(`Todo._copy({ id: 't1', ts: 1, by: 'a@x.fr', title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', status: 'done', doneAt: 5, doneBy: 'b@x.fr', upd: 5, updBy: 'b@x.fr' })`),
+  { title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', status: 'todo' });
 eq('0g prénom deviné depuis l’adresse', run(`Team.guessName('clemence.dupont@exemple.fr')`), 'Clemence');
 
 /* ══════════ 1. PRIX D'UNE VARIANTE (mastication) ══════════ */
