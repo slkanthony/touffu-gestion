@@ -19,6 +19,7 @@ const App = {
     { id: 'repertoire', ico: '📋', label: 'Répertoire', group: 'Analyse & site' },
     { id: 'compta', ico: '📒', label: 'Compta', group: 'Analyse & site', admin: true },
     { id: 'woo', ico: '🌐', label: 'Synchro', group: 'Analyse & site' },
+    { id: 'promos', ico: '🏷', label: 'Promotions', group: 'Analyse & site', admin: true },   // promos planifiées sur le site (promos.js, 2026-12-15)
     { id: 'params', ico: '⚙️', label: 'Paramètres', group: '' },
     { id: 'agenda', ico: 'calendar', label: 'Agenda', group: 'Agenda', hidden: true },
     { id: 'caisse', ico: 'euro', label: 'Caisse', group: 'Agenda', hidden: true },
@@ -31,7 +32,7 @@ const App = {
     paniers: () => Paniers.render(), equipe: () => Equipe.render(), achats: () => Achats.render(), reception: () => Achats.renderReception(), compta: () => Compta.render(),
     catalogue: () => Catalogue.render(), accessoires: () => Accessoires.render(),
     calc: () => Calc.render(),
-    b2b: () => B2B.render(), stats: () => Stats.render(), woo: () => Woo.render(), params: () => Params.render(),
+    b2b: () => B2B.render(), stats: () => Stats.render(), woo: () => Woo.render(), promos: () => Promos.render(), params: () => Params.render(),
     accueil: () => Caisse.accueil(),
     agenda: () => Caisse.renderAgenda(), caisse: () => Caisse.renderCaisse(),
     calculette: () => Caisse.renderCalculette(), historique: () => Caisse.renderHistorique(),
