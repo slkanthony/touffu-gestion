@@ -49,7 +49,7 @@ const Push = {
     return data || {};
   },
   _b64(s) { const p = '='.repeat((4 - s.length % 4) % 4), b = atob((s + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); },
-  async _reg() { return navigator.serviceWorker.register('sw.js?v=20261215a', { scope: './' }); },
+  async _reg() { return navigator.serviceWorker.register('sw.js?v=20261216a', { scope: './' }); },
   async _sub() {
     if (this.why()) return null;
     const r = await navigator.serviceWorker.getRegistration('./');

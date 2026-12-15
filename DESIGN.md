@@ -264,7 +264,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Un type d'alerte = une ligne `.push-type` : case à cocher caramel, pastille ronde d'icône (`.push-ico`), titre + phrase d'explication ; bordure caramel quand la case est cochée. Cible ≥ 44 px.
 - Si le navigateur ne peut pas (http://, fichier, iPhone non installé, mode local) : un seul encadré `.push-why` qui dit quoi faire, pas de bouton d'action.
 - Liste « Appareils abonnés » (`.push-dev`) : icône téléphone / écran, libellé, « dernière alerte il y a … », corbeille pour retirer un autre appareil.
-- Icône des notifications et de l'appli installée : `icons/` (T en Berkshire Swash beige sur bleu nuit) ; `manifest.webmanifest` (couleur de thème `#133340`).
+- Icône des notifications et de l'appli installée : `icons/`, **le logo Touffu** (les trois loups + « Touffu », trait beige sur dégradé bleu nuit, demandé par Antho le 2026-12-16 à la place du T). Source `icons/logo-touffu.png`, icônes refaites par `python outils/icones-app.py` ; le badge de la barre d'état Android = tête du loup du milieu seule, blanche. Après un changement d'icône, monter le `?v=` des icônes (sw.js, index.html, manifest) ; `manifest.webmanifest` (couleur de thème `#133340`).
 - Pour ajouter un type d'alerte poussée : une entrée dans `Push.TYPES` (client) et `TYPES` de `supabase/functions/woo-commandes/notif.ts`.
 
 ### Équipe : pastilles, tâches, demandes d'étiquettes (`js/equipe.js`, `css/equipe.css`, 2026-12-09)
