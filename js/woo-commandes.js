@@ -746,15 +746,30 @@ const WooCmd = {
 
   /* Vente d'une commande du site validée dans l'appli → proposer de la passer « Terminée » sur WooCommerce (Antho 2026-12-09).
      Toujours une question : WooCommerce envoie au client l'email « commande terminée ». Attend qu'aucune autre fenêtre ne soit ouverte. */
-  askComplete(id, number) {
-    if (!this._can()) return;
+  askComplete(id, number, livraison) {
+    const can = this._can();
+    if (!can && !livraison) return;
     const tryAsk = async () => {
       if (document.getElementById('askBg') || document.getElementById('modalBg')) { setTimeout(tryAsk, 700); return; }
+      if (!can) { this.askBoxtal(number || id); return; }
       const ok = await U.ask({ title: '🌐 Commande terminée sur le site ?', okLabel: 'Oui, passer en « Terminée »', cancelLabel: 'Non, laisser',
         html: `<p style="margin:0 0 8px;">Passer la commande <b>n° ${U.esc(number || id)}</b> en <b>Terminée</b> sur WooCommerce ?</p><p class="muted" style="margin:0;font-size:.85rem;">WooCommerce envoie alors au client son email « commande terminée ». Tu peux aussi le faire plus tard depuis le site.</p>` });
       if (ok) this.complete(id, number);
+      if (livraison) this.askBoxtal(number || id);   // dans la foulée : l'envoi sur Boxtal (Antho 2026-12-15)
     };
     setTimeout(tryAsk, 400);
+  },
+
+  /* Commande du site en livraison validée → proposer d'ouvrir la centrale d'expéditions Boxtal (onglet « À traiter ») pour faire l'envoi (Antho 2026-12-15).
+     Ouvert dans un nouvel onglet, depuis le clic sur le bouton (sinon le navigateur bloque la fenêtre). Adresse modifiable : settings.boxtalUrl. */
+  BOXTAL_URL: 'https://shipping.boxtal.com/fr/fr/centrale-expeditions/a-traiter',
+  boxtalUrl() { return String(((Store.state && Store.state.settings) || {}).boxtalUrl || '').trim() || this.BOXTAL_URL; },
+  async askBoxtal(number) {
+    const ok = await U.ask({ title: '📦 Faire l\'envoi sur Boxtal ?', okLabel: 'Ouvrir Boxtal', cancelLabel: 'Plus tard',
+      html: `<p style="margin:0 0 8px;">Ouvrir la centrale d'expéditions Boxtal (commandes <b>à traiter</b>) pour expédier la commande <b>n° ${U.esc(number)}</b> ?</p><p class="muted" style="margin:0;font-size:.85rem;">Boxtal s'ouvre dans un nouvel onglet ; l'appli reste ouverte ici.</p>` });
+    if (!ok) return;
+    const w = window.open(this.boxtalUrl(), '_blank');   // pas « noopener » : il ferait renvoyer null même quand l'onglet s'ouvre
+    if (w) { try { w.opener = null; } catch (e) { /* rien */ } } else U.toast('Le navigateur a bloqué l\'ouverture de Boxtal : autorise les fenêtres pour l\'appli, ou ouvre ' + this.boxtalUrl(), true);
   },
   async complete(id, number) {
     try {
