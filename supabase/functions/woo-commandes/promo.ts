@@ -4,7 +4,7 @@
 // Calcul pur (aucun appel réseau) : testé par tests/run.js. La page Promotions (js/promos.js) reprend les mêmes règles.
 
 export type Ligne = { id: number; parent: number; sku?: string; name?: string; regular: number; sale: number };
-export type Promo = { id: string; name?: string; pct: number; from: string; to: string; cancelled?: boolean; lines: Ligne[] };
+export type Promo = { id: string; name?: string; label?: string; pct: number; from: string; to: string; cancelled?: boolean; lines: Ligne[] };
 export type Voulu = { promo: string; id: number; parent: number; sale: number; from: string; to: string };
 export type Site = { sale: string; from: string; to: string };   // état actuel de l'article sur le site (chaînes telles que lues)
 
@@ -71,6 +71,64 @@ export function ecritures(voulu: Map<number, Voulu>, site: Map<number, Site>, re
     if (s.sale !== "" && Number(s.sale) === Number(r.sale)) effacer.push({ id, parent: Number(r.parent) || 0 });
   }
   return { poser, effacer, pareil };
+}
+
+// ---------- Pastille du thème (2026-12-15) ----------
+// « Promo de la semaine » : quand la promo a un label de pastille, le thème du site lit 3 métadonnées sur le PRODUIT PARENT
+// (ou sur le produit simple lui-même) : texte de la pastille (bleu nuit), remise affichée telle quelle, et date de fin
+// (après cette date, le thème les ignore). Sans label : promo ponctuelle, pastille « Promo −X % » calculée par le thème, aucune métadonnée.
+export type Pastille = { label: string; pct: string; until: string };
+export const META_PASTILLE = { label: "_touffu_promo_label", pct: "_touffu_promo_pct", until: "_touffu_promo_until" } as const;
+const labelOf = (p: Promo | undefined) => String(p?.label ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+
+// Pastille voulue par produit. Pour chaque produit, la promo qui compte est celle en cours (sinon la prochaine) parmi celles posées
+// sur ses articles : une promo ponctuelle en cours ne prend jamais le label d'une promo de la semaine qui suit.
+export function pastilles(promos: Promo[], voulu: Map<number, Voulu>, today: string): Map<number, Pastille> {
+  const byId = new Map((Array.isArray(promos) ? promos : []).filter(valide).map((p) => [p.id, p]));
+  const win = new Map<number, Voulu>();
+  const cle = (v: Voulu) => (v.from <= today ? "0" : "1") + v.from;
+  for (const v of voulu.values()) {
+    const prod = v.parent || v.id, cur = win.get(prod);
+    if (!cur || cle(v) < cle(cur)) win.set(prod, v);
+  }
+  const out = new Map<number, Pastille>();
+  for (const [prod, v] of win) {
+    const p = byId.get(v.promo), label = labelOf(p);
+    if (p && label) out.set(prod, { label, pct: String(Math.round(Number(p.pct)) || ""), until: v.to });
+  }
+  return out;
+}
+
+// Produits dont on relit les métadonnées : ceux des promos en cours, à venir, annulées ou finies depuis moins de 7 jours
+// (pour effacer une pastille qui n'a plus lieu d'être).
+export function produitsSuivis(promos: Promo[], today: string): Set<number> {
+  const d = new Date(today + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() - 7);
+  const depuis = d.toISOString().slice(0, 10), out = new Set<number>();
+  for (const p of Array.isArray(promos) ? promos : []) {
+    if (!p || jour(p.to) < depuis) continue;
+    for (const l of Array.isArray(p.lines) ? p.lines : []) { const id = Number(l?.parent) || Number(l?.id); if (Number.isInteger(id) && id > 0) out.add(id); }
+  }
+  return out;
+}
+
+// Métadonnées de pastille lues sur un produit du site (meta_data de l'API WooCommerce)
+// deno-lint-ignore no-explicit-any
+export function pastilleDuSite(meta: any): Pastille {
+  const get = (k: string) => { const m = (Array.isArray(meta) ? meta : []).find((x) => x && x.key === k); return m && m.value != null ? String(m.value) : ""; };
+  return { label: get(META_PASTILLE.label), pct: get(META_PASTILLE.pct), until: get(META_PASTILLE.until) };
+}
+
+const metaRows = (x: Pastille) => [{ key: META_PASTILLE.label, value: x.label }, { key: META_PASTILLE.pct, value: x.pct }, { key: META_PASTILLE.until, value: x.until }];
+// Ce qu'il faut écrire sur les produits relus (`site`) : poser la pastille voulue, ou vider les 3 métadonnées quand il n'y en a plus.
+export function ecrituresPastilles(voulu: Map<number, Pastille>, site: Map<number, Pastille>) {
+  const poser: { id: number; meta_data: { key: string; value: string }[] }[] = [];
+  const effacer: { id: number; meta_data: { key: string; value: string }[] }[] = [];
+  for (const [id, s] of site) {
+    const w = voulu.get(id);
+    if (w) { if (s.label !== w.label || s.pct !== w.pct || s.until !== w.until) poser.push({ id, meta_data: metaRows(w) }); }
+    else if (s.label || s.pct || s.until) effacer.push({ id, meta_data: metaRows({ label: "", pct: "", until: "" }) });
+  }
+  return { poser, effacer };
 }
 
 // Date du jour en heure française (le réveil tourne en UTC)

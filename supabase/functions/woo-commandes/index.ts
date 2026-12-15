@@ -17,6 +17,8 @@
 //    POST { action: "promos-envoyer", retirer?: [{ id, parent, sale }] } (admin) ou réveil quotidien (en-tête x-promo-reveil, jeton de la table
 //    promo_reveil, voir supabase_promos_2026-12-15.sql) : lit les promos de l'appli (app_state « promos ») et pose sur le site le bon prix promo
 //    et ses dates pour chaque article (une seule promo à la fois par article : la suivante part quand la précédente est terminée).
+//    Promo avec un label de pastille (« promo de la semaine ») : 3 métadonnées _touffu_promo_label / _pct / _until sur le produit parent,
+//    lues par le thème du site ; vidées quand la promo est annulée ou n'a plus de label.
 // 4) POST { action: "terminer", id } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
 //
 // Secrets à définir dans Supabase (Edge Functions → Secrets) :
@@ -29,7 +31,7 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ajustements, familles, sensDuPassage, skusTouches } from "./partage.ts";
-import { aujourdhui, ecritures, plan, type Promo, type Site } from "./promo.ts";
+import { aujourdhui, ecritures, ecrituresPastilles, pastilleDuSite, pastilles, plan, produitsSuivis, type Pastille, type Promo, type Site } from "./promo.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -470,7 +472,30 @@ async function promosEnvoyer(req: Request, body: any) {
       for (const u of out?.update || []) { if (u && !u.error) ok++; else erreurs.push(u?.error?.message || "pas de réponse"); }
     }
   });
-  const res = { ok: true, today, poses: w.poser.length, effaces: w.effacer.length, pareil: w.pareil, absents: [...voulu.keys()].filter((id) => !site.has(id)).length, ecrits: ok, erreurs };
+  // 3) Pastille du thème sur les produits parents (ou simples) : relire leurs métadonnées, puis poser / vider (≤ 100 par appel)
+  const suivis = produitsSuivis(promos, today);
+  for (const v of voulu.values()) suivis.add(v.parent || v.id);
+  for (const r of retirer) suivis.add(r.parent || r.id);
+  const siteMeta = new Map<number, Pastille>();
+  const listeSuivis = [...suivis];
+  for (let i = 0; i < listeSuivis.length; i += 100) {
+    const got = await toutes(api, `/products?include=${listeSuivis.slice(i, i + 100).join(",")}`);
+    if (typeof got === "string") { erreurs.push(got + " (pastilles)"); continue; }
+    for (const x of got) siteMeta.set(Number(x.id), pastilleDuSite(x.meta_data));
+  }
+  const wp = ecrituresPastilles(pastilles(promos, voulu, today), siteMeta);
+  const metaRows = [...wp.poser, ...wp.effacer];
+  let pastillesOk = 0;
+  for (let i = 0; i < metaRows.length; i += 100) {
+    const part = metaRows.slice(i, i + 100);
+    const r = await fetch(api.base + "/products/batch", { method: "POST", headers: H, body: JSON.stringify({ update: part }) });
+    if (!r.ok) { erreurs.push(`WooCommerce a répondu ${r.status} (pastille de ${part.length} produit(s))`); continue; }
+    const out = await r.json();
+    // deno-lint-ignore no-explicit-any
+    for (const u of out?.update || []) { if (u && !u.error) pastillesOk++; else erreurs.push(u?.error?.message || "pas de réponse (pastille)"); }
+  }
+  const res = { ok: true, today, poses: w.poser.length, effaces: w.effacer.length, pareil: w.pareil, absents: [...voulu.keys()].filter((id) => !site.has(id)).length, ecrits: ok,
+    pastilles: { posees: wp.poser.length, effacees: wp.effacer.length, ecrites: pastillesOk }, erreurs };
   if (reveil) console.log("promos (réveil)", JSON.stringify(res));
   return json(res);
 }
