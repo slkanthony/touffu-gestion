@@ -2,13 +2,16 @@
    Antho prépare à l'avance ses semaines promo (« −20 % sur le Bœuf », « −15 % spécial seniors », « gros masticateurs »…) et l'appli
    les pose sur WooCommerce : prix promo + date de début + date de fin sur chaque produit / variante. Le site affiche l'ancien prix barré
    et active / retire la promo tout seul aux bonnes dates.
-   · Données : Store.state.promos = [{ id, name, pct, from, to, cats: [id catégorie], extra: [id article], off: [id article],
+   · Données : Store.state.promos = [{ id, name, label (texte de la pastille du site, facultatif), pct, from, to, cats: [id catégorie], extra: [id article], off: [id article],
        lines: [{ id, parent, sku, name, regular, sale }], ts, upd, cancelled, sent: { at, n } }]   (admin seulement)
    · Le relais Supabase (woo-commandes, actions « promos-catalogue » et « promos-envoyer ») lit le site et écrit les prix ; un réveil
      quotidien (supabase_promos_2026-12-15.sql) enchaîne les promos qui se suivent sur les mêmes articles, car WooCommerce n'accepte
      qu'UN prix promo à la fois par article. Règles de calcul : supabase/functions/woo-commandes/promo.ts (mêmes règles ici, testées).
    · Arrondi au centime : la remise appliquée est exactement celle annoncée. Les commandes arrivent avec le prix payé : ventes,
-     compta et stats restent justes sans rien faire de plus. */
+     compta et stats restent justes sans rien faire de plus.
+   · Pastille du site (2026-12-15) : avec un « label de pastille » (promo de la semaine), le relais pose aussi sur le produit parent
+     _touffu_promo_label / _touffu_promo_pct / _touffu_promo_until, que le thème affiche en pastille bleu nuit (« Semaine du Bœuf −20 % ») ;
+     vide = promo ponctuelle, pastille « Promo −X % » caramel. Les métadonnées sont vidées à l'annulation. */
 const Promos = {
   draft: null,          // promo en cours de création / modification (page éditeur)
   _cat: null,           // catalogue du site lu par le relais : { cats, items, today, at }
@@ -167,7 +170,7 @@ const Promos = {
     return `<article class="card promo-card st-${s.k}">
       <div class="promo-pct num">−${U.esc(String(p.pct))} %</div>
       <div class="promo-main">
-        <div class="promo-top"><b class="promo-name">${U.esc(p.name)}</b><span class="badge ${s.tone}">${s.l}</span></div>
+        <div class="promo-top"><b class="promo-name">${U.esc(p.name)}</b><span class="badge ${s.tone}">${s.l}</span>${p.label ? `<span class="badge promo-pastille" title="Texte de la pastille sur le site">${U.icon('tag')} ${U.esc(p.label)}</span>` : ''}</div>
         <div class="muted">${U.icon('calendar')} du ${U.frDate(p.from)} au ${U.frDate(p.to)} · ${days} jour${days > 1 ? 's' : ''} · ${n} article${n > 1 ? 's' : ''}</div>
         ${catNames ? `<div class="promo-cats">${U.esc(catNames)}</div>` : ''}
         ${queued ? `<div class="promo-note">${U.icon('hourglass')} ${queued} article${queued > 1 ? 's' : ''} encore pris par une promo précédente : ${queued > 1 ? 'ils partiront' : 'il partira'} sur le site à la fin de celle-ci.</div>` : ''}
@@ -184,19 +187,19 @@ const Promos = {
   /* ---------- éditeur ---------- */
   create() {
     const w = this.week();
-    this.draft = { id: '', name: '', pct: 20, from: w.from, to: w.to, cats: [], extra: [], off: [] };
+    this.draft = { id: '', name: '', label: '', pct: 20, from: w.from, to: w.to, cats: [], extra: [], off: [] };
     this._q = ''; this.loadCatalogue(); App.rerender(); window.scrollTo(0, 0);
   },
   edit(id) {
     const p = this.list().find(x => x.id === id); if (!p) return;
-    this.draft = JSON.parse(JSON.stringify({ id: p.id, name: p.name, pct: p.pct, from: p.from, to: p.to, cats: p.cats || [], extra: p.extra || [], off: p.off || [] }));
+    this.draft = JSON.parse(JSON.stringify({ id: p.id, name: p.name, label: p.label || '', pct: p.pct, from: p.from, to: p.to, cats: p.cats || [], extra: p.extra || [], off: p.off || [] }));
     this._q = ''; this.loadCatalogue(); App.rerender(); window.scrollTo(0, 0);
   },
   duplicate(id) {
     const p = this.list().find(x => x.id === id); if (!p) return;
     const len = this._days(p.from, p.to), today = U.today();
     let from = this._shift(p.from, 7); while (from < today) from = this._shift(from, 7);
-    this.draft = JSON.parse(JSON.stringify({ id: '', name: p.name, pct: p.pct, from, to: this._shift(from, len - 1), cats: p.cats || [], extra: p.extra || [], off: p.off || [] }));
+    this.draft = JSON.parse(JSON.stringify({ id: '', name: p.name, label: p.label || '', pct: p.pct, from, to: this._shift(from, len - 1), cats: p.cats || [], extra: p.extra || [], off: p.off || [] }));
     this._q = ''; this.loadCatalogue(); App.rerender(); window.scrollTo(0, 0);
   },
   close() { this.draft = null; App.rerender(); },
@@ -207,6 +210,7 @@ const Promos = {
     if (k === 'from' && d.to < v) d.to = v;
     App.rerender();
     if (k === 'name') U.refocus('promo_name');
+    if (k === 'label') U.refocus('promo_label');
   },
   quick(kind) {
     const d = this.draft, today = U.today();
@@ -241,6 +245,8 @@ const Promos = {
         <div class="fg"><label>Remise</label><div class="promo-pct-in"><span>−</span><input type="number" inputmode="numeric" min="1" max="90" step="1" value="${d.pct}" onchange="Promos.set('pct',this.value)"><span>%</span></div></div>
         <div class="fg"><label>Dates (incluses)</label><div class="promo-dates"><input type="date" value="${d.from}" min="${today}" onchange="Promos.set('from',this.value)"><span>→</span><input type="date" value="${d.to}" min="${d.from}" onchange="Promos.set('to',this.value)"></div></div>
       </div>
+      <div class="fg mt promo-label"><label>Label de pastille <span class="muted">(facultatif)</span> ${U.info('Promo de la semaine : ce texte remplace « Promo » sur la pastille du site, en bleu nuit (ex. « Semaine du Bœuf −20 % »). Laisse vide pour une promo ponctuelle : pastille « Promo −X % » caramel. Il disparaît du site tout seul à la fin de la promo, ou dès que tu l’annules.')}</label>
+        <input id="promo_label" value="${U.esc(d.label || '')}" maxlength="60" placeholder="Semaine du Bœuf, Promo de la semaine…" autocomplete="off" oninput="Promos.draft.label=this.value"></div>
       <div class="promo-quick">${U.seg([{ l: 'Cette semaine', js: "Promos.quick('this')", on: (() => { const w = this.week(today, 0); return d.from === w.from && d.to === w.to; })() }, { l: 'Semaine prochaine', js: "Promos.quick('next')", on: (() => { const w = this.week(today, 1); return d.from === w.from && d.to === w.to; })() }, { l: 'Le week-end', js: "Promos.quick('weekend')", on: this._days(d.from, d.to) === 2 && new Date(d.from + 'T12:00:00').getDay() === 6 }], { sm: true, wrap: true, label: 'Dates rapides' })}</div></section>`;
     if (!C) return App.mount(`${head}${form}<section class="card mt"><p class="muted">${this._loading ? `${U.icon('refresh-cw')} Lecture des produits du site…` : `Les produits du site n’ont pas pu être lus. <button class="btn-ghost btn-sm" onclick="Promos.loadCatalogue(true)">Réessayer</button>`}</p></section>
       <div class="toolbar mt"><button class="btn-ghost" onclick="Promos.close()">Retour</button></div>`);
@@ -308,7 +314,8 @@ const Promos = {
     const keep = new Set(lines.map(l => l.id));
     const retirer = prev ? (prev.lines || []).filter(l => !keep.has(Number(l.id))).map(l => ({ id: l.id, parent: l.parent, sale: l.sale })) : [];
     const p = prev || { id: U.uid(), ts: Date.now() };
-    Object.assign(p, { name, pct: d.pct, from: d.from, to: d.to, cats: d.cats.slice(), extra: d.extra.slice(), off: d.off.slice(), catNames: this._catNames(d), lines, upd: Date.now() });
+    const label = String(d.label || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    Object.assign(p, { name, label, pct: d.pct, from: d.from, to: d.to, cats: d.cats.slice(), extra: d.extra.slice(), off: d.off.slice(), catNames: this._catNames(d), lines, upd: Date.now() });
     if (!prev) this.list().push(p);
     Store.save('promos');
     this.draft = null;
@@ -348,10 +355,10 @@ const Promos = {
     } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
     this._busy = false;
     if (res && res.ok) {
-      const errs = (res.erreurs || []).length;
+      const errs = (res.erreurs || []).length, pa = res.pastilles || {}, npa = (pa.posees || 0) + (pa.effacees || 0);
       if (promoId) { const p = this.list().find(x => x.id === promoId); if (p) { p.sent = { at: Date.now(), n: res.ecrits }; Store.save('promos'); } }
       try { localStorage.setItem('touffu_promoSent', U.today()); } catch (e) {}
-      U.toast(errs ? `Site mis à jour en partie : ${errs} erreur(s) (${U.esc(res.erreurs[0])}).` : res.poses + res.effaces ? `Site à jour : ${res.poses} prix promo posé(s)${res.effaces ? `, ${res.effaces} remis au prix normal` : ''}.` : 'Le site était déjà à jour.', !!errs);
+      U.toast(errs ? `Site mis à jour en partie : ${errs} erreur(s) (${U.esc(res.erreurs[0])}).` : res.poses + res.effaces ? `Site à jour : ${res.poses} prix promo posé(s)${res.effaces ? `, ${res.effaces} remis au prix normal` : ''}${npa ? `, pastille mise à jour sur ${npa} produit(s)` : ''}.` : npa ? `Site à jour : pastille mise à jour sur ${npa} produit(s).` : 'Le site était déjà à jour.', !!errs);
     } else U.toast('Envoi au site impossible : ' + ((res && res.error) || 'erreur inconnue') + '. La promo est enregistrée : réessaie avec « Renvoyer au site ».', true);
     App.rerender();
   },

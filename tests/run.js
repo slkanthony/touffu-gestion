@@ -1477,6 +1477,28 @@ async function t57() {
     { id: 3, parent: 0, sale_price: '9.00', date_on_sale_from: '2026-12-28T00:00:00', date_on_sale_to: '2027-01-03T23:59:59' }]);
   eq('57d article déjà à jour : rien à écrire', w.pareil, 1);
   eq('57d retrait : seulement si le site affiche encore notre prix promo', w.effacer, [{ id: 5, parent: 0 }]);
+  // Pastille du thème (2026-12-15) : promo avec un label → 3 métadonnées sur le produit parent (ou le produit simple), effacées à l'annulation
+  const promosP = [
+    { id: 'A', name: 'Semaine du Bœuf', label: ' Semaine du Bœuf ', pct: 20, from: '2026-12-14', to: '2026-12-20', lines: [L(1, 8), L(2, 8, 50), L(7, 8, 50)] },
+    { id: 'B', name: 'Ponctuelle', pct: 30, from: '2026-12-14', to: '2026-12-31', lines: [L(3, 7, 60)] },
+    { id: 'E', name: 'Seniors', label: 'Spécial seniors', pct: 15, from: '2026-12-21', to: '2026-12-27', lines: [L(1, 8.5), L(4, 8.5, 60), L(8, 8, 70)] },
+    { id: 'X', name: 'Annulée', label: 'Vieux label', pct: 50, from: '2026-12-10', to: '2026-12-31', cancelled: true, lines: [L(9, 5, 90)] },
+    { id: 'Z', name: 'Finie il y a longtemps', label: 'Ancienne', pct: 10, from: '2026-11-01', to: '2026-11-07', lines: [L(11, 5, 110)] }];
+  const vP = P.plan(promosP, '2026-12-15');
+  const past = P.pastilles(promosP, vP, '2026-12-15');
+  eq('57j pastille : sur le parent des variantes et sur le produit simple, label nettoyé, % entier, date de fin', [...past.entries()].sort((a, b) => a[0] - b[0]),
+    [[1, { label: 'Semaine du Bœuf', pct: '20', until: '2026-12-20' }], [50, { label: 'Semaine du Bœuf', pct: '20', until: '2026-12-20' }], [70, { label: 'Spécial seniors', pct: '15', until: '2026-12-27' }]]);
+  eq('57j produit 60 : la promo en cours (sans label) gagne sur la suivante (avec label) → pas de pastille', past.has(60), false);
+  eq('57j produits suivis : en cours, à venir, annulées ou finies depuis moins de 7 jours', [...P.produitsSuivis(promosP, '2026-12-15')].sort((a, b) => a - b), [1, 50, 60, 70, 90]);
+  const siteP = new Map([[1, { label: 'Semaine du Bœuf', pct: '20', until: '2026-12-20' }], [50, { label: '', pct: '', until: '' }], [60, { label: 'Spécial seniors', pct: '15', until: '2026-12-27' }],
+    [90, { label: 'Vieux label', pct: '50', until: '2026-12-31' }], [95, { label: '', pct: '', until: '' }]]);
+  const wP = P.ecrituresPastilles(past, siteP);
+  eq('57k pastilles à poser (déjà à jour = rien ; produit absent du site = rien)', wP.poser, [{ id: 50, meta_data: [
+    { key: '_touffu_promo_label', value: 'Semaine du Bœuf' }, { key: '_touffu_promo_pct', value: '20' }, { key: '_touffu_promo_until', value: '2026-12-20' }] }]);
+  eq('57k pastilles effacées (promo annulée ou plus de label), métadonnées vides laissées telles quelles', wP.effacer, [{ id: 60, meta_data: [
+    { key: '_touffu_promo_label', value: '' }, { key: '_touffu_promo_pct', value: '' }, { key: '_touffu_promo_until', value: '' }] }, { id: 90, meta_data: [
+    { key: '_touffu_promo_label', value: '' }, { key: '_touffu_promo_pct', value: '' }, { key: '_touffu_promo_until', value: '' }] }]);
+  eq('57k lecture des métadonnées d’un produit du site', P.pastilleDuSite([{ key: '_touffu_promo_label', value: 'Semaine' }, { key: '_touffu_promo_pct', value: 20 }, { key: 'autre', value: 'x' }]), { label: 'Semaine', pct: '20', until: '' });
   eq('57e date du jour en heure française (le réveil tourne en UTC)', [P.aujourdhui(new Date('2026-12-27T23:30:00Z')), P.aujourdhui(new Date('2026-06-30T21:59:00Z'))], ['2026-12-28', '2026-06-30']);
   // Semaines rapides (mardi 15/12/2026)
   eq('57f semaine prochaine = lundi → dimanche', run(`Promos.week('2026-12-15', 1)`), { from: '2026-12-21', to: '2026-12-27' });
