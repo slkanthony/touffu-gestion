@@ -34,6 +34,7 @@ const WooCmd = {
       this.lastErr = '';
       const added = [], cancelled = [];
       let done = 0;
+      this._touched = [];   // articles des commandes reçues / annulées : stock partagé à renvoyer au site (2026-12-15)
       for (const row of data || []) {
         const r = await this._handle(row);
         if (r === 'added') added.push(row); else if (r === 'cancelled') cancelled.push(row); else if (r === 'done') done++;
@@ -48,6 +49,7 @@ const WooCmd = {
         if (added.length) U.toast(`🌐 ${added.length} commande${added.length > 1 ? 's' : ''} du site reçue${added.length > 1 ? 's' : ''} (Paniers → Commandes du site).`);
         if (cancelled.length) setTimeout(() => U.toast(`🌐 ${cancelled.length} commande${cancelled.length > 1 ? 's' : ''} annulée${cancelled.length > 1 ? 's' : ''} sur le site : panier marqué « annulée ».`, true), added.length ? 2800 : 0);
       }
+      if (this._touched.length && typeof Woo !== 'undefined' && Woo.trackSiteOrder) Woo.trackSiteOrder(this._touched);
     } catch (e) { this.lastErr = String(e && e.message || e); console.warn('WooCmd.sync', e); }
     finally { this._busy = false; }
   },
@@ -88,6 +90,7 @@ const WooCmd = {
         rec.woo.cancelled = st; rec.updated = Date.now();
         rec.note = ('⚠️ Commande ' + (st === 'refunded' ? 'remboursée' : 'annulée') + ' sur le site. ' + (rec.note || '')).trim();
         Store.log('panier', `Commande site n° ${o.number || row.id} ${st === 'refunded' ? 'remboursée' : 'annulée'} — ${rec.name}`);
+        (this._touched || []).push(...(rec.items || []));
         return 'cancelled';
       }
       return null;
@@ -102,6 +105,7 @@ const WooCmd = {
     try {
       const made = this.toBasket(o);
       (Store.state.baskets || (Store.state.baskets = [])).push(made.rec);
+      (this._touched || []).push(...(made.rec.items || []));
       Store.log('panier', `Commande site n° ${o.number || row.id} — ${made.rec.name} (${made.rec.items.length} article${made.rec.items.length > 1 ? 's' : ''}${made.missing.length ? ', ' + made.missing.length + ' sans SKU reconnu' : ''})`, { type: 'deleteCreated', data: { domain: 'baskets', id: made.rec.id } });
       return 'added';
     } catch (e) { console.warn('WooCmd import', row.id, e); await this._release(row.id); return null; }

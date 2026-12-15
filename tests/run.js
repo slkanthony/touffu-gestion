@@ -909,11 +909,44 @@ eq('41d détail de commande gardé (article sans SKU, adresse)', run(`(() => { c
 run(`Store.state.settings.partners = [{ id: 'pz', name: 'Zoomies', codes: [{ id: 'c1', code: 'ZOOMIES10', discPct: 10, affPct: 15 }], paid: {} }]`);
 eq('41e code partenaire choisi parmi plusieurs codes', run(`WooCmd.toBasket(Object.assign({}, __o3, { coupons: ['noel', 'zoomies10'], discount_total: 2.5 })).rec.reductionCode`), 'zoomies10');
 eq('41e partenaire reconnu par le code', run(`Partners.link({ discountCode: 'zoomies10', discountPct: 10 }).name`), 'Zoomies');
+/* 41g STOCK PARTAGÉ (2026-12-15, sabot de bœuf) : unité 12 pièces (10 box + 2 événement), lot de 2 et lot de 5 sans stock propre.
+   Vendre / commander un lot de 2 change aussi l'unité et le lot de 5 sur le site. */
+run(`Store.state.catalogA = []; Store.state.baskets = []; Store.state.sales = []; Store.state.catalogM = [];
+  Store.state.stockM = [{ id: 'sab', name: 'Sabot de bœuf', meatType: 'Bœuf', variants: [
+    { id: 'u', mode: 'piece', value: 1, sku: 'SABOT', lots: [{ id: 'l1', qtyGeneral: 10, qtyEvent: 2 }] },
+    { id: 'l2', mode: 'piece', value: 2, parentId: 'u', packQty: 2, virtual: true, sku: 'SABOT-LOT2', lots: [] },
+    { id: 'l5', mode: 'piece', value: 5, parentId: 'u', packQty: 5, virtual: true, sku: 'SABOT-LOT5', lots: [] }] }];`);
+eq('41g un SKU du stock partagé entraîne toute la famille', run(`Woo.familySkus(['sabot-lot2'])`), ['SABOT-LOT2', 'SABOT', 'SABOT-LOT5']);
+eq('41g stock envoyé pour toute la famille', run(`Woo.stockItems(['SABOT-LOT2'])`), [{ sku: 'SABOT', stock: 12 }, { sku: 'SABOT-LOT2', stock: 6 }, { sku: 'SABOT-LOT5', stock: 2 }]);
+/* Commande du site en attente : 1 lot de 2 → 2 pièces retirées à toute la famille (10 pièces restantes) */
+sandbox.__o7 = { id: 650, number: '2050', status: 'processing', billing: { first_name: 'Léo', last_name: 'C' }, shipping: {}, items: [{ name: 'Sabot lot de 2', sku: 'SABOT-LOT2', qty: 1, subtotal: 9, total: 9 }] };
+run(`Store.state.baskets = [WooCmd.toBasket(__o7).rec]`);
+eq('41g commande du site en attente comptée en pièces sur la famille', run(`Woo.stockItems(['SABOT'])`), [{ sku: 'SABOT', stock: 10 }, { sku: 'SABOT-LOT2', stock: 5 }, { sku: 'SABOT-LOT5', stock: 2 }]);
+run(`Store.state.settings.wooStockMode = 'off'; Store.state.inventory.wooStockPending = [];`);
+eq('41g commande reçue au stock partagé : famille mise en attente d\'envoi', run(`(Woo.trackSiteOrder(Store.state.baskets[0].items), Store.state.inventory.wooStockPending)`), ['SABOT', 'SABOT-LOT2', 'SABOT-LOT5']);
+run(`Store.state.inventory.wooStockPending = []; Woo.trackSale([{ kind: 'M', sku: 'SABOT', qty: 3 }])`);
+eq('41g vente directe de 3 unités : lots à mettre à jour aussi', run(`Store.state.inventory.wooStockPending`), ['SABOT', 'SABOT-LOT2', 'SABOT-LOT5']);
+run(`Store.state.inventory.wooStockPending = []; delete Store.state.settings.wooStockMode; Store.state.baskets = [];
+  Store.state.stockM.push({ id: 'seul', name: 'Oreille', variants: [{ id: 'o', mode: 'piece', value: 1, sku: 'ORE', lots: [{ id: 'o1', qtyGeneral: 4, qtyEvent: 0 }] }] });`);
+eq('41g commande d\'un produit sans stock partagé : rien de plus à envoyer', run(`Woo.trackSiteOrder([{ sku: 'ORE', qty: 1 }])`), []);
+run(`Store.state.stockM = []; Store.state.catalogA = [
+  { id: 'acc', name: 'Longe', category: 'Longe', sku: 'LONGE-5M', bom: [], stockGeneral: 3, stockEvent: 1 },
+  { id: 'acc2', name: 'Collier', category: 'Collier', sku: 'COL-1', bom: [], stockGeneral: 5, stockEvent: 0 }];
+  Store.state.baskets = [WooCmd.toBasket(__o3).rec]; Store.state.inventory.wooStockPending = ['LONGE-5M', 'COL-1'];`);
 sandbox.__sent = null;
 async function t41() {
 await run(`Woo.pushPending()`);
 eq('41b action stock envoyée avec les SKU en attente non exclus', run(`__sent`), { action: 'stock', items: [{ sku: 'LONGE-5M', stock: 3 }] });
 eq('41b SKU mis à jour retiré de la liste', run(`Store.state.inventory.wooStockPending`), ['COL-1']);
+  /* 41h bouton « Mettre le site à jour » du Stock : toutes les variantes du produit partent, lots au stock partagé compris */
+  run(`Store.state.baskets = []; Store.state.stockM = [{ id: 'sab', name: 'Sabot de bœuf', meatType: 'Bœuf', variants: [
+    { id: 'u', mode: 'piece', value: 1, sku: 'SABOT', lots: [{ id: 'l1', qtyGeneral: 7, qtyEvent: 0 }] },
+    { id: 'l2', mode: 'piece', value: 2, parentId: 'u', packQty: 2, virtual: true, sku: 'SABOT-LOT2', lots: [] },
+    { id: 'l5', mode: 'piece', value: 5, parentId: 'u', packQty: 5, virtual: true, sku: 'SABOT-LOT5', lots: [] }] }];
+    __askU = U.ask; U.ask = async () => true;`);
+  await run(`Woo.forceProduct('sab')`);
+  eq('41h produit forcé : unité, lot de 2 et lot de 5 envoyés', run(`__sent`), { action: 'stock', items: [{ sku: 'SABOT', stock: 7 }, { sku: 'SABOT-LOT2', stock: 3 }, { sku: 'SABOT-LOT5', stock: 1 }] });
+  run(`U.ask = __askU; Store.state.stockM = [];`);
   /* 42. Commandes TERMINÉES sur le site : jamais importées (rattrapage de 30 jours), et le panier d'une commande passée « Terminée » est retiré. */
   run(`Store.state.baskets = [WooCmd.toBasket(Object.assign({}, __o3, { id: 700, number: '700' })).rec];
        __rows = [{ id: 701, status: 'completed', traite: false, data: Object.assign({}, __o3, { id: 701, number: '701', status: 'completed' }) }, { id: 700, status: 'completed', traite: true, data: {} }];

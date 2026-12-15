@@ -179,7 +179,7 @@ const Woo = {
   clearSel() { this._sel = {}; this.render(); },
 
   trackSale(items) {
-    const skus = items.filter(i => i.kind !== 'C' && String(i.sku || '').trim()).map(i => String(i.sku).trim().toUpperCase());
+    const skus = this.familySkus(items.filter(i => i.kind !== 'C' && String(i.sku || '').trim()).map(i => String(i.sku).trim().toUpperCase()));   // + variantes au stock partagé
     if (!skus.length) return;
     const S = Store.state.inventory;   // clé « inventory » : l'équipe peut l'enregistrer (2026-12-10)
     if (!S.wooStockPending) S.wooStockPending = [];
@@ -222,7 +222,7 @@ const Woo = {
     if (App.current === 'woo') this.render();
   },
   /* La question après la vente. Plusieurs ventes rapprochées = une seule question ; elle attend qu'aucune autre fenêtre ne soit ouverte. */
-  _askPush(skus) {
+  _askPush(skus, why) {
     if (!this._canPush()) return;
     this._askSkus = this._askSkus || new Set();
     skus.forEach(k => this._askSkus.add(k));
@@ -235,7 +235,7 @@ const Woo = {
       const names = new Map(this.lines().map(l => [l.sku.toUpperCase(), l.name]));
       const list = items.map(i => `<li><b>${U.esc(names.get(i.sku.toUpperCase()) || i.sku)}</b> <span class="muted">(${U.esc(i.sku)})</span> → <b>${i.stock}</b> en stock sur le site</li>`).join('');
       const ok = await U.ask({ title: '🌐 Déduire aussi sur le site ?', okLabel: 'Oui, mettre le site à jour', cancelLabel: 'Pas maintenant',
-        html: `<p style="margin:0 0 8px;">Cette vente a retiré du stock dans l'appli. Le site WooCommerce reçoit le nouveau stock :</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">« Pas maintenant » : les produits restent dans Synchro → « à mettre à jour sur le site ».</p>` });
+        html: `<p style="margin:0 0 8px;">${why === 'site' ? 'Une commande du site touche un produit au stock partagé (unité et lots) : le site n\'a changé que la variante commandée. Il reçoit le stock juste pour toutes :' : 'Cette vente a retiré du stock dans l\'appli. Le site WooCommerce reçoit le nouveau stock (avec les variantes qui partagent le même stock) :'}</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">« Pas maintenant » : les produits restent dans Synchro → « à mettre à jour sur le site ».</p>` });
       if (ok) this.pushStock(want);
     };
     this._askT = setTimeout(tryAsk, 900);
@@ -258,14 +258,76 @@ const Woo = {
     }); });
     return out;
   },
+  /* STOCK PARTAGÉ (2026-12-15, ex. sabot de bœuf : unité, lot de 2 et lot de 5 sans stock propre prennent leurs pièces sur la même variante).
+     Une « famille » = la variante qui porte les lots + ses lots sans stock propre. sku → { key, n } (n = pièces par lot, 1 pour la principale),
+     key → { skus, pieces } (pièces en stock, général + événement). Vendre un lot de 2 change donc AUSSI l'unité et le lot de 5 sur le site. */
+  _families() {
+    const bySku = new Map(), byKey = new Map(), offSku = this._offSkus();
+    Store.state.stockM.forEach(p => (p.variants || []).forEach(v => {
+      const sku = String(v.sku || '').trim().toUpperCase();
+      if (!sku || v.mode === 'vrac' || this._offStock(p, v) || offSku.has(sku) || bySku.has(sku)) return;
+      const root = Stock.stockVar(p, v), key = p.id + '|' + root.id, n = Stock.isVirtual(p, v) ? Stock.packQtyOf(v) : 1;
+      if (!byKey.has(key)) byKey.set(key, { skus: [], pieces: (root.lots || []).reduce((a, l) => a + U.num(l.qtyGeneral) + (this.stockScope === 'both' ? U.num(l.qtyEvent) : 0), 0) });
+      byKey.get(key).skus.push(sku);
+      bySku.set(sku, { key, n });
+    }));
+    return { bySku, byKey };
+  },
+  /* SKU demandés + tous ceux qui partagent leur stock (casse : majuscules) */
+  familySkus(skus, fam) {
+    fam = fam || this._families();
+    const out = new Set();
+    (skus || []).forEach(s => { const k = String(s || '').trim().toUpperCase(); if (!k) return; out.add(k); const f = fam.bySku.get(k); if (f) fam.byKey.get(f.key).skus.forEach(x => out.add(x)); });
+    return [...out];
+  },
   /* Lignes { sku, stock } à envoyer : SKU connus de l'appli, avec un stock, jamais les produits exclus du site.
-     skus = liste de SKU (casse indifférente) ; null = tous. */
+     skus = liste de SKU (casse indifférente) ; null = tous. Les SKU au stock partagé partent toujours ensemble.
+     Réservé (commande du site en attente, article à traiter) compté en PIÈCES sur la famille : un lot de 2 commandé retire 2 pièces à l'unité, au lot de 2 et au lot de 5. */
   stockItems(skus) {
-    const want = skus ? new Set(skus.map(s => String(s).trim().toUpperCase())) : null;
-    const reserved = this._reservedBySku();
+    const fam = this._families();
+    const want = skus ? new Set(this.familySkus(skus, fam)) : null;
+    const reserved = this._reservedBySku(), resPieces = new Map();
+    reserved.forEach((q, sku) => { const f = fam.bySku.get(sku); if (f) resPieces.set(f.key, (resPieces.get(f.key) || 0) + q * f.n); });
     return this.lines()
       .filter(l => l.sku && l.stock !== null && !this._isExcluded(l.sku) && (!want || want.has(l.sku.toUpperCase())))
-      .map(l => ({ sku: l.sku, stock: Math.max(0, Math.floor(U.num(l.stock)) - (reserved.get(l.sku.toUpperCase()) || 0)) }));
+      .map(l => {
+        const K = l.sku.toUpperCase(), f = l.kind === 'Mastication' && fam.bySku.get(K);
+        if (f) return { sku: l.sku, stock: Math.max(0, Math.floor((fam.byKey.get(f.key).pieces - (resPieces.get(f.key) || 0)) / f.n)) };
+        return { sku: l.sku, stock: Math.max(0, Math.floor(U.num(l.stock)) - (reserved.get(K) || 0)) };
+      });
+  },
+  /* Commande du site reçue ou annulée : le site n'a changé QUE la variante commandée. Si elle partage son stock avec d'autres
+     (unité / lots), on lui renvoie toute la famille, selon le réglage « après une vente » (2026-12-15). */
+  trackSiteOrder(items) {
+    const fam = this._families();
+    const shared = [...new Set((items || []).flatMap(i => {
+      const k = String(i.sku || '').trim().toUpperCase(), f = k && fam.bySku.get(k);
+      return f && fam.byKey.get(f.key).skus.length > 1 ? fam.byKey.get(f.key).skus : [];
+    }))];
+    if (!shared.length) return [];
+    const S = Store.state.inventory;
+    if (!S.wooStockPending) S.wooStockPending = [];
+    shared.forEach(s => { if (!S.wooStockPending.includes(s)) S.wooStockPending.push(s); });
+    Store.save('inventory');
+    const mode = this.stockMode();
+    if (mode === 'auto') this._autoPush();
+    else if (mode === 'ask') this._askPush(shared, 'site');
+    return shared;
+  },
+  /* Bouton du Stock « Mettre à jour le site » (2026-12-15) : après une correction à la main, un produit offert… sans passer par une vente ni un inventaire.
+     Envoie toutes les variantes du produit (et celles qui partagent leur stock). */
+  async forceProduct(pId) {
+    if (!this._canPush()) { U.toast('Disponible en mode nuage, compte connecté.', true); return null; }
+    const p = Store.state.stockM.find(x => x.id === pId); if (!p) return null;
+    const skus = (p.variants || []).map(v => String(v.sku || '').trim()).filter(Boolean);
+    const items = this.stockItems(skus);
+    if (!items.length) { U.toast('Aucune variante de ce produit n\'a de SKU envoyable au site (SKU manquant, variante non utilisée ou produit exclu du site).', true); return null; }
+    const names = new Map(this.lines().map(l => [l.sku.toUpperCase(), l.name]));
+    const list = items.map(i => `<li><b>${U.esc(names.get(i.sku.toUpperCase()) || i.sku)}</b> <span class="muted">(${U.esc(i.sku)})</span> → <b class="num">${i.stock}</b></li>`).join('');
+    const ok = await U.ask({ title: 'Mettre le site à jour', okLabel: `Envoyer ${items.length > 1 ? 'ces ' + items.length + ' stocks' : 'ce stock'}`, cancelLabel: 'Annuler',
+      html: `<p style="margin:0 0 8px;">Le site WooCommerce reçoit le stock actuel de l'appli pour <b>${U.esc(p.name)}</b> :</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">Les lots sans stock propre sont calculés sur le stock commun. Les commandes du site pas encore validées sont déjà retirées. Les prix ne sont pas touchés.</p>` });
+    if (!ok) return null;
+    return this.pushStock(items.map(i => i.sku));
   },
   /* Envoie le stock ; retire de la liste « à mettre à jour » les SKU que le site a bien reçus (ou qui étaient déjà justes). */
   async pushStock(skus, opts = {}) {
