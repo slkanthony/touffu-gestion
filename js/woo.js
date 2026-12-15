@@ -222,7 +222,7 @@ const Woo = {
     if (App.current === 'woo') this.render();
   },
   /* La question après la vente. Plusieurs ventes rapprochées = une seule question ; elle attend qu'aucune autre fenêtre ne soit ouverte. */
-  _askPush(skus, why) {
+  _askPush(skus) {
     if (!this._canPush()) return;
     this._askSkus = this._askSkus || new Set();
     skus.forEach(k => this._askSkus.add(k));
@@ -235,7 +235,7 @@ const Woo = {
       const names = new Map(this.lines().map(l => [l.sku.toUpperCase(), l.name]));
       const list = items.map(i => `<li><b>${U.esc(names.get(i.sku.toUpperCase()) || i.sku)}</b> <span class="muted">(${U.esc(i.sku)})</span> → <b>${i.stock}</b> en stock sur le site</li>`).join('');
       const ok = await U.ask({ title: '🌐 Déduire aussi sur le site ?', okLabel: 'Oui, mettre le site à jour', cancelLabel: 'Pas maintenant',
-        html: `<p style="margin:0 0 8px;">${why === 'site' ? 'Une commande du site touche un produit au stock partagé (unité et lots) : le site n\'a changé que la variante commandée. Il reçoit le stock juste pour toutes :' : 'Cette vente a retiré du stock dans l\'appli. Le site WooCommerce reçoit le nouveau stock (avec les variantes qui partagent le même stock) :'}</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">« Pas maintenant » : les produits restent dans Synchro → « à mettre à jour sur le site ».</p>` });
+        html: `<p style="margin:0 0 8px;">Cette vente a retiré du stock dans l'appli. Le site WooCommerce reçoit le nouveau stock (avec les variantes qui partagent le même stock) :</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">« Pas maintenant » : les produits restent dans Synchro → « à mettre à jour sur le site ».</p>` });
       if (ok) this.pushStock(want);
     };
     this._askT = setTimeout(tryAsk, 900);
@@ -297,7 +297,8 @@ const Woo = {
       });
   },
   /* Commande du site reçue ou annulée : le site n'a changé QUE la variante commandée. Si elle partage son stock avec d'autres
-     (unité / lots), on lui renvoie toute la famille, selon le réglage « après une vente » (2026-12-15). */
+     (unité / lots), on lui renvoie toute la famille (2026-12-15). Le relais Supabase le fait déjà dès la commande (partage.ts) ;
+     ici c'est un filet : envoi sans question (rien n'est déduit, on remet le site d'accord avec l'appli), sauf réglage « Ne rien envoyer ». */
   trackSiteOrder(items) {
     const fam = this._families();
     const shared = [...new Set((items || []).flatMap(i => {
@@ -309,9 +310,7 @@ const Woo = {
     if (!S.wooStockPending) S.wooStockPending = [];
     shared.forEach(s => { if (!S.wooStockPending.includes(s)) S.wooStockPending.push(s); });
     Store.save('inventory');
-    const mode = this.stockMode();
-    if (mode === 'auto') this._autoPush();
-    else if (mode === 'ask') this._askPush(shared, 'site');
+    if (this.stockMode() !== 'off' && this._canPush()) { clearTimeout(this._autoT); this._autoT = setTimeout(() => this.pushPending({ auto: true }), 4000); }
     return shared;
   },
   /* Bouton du Stock « Mettre à jour le site » (2026-12-15) : après une correction à la main, un produit offert… sans passer par une vente ni un inventaire.

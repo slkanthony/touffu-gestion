@@ -150,6 +150,12 @@ Avec la clé *Lecture/Écriture* de l'étape 3, l'appli envoie le **stock** au s
 - Numéro introuvable : il reste enregistré et un message te le signale. Si la commande est déjà liée à une autre vente ou a un panier en attente, l'appli te prévient (doublon possible).
 - Prérequis : la **version du 2026-12-12 de l'Edge Function** (action `commande`) : redéployer `woo-commandes`. Sans elle, seules les commandes déjà reçues ou rattrapées (table `woo_commandes`) sont trouvées.
 
+### Stock commun (unité + lots sans stock propre, 2026-12-15)
+WooCommerce ne sait pas partager un stock entre variantes : une commande d'un lot de 5 ne retire que le lot de 5. Pour les produits dont les lots n'ont **pas de stock propre** dans l'appli (case « Pas de stock propre », ex. sabot de bœuf), le relais Supabase corrige **dès que la commande est payée** l'unité et les autres lots sur le site, même si l'appli est fermée (et les remet à l'annulation). Les produits en lot avec leur propre stock ne sont pas touchés.
+- Prérequis : la **version du 2026-12-15 de l'Edge Function**. Supabase → Edge Functions → `woo-commandes` → *Code* : colle le contenu à jour de `index.ts`, puis ajoute un fichier **`partage.ts`** (bouton « + » à côté des fichiers) avec le contenu de `supabase/functions/woo-commandes/partage.ts` → *Deploy* (« Verify JWT » reste désactivé).
+- Le relais lit les familles dans le stock de l'appli : un lot créé ou modifié compte dès que l'appli l'a enregistré.
+- Dans le Stock, le bouton globe d'un produit renvoie à tout moment le stock de l'appli pour toutes ses variantes.
+
 ---
 
 ## 7 bis. Équipe : to-do list et demandes d'étiquettes (2026-12-09)
