@@ -646,7 +646,7 @@ const Ventes = {
     if (typeof Paniers !== 'undefined' && (fromComposer && !Paniers._pendId || gone.has(Paniers._pendId))) Paniers.resetWork();
     const wooDone = this._woo && this._woo.id ? { id: this._woo.id, number: this._woo.number } : null;
     this._basketId = null; this._basketOthers = []; this._fromComposer = false; this._woo = null;
-    if (wooDone && typeof WooCmd !== 'undefined') WooCmd.askComplete(wooDone.id, wooDone.number);
+    if (wooDone && typeof WooCmd !== 'undefined') WooCmd.askComplete(wooDone.id, wooDone.number, delivery === 'livraison');
     this.render();
     U.toast(`Sortie enregistrée : ${U.eur(sale.total)} · stock à jour.`, false, entry.id);
     if (shortfalls.length) this._alertShortfalls(shortfalls);
