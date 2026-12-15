@@ -1503,7 +1503,7 @@ async function t57() {
   // Semaines rapides (mardi 15/12/2026)
   eq('57f semaine prochaine = lundi → dimanche', run(`Promos.week('2026-12-15', 1)`), { from: '2026-12-21', to: '2026-12-27' });
   eq('57f cette semaine = aujourd’hui → dimanche', run(`Promos.week('2026-12-15', 0)`), { from: '2026-12-15', to: '2026-12-20' });
-  // Ciblage par catégories du site : même groupe = OU, groupes différents = ET, sous-catégories comprises, panier sur mesure exclu
+  // Ciblage par catégories du site : même groupe = OU, groupes différents = ET, sous-catégories comprises, panier sur mesure seulement si visé exprès
   sandbox.__cat = {
     cats: [{ id: 28, name: 'Mastication', parent: 0 }, { id: 29, name: 'Type de viande', parent: 28 }, { id: 30, name: 'Bœuf', parent: 29 }, { id: 43, name: 'Agneau', parent: 29 },
       { id: 462, name: 'Resistance', parent: 0 }, { id: 466, name: 'Très Forte', parent: 462 }, { id: 463, name: 'Faible', parent: 462 },
@@ -1512,12 +1512,13 @@ async function t57() {
       { id: 3, parent: 0, name: 'Nerf d’agneau', regular: 2, cats: [43, 466] }, { id: 4, parent: 9, name: 'Longe — 15 m', regular: 25, cats: [58, 436] },
       { id: 5, parent: 8, name: 'Panier sur mesure — 30 €', regular: 30, cats: [58, 54] }, { id: 6, parent: 0, name: 'Sans prix', regular: 0, cats: [30] }]
   };
-  run(`Promos._cat = { cats: __cat.cats, byId: new Map(__cat.cats.map(c => [c.id, c])) }; Promos._cat.items = __cat.items.filter(i => !Promos._isPanier(i.cats));`);
+  run(`Promos._cat = { cats: __cat.cats, byId: new Map(__cat.cats.map(c => [c.id, c])) }; Promos._cat.items = __cat.items.map(i => ({ ...i, panier: Promos._isPanier(i.cats) }));`);
   const ids = d => { sandbox.__d = Object.assign({ cats: [], extra: [], off: [] }, d); return run(`Promos.target(__d).map(i => i.id)`); };
   eq('57g Bœuf ou Agneau', ids({ cats: [30, 43] }), [1, 2, 3]);
   eq('57g Bœuf et Très Forte (gros masticateurs)', ids({ cats: [30, 466] }), [1]);
   eq('57g « Tout type de viande » comprend les sous-catégories', ids({ cats: [29] }), [1, 2, 3]);
-  eq('57g accessoires : le panier sur mesure n’est jamais en promo', ids({ cats: [58] }), [4]);
+  eq('57g accessoires : le panier sur mesure n’est pas pris par « Tout accessoires »', ids({ cats: [58] }), [4]);
+  eq('57g panier sur mesure visé exprès : par sa catégorie ou ajouté à la main', [ids({ cats: [54] }), ids({ cats: [52] }), ids({ cats: [436], extra: [8] })], [[5], [5], [4, 5]]);
   eq('57g produit ajouté à la main en plus', ids({ cats: [466], extra: [9] }), [1, 3, 4]);
   sandbox.__d = { pct: 20, from: '2026-12-21', to: '2026-12-27', cats: [30], extra: [], off: [2] };
   eq('57h aperçu : prix promo et article décoché', run(`Promos.rows(__d).map(r => [r.id, r.sale, r.on])`), [[1, 6.8, true], [2, 3.2, false]]);
