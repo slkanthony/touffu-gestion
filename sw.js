@@ -9,8 +9,8 @@ self.addEventListener('push', e => {
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { texte: e.data ? e.data.text() : '' }; }
   const opts = {
     body: d.texte || '',
-    icon: 'icons/icone-192.png',
-    badge: 'icons/badge-96.png',
+    icon: 'icons/icone-192.png?v=20261216a',
+    badge: 'icons/badge-96.png?v=20261216a',
     tag: d.tag || undefined,
     renotify: !!d.tag,
     data: { url: d.url || '#/' },
