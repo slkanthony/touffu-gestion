@@ -772,10 +772,10 @@ const Stock = {
         <div class="table-wrap"><table>
           <thead><tr>
             <th class="col-name var-cell" style="padding-left:52px;">Variante</th><th>SKU</th>
-            <th class="num">Min gén.</th><th class="num">Min évén.</th>
+            <th class="num" data-p="2">Min gén.</th><th class="num" data-p="2">Min évén.</th>
             <th class="num">Stock gén.</th><th class="num">Stock évén.</th><th class="num">Total</th>
-            <th class="num" title="Fiche Prix mastication (frais de port d'achat estimés inclus) — indicatif">Prix achat</th><th class="num" title="Fiche Prix mastication — indicatif">Prix vente</th>
-            <th class="num">Nb lots</th>
+            <th class="num" data-p="3" title="Fiche Prix mastication (frais de port d'achat estimés inclus) — indicatif">Prix achat</th><th class="num" title="Fiche Prix mastication — indicatif">Prix vente</th>
+            <th class="num" data-p="3">Nb lots</th>
             <th></th>
           </tr></thead>
           <tbody>${varRows || '<tr><td colspan="11" class="muted">Aucune variante.</td></tr>'}</tbody>

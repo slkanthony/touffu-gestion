@@ -2037,6 +2037,13 @@ details.fold.pan-adv .fold-body { padding-bottom: 10px; }
   .table-wrap table.fit1 > tbody > tr > td.var-cell .vc-name { flex: 1 1 60px; width: auto; min-width: 0; }
   .table-wrap table.fit1 > tbody > tr > td.var-cell .vc-badges { flex-basis: 100%; margin-left: 42px; }
 
+  /* la boîte des lots ne dicte plus la largeur du tableau des variantes : son propre tableau se resserre dans la place qu'il a (2026-12-15) */
+  table.stk > tbody > tr.lots-row > td .lots-box { contain: inline-size; box-sizing: border-box; }
+  table.stk > tbody > tr.lots-row > td > .stk-v { display: block !important; width: 100%; }
+  /* colonnes secondaires retirées avant les fiches (2026-12-15) : data-p="3" puis data-p="2" */
+  table.fitp3 > thead > tr > th[data-p="3"], table.fitp3 > tbody > tr > td[data-p="3"],
+  table.fitp2 > thead > tr > th[data-p="2"], table.fitp2 > tbody > tr > td[data-p="2"] { display: none; }
+
   table.stk.fit2, table.stk.fit2 > tbody, table.stk.fit2 > tfoot { display: block; width: 100%; }
   table.stk.fit2 > thead { display: none; }
   table.stk.fit2 > tbody > tr, table.stk.fit2 > tfoot > tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 14px; width: 100%; margin: 0 0 10px; padding: 8px 12px; border: 1px solid var(--card-border); border-radius: var(--radius-sm, 12px); background: var(--glass-soft, rgba(255,255,255,.025)); }

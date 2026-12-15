@@ -977,8 +977,9 @@ document.addEventListener('keydown', (e) => {
     if (!t.dataset.stk) {
       const hr = t.tHead && t.tHead.rows.length === 1 ? t.tHead.rows[0] : null;
       if (!hr) { t.dataset.stk = 'no'; return; }
-      const labs = []; let n = 0;
-      Array.from(hr.cells).forEach(th => { const s = Math.max(1, th.colSpan || 1); for (let i = 0; i < s; i++) labs.push(i ? '' : label(th)); n += s; });
+      const labs = [], pri = []; let n = 0;
+      Array.from(hr.cells).forEach(th => { const s = Math.max(1, th.colSpan || 1); for (let i = 0; i < s; i++) { labs.push(i ? '' : label(th)); pri.push(th.dataset.p || ''); } n += s; });
+      t._pri = pri;
       if (t.querySelector('[rowspan]')) { t.dataset.stk = 'no'; return; }
       t._labs = labs; t.dataset.stk = n > 12 ? 'wide' : 'yes';
       t.classList.add(n > 12 ? 'stk-wide' : 'stk');
@@ -989,7 +990,9 @@ document.addEventListener('keydown', (e) => {
       if (tr.dataset.sl) return; tr.dataset.sl = '1';
       let c = 0;
       Array.from(tr.cells).forEach(td => {
-        td.setAttribute('data-l', td.colSpan > 1 ? '' : (labs[c] || '')); c += Math.max(1, td.colSpan || 1);
+        td.setAttribute('data-l', td.colSpan > 1 ? '' : (labs[c] || ''));
+        if (td.colSpan <= 1 && t._pri && t._pri[c]) td.dataset.p = t._pri[c];   // priorité de la colonne (data-p du titre) : masquée en premier quand la place manque
+        c += Math.max(1, td.colSpan || 1);
         if (t.dataset.stk === 'yes' && td.childNodes.length > 1 && !td.querySelector(':scope > table, :scope > details')) { const w = document.createElement('div'); w.className = 'stk-v'; while (td.firstChild) w.appendChild(td.firstChild); td.appendChild(w); }   // plusieurs éléments (− 1 +) : restent sur une ligne
       });
     });
@@ -1003,13 +1006,17 @@ document.addEventListener('keydown', (e) => {
     const w = t.closest('.table-wrap'); if (!w || !w.clientWidth) return;
     if (!t.classList.contains('fit1') && !t.classList.contains('fit2') && !over(w)) return;
     if (!t.classList.contains('fit1')) { t.classList.add('fit1'); }
-    if (over(w) && t.classList.contains('stk') && !t.classList.contains('fit2')) t.classList.add('fit2');
+    /* Paliers intermédiaires (2026-12-15, Antho : « que ça s'adapte à la largeur de l'écran ») : avant de passer en fiches, les colonnes
+       secondaires se retirent une à une (data-p="3" d'abord, puis "2" ; l'info reste dans « Modifier »). Les fiches = dernier recours. */
+    if (over(w) && !t.classList.contains('fit2') && t.querySelector(':scope > thead [data-p="3"]')) t.classList.add('fitp3');
+    if (over(w) && !t.classList.contains('fit2') && t.querySelector(':scope > thead [data-p="2"]')) t.classList.add('fitp2');
+    if (over(w) && t.classList.contains('stk') && !t.classList.contains('fit2')) { t.classList.remove('fitp3', 'fitp2'); t.classList.add('fit2'); }
   }
   let busy = false;
   function run() { busy = false; const ts = document.querySelectorAll('.table-wrap table'); ts.forEach(prep); ts.forEach(fit); }
   function sched() { if (!busy) { busy = true; requestAnimationFrame(run); } }
   let rz = 0, lastW = window.innerWidth;
-  function refit() { if (window.innerWidth === lastW) return; lastW = window.innerWidth; document.querySelectorAll('table.fit1, table.fit2').forEach(t => t.classList.remove('fit1', 'fit2')); sched(); }
+  function refit() { if (window.innerWidth === lastW) return; lastW = window.innerWidth; document.querySelectorAll('table.fit1, table.fit2').forEach(t => t.classList.remove('fit1', 'fit2', 'fitp3', 'fitp2')); sched(); }
   function start() {
     new MutationObserver(sched).observe(document.body, { childList: true, subtree: true }); sched();
     window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(refit, 120); });
