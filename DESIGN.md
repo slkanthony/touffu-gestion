@@ -257,6 +257,15 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Contenu, dans cet ordre : **commandes du site** (paniers en attente qui portent `woo`, créés par l'import WooCommerce ; annulées sur le site signalées à part), **demandes d'étiquettes à faire** (admin) et **tâches** qui me sont confiées ou modifiées par quelqu'un d'autre (`Equipe.notifItems()`), **tâches d'agenda** à faire ou en retard (`Ag.alertes()`), **stock bas** et **DLUO proches**.
 - Une nouvelle commande du site fait sonner la cloche (petite oscillation, une fois). Clic sur une commande → Paniers, liste « en attente » (`#paniersAttente`).
 - Pour ajouter un type de notification : une entrée de plus dans `Notif.items()`, avec une `key` qui change quand l'information change.
+- Pied du panneau, à gauche : **« Recevoir sur cet appareil »** (icône téléphone ; devient « Alertes de cet appareil », icône cloche qui sonne en caramel, une fois activé) → ouvre `Push.form()` ; à droite « Tout masquer » / « Réafficher ».
+
+### Notifications sur cet appareil (`Push`, `js/push.js`, `sw.js`, 2026-12-15)
+- Modale standard : en-tête rond (icône cloche) + nom de l'appareil + pastille d'état (`badge ok` activées / `info` désactivées / `warn` pas disponible ici).
+- Un type d'alerte = une ligne `.push-type` : case à cocher caramel, pastille ronde d'icône (`.push-ico`), titre + phrase d'explication ; bordure caramel quand la case est cochée. Cible ≥ 44 px.
+- Si le navigateur ne peut pas (http://, fichier, iPhone non installé, mode local) : un seul encadré `.push-why` qui dit quoi faire, pas de bouton d'action.
+- Liste « Appareils abonnés » (`.push-dev`) : icône téléphone / écran, libellé, « dernière alerte il y a … », corbeille pour retirer un autre appareil.
+- Icône des notifications et de l'appli installée : `icons/` (T en Berkshire Swash beige sur bleu nuit) ; `manifest.webmanifest` (couleur de thème `#133340`).
+- Pour ajouter un type d'alerte poussée : une entrée dans `Push.TYPES` (client) et `TYPES` de `supabase/functions/woo-commandes/notif.ts`.
 
 ### Équipe : pastilles, tâches, demandes d'étiquettes (`js/equipe.js`, `css/equipe.css`, 2026-12-09)
 - **Pastille d'un membre** : `Team.dot(id, { size: 'sm' | 'lg' | 'xl' })`. Rond plein à la couleur choisie par le membre (`--pc`, une des 12 teintes de `U.CHART_COLORS` ou une couleur libre), initiale du prénom en blanc ; photo si le membre en a mis une ; `'*'` = toute l'équipe (icône groupe, contour caramel). À utiliser partout où il faut dire « qui » (auteur, destinataire), jamais un nom seul en couleur.

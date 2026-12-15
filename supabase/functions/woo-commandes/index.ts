@@ -19,6 +19,11 @@
 //    et ses dates pour chaque article (une seule promo à la fois par article : la suivante part quand la précédente est terminée).
 //    Promo avec un label de pastille (« promo de la semaine ») : 3 métadonnées _touffu_promo_label / _pct / _until sur le produit parent,
 //    lues par le thème du site ; vidées quand la promo est annulée ou n'a plus de label.
+// 9) Notifications du téléphone et de l'ordinateur (Web Push, 2026-12-15, voir notif.ts / push.ts et supabase_notifications_2026-12-15.sql) :
+//    une commande qui passe « payée » (ou « annulée ») prévient les appareils abonnés des comptes administrateur ;
+//    POST { action: "push-cle" | "push-abonner" | "push-desabonner" | "push-appareils" | "push-test" | "push-envoyer" } envoyé PAR L'APPLI
+//    (admin ou équipe connectés) : s'abonner sur cet appareil, voir / retirer ses appareils, recevoir un test,
+//    prévenir l'équipe (demande d'étiquettes, tâche confiée ou terminée).
 // 4) POST { action: "terminer", id } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
 //
 // Secrets à définir dans Supabase (Edge Functions → Secrets) :
@@ -31,6 +36,8 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { ajustements, familles, sensDuPassage, skusTouches } from "./partage.ts";
+import { destinataires, messageAppli, messageCommande, TYPES, type Abonnement } from "./notif.ts";
+import { clePublique, envoyer } from "./push.ts";
 import { aujourdhui, ecritures, ecrituresPastilles, pastilleDuSite, pastilles, plan, produitsSuivis, type Pastille, type Promo, type Site } from "./promo.ts";
 
 const CORS = {
@@ -168,12 +175,15 @@ async function store(o: any) {
 }
 
 // Rôle de l'utilisateur connecté à l'appli (jeton Supabase envoyé par functions.invoke). Pas de rôle = administrateur.
-async function roleOf(req: Request): Promise<string | null> {
+async function userOf(req: Request): Promise<{ id: string; email: string; role: string } | null> {
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   if (!jwt) return null;
   const { data: u, error } = await admin.auth.getUser(jwt);
   if (error || !u?.user) return null;
-  return u.user.app_metadata?.role || "admin";
+  return { id: u.user.id, email: String(u.user.email || "").toLowerCase(), role: u.user.app_metadata?.role || "admin" };
+}
+async function roleOf(req: Request): Promise<string | null> {
+  return (await userOf(req))?.role ?? null;
 }
 function wooApi() {
   const url = Deno.env.get("WOO_URL"), ck = Deno.env.get("WOO_CK"), cs = Deno.env.get("WOO_CS");
@@ -500,6 +510,86 @@ async function promosEnvoyer(req: Request, body: any) {
   return json(res);
 }
 
+// ---------- Notifications (Web Push) ----------
+const SUB_COLS = "endpoint,p256dh,auth,user_id,email,role,membre,appareil,prefs,created_at,last_ok";
+
+// deno-lint-ignore no-explicit-any
+async function pushCommande(o: any, sens: -1 | 1) {
+  const m = messageCommande(slim(o), sens);
+  const { data } = await admin.from("push_abonnements").select(SUB_COLS);
+  const list = destinataires((data || []) as Abonnement[], { type: m.type, roles: ["admin"] });
+  if (!list.length) return;
+  console.log("push commande", o.id, sens, JSON.stringify(await envoyer(admin, list, m)));
+}
+
+// deno-lint-ignore no-explicit-any
+function prefsOf(p: any): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  for (const t of TYPES) out[t] = !(p && p[t] === false);
+  return out;
+}
+
+// deno-lint-ignore no-explicit-any
+async function pushAction(req: Request, body: any) {
+  const u = await userOf(req);
+  if (!u || (u.role !== "admin" && u.role !== "team")) return json({ ok: false, error: "réservé à l'équipe connectée" }, 403);
+  const endpoint = typeof body.endpoint === "string" ? body.endpoint : "";
+  const mine = async () => {
+    if (!endpoint) return null;
+    const { data } = await admin.from("push_abonnements").select(SUB_COLS).eq("endpoint", endpoint).maybeSingle();
+    return data && (data.user_id === u.id || u.role === "admin") ? data as Abonnement : null;
+  };
+  switch (body.action) {
+    case "push-cle":
+      return json({ ok: true, cle: await clePublique(admin) });
+    case "push-abonner": {
+      const s = body.sub || {};
+      const ep = String(s.endpoint || ""), p256dh = String(s.keys?.p256dh || ""), auth = String(s.keys?.auth || "");
+      if (!/^https:\/\/[^\s]{10,2000}$/.test(ep) || !/^[\w-]{40,200}$/.test(p256dh) || !/^[\w-]{10,100}$/.test(auth)) return json({ ok: false, error: "abonnement invalide" }, 400);
+      const row = {
+        endpoint: ep, p256dh, auth, user_id: u.id, email: u.email, role: u.role,
+        membre: String(body.membre || "").trim().toLowerCase().slice(0, 200) || null,
+        appareil: String(body.appareil || "").replace(/\s+/g, " ").trim().slice(0, 80) || null,
+        prefs: prefsOf(body.prefs), updated_at: new Date().toISOString(),
+      };
+      const { error } = await admin.from("push_abonnements").upsert(row, { onConflict: "endpoint" });
+      if (error) throw error;
+      return json({ ok: true, prefs: row.prefs });
+    }
+    case "push-desabonner": {
+      if (!endpoint) return json({ ok: false, error: "appareil inconnu" }, 400);
+      let q = admin.from("push_abonnements").delete().eq("endpoint", endpoint);
+      if (u.role !== "admin") q = q.eq("user_id", u.id);
+      const { error } = await q;
+      if (error) throw error;
+      return json({ ok: true });
+    }
+    case "push-appareils": {
+      let q = admin.from("push_abonnements").select("endpoint,email,role,membre,appareil,prefs,created_at,last_ok").order("created_at");
+      if (u.role !== "admin") q = q.eq("user_id", u.id);
+      const { data, error } = await q;
+      if (error) throw error;
+      return json({ ok: true, appareils: data || [] });
+    }
+    case "push-test": {
+      const a = await mine();
+      if (!a) return json({ ok: false, error: "cet appareil n'est pas abonné" }, 404);
+      const r = await envoyer(admin, [a], { type: "test", titre: "Touffu Gestion", texte: "Les notifications arrivent bien sur cet appareil.", url: "#/", tag: "test" });
+      return json({ ok: r.envoyes === 1, ...r });
+    }
+    case "push-envoyer": {
+      const m = messageAppli(body);
+      if (!m) return json({ ok: false, error: "message incomplet" }, 400);
+      const roles = Array.isArray(body.roles) ? body.roles.filter((r: unknown) => r === "admin" || r === "team") : [];
+      const membres = Array.isArray(body.membres) ? body.membres.map((x: unknown) => String(x)).slice(0, 30) : [];
+      const { data } = await admin.from("push_abonnements").select(SUB_COLS);
+      const list = destinataires((data || []) as Abonnement[], { type: m.type, roles, membres, tous: body.tous === true, sauf: { membre: String(body.de || ""), endpoint } });
+      return json({ ok: true, ...(await envoyer(admin, list, m)) });
+    }
+  }
+  return json({ ok: false, error: "requête non reconnue" }, 400);
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ ok: true, info: "woo-commandes" });
@@ -515,6 +605,7 @@ Deno.serve(async (req) => {
       const o = JSON.parse(raw);
       const sens = await storeWebhook(o);   // stock partagé : seulement au passage « payée » ou « annulée », une seule fois par commande
       if (sens) { try { await partager(o, sens); } catch (e) { console.error("stock partagé", o.id, e); } }
+      if (sens) { try { await pushCommande(o, sens); } catch (e) { console.error("push commande", o.id, e); } }
       return json({ ok: true });
     }
     if (raw.startsWith("webhook_id=")) return json({ ok: true, ping: true });
@@ -526,6 +617,7 @@ Deno.serve(async (req) => {
     if (body.action === "commande") return await commande(req, body.numero);
     if (body.action === "promos-catalogue") return await promosCatalogue(req);
     if (body.action === "promos-envoyer") return await promosEnvoyer(req, body);
+    if (typeof body.action === "string" && body.action.startsWith("push-")) return await pushAction(req, body);
     return json({ ok: false, error: "requête non reconnue" }, 400);
   } catch (e) {
     console.error("woo-commandes", e);

@@ -28,7 +28,7 @@ const sandbox = {
 sandbox.document.readyState = 'complete';
 sandbox.window = sandbox; sandbox.globalThis = sandbox;
 const ctx = vm.createContext(sandbox);
-const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe', 'promos'];
+const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe', 'promos', 'push'];
 FILES.forEach(f => { const p = path.join(root, 'js', f + '.js'); vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: 'js/' + f + '.js' }); });
 const run = code => vm.runInContext(code, ctx);
 run(`Store.__save = Store.save;`);   // le vrai enregistrement, remis en place pour les cas « deux appareils »
@@ -1543,7 +1543,43 @@ async function t57() {
   eq('57i bilan : seulement les commandes du site, pendant la promo, sur ses articles', run(`Promos.bilan(__pA)`), { qty: 2, ca: 16, orders: 1 });
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 58. NOTIFICATIONS DU TÉLÉPHONE ET DE L'ORDINATEUR (Web Push, 2026-12-15) : qui est prévenu, et de quoi ══════════ */
+async function t58() {
+  const N = await import(path.join(__dirname, '..', 'supabase', 'functions', 'woo-commandes', 'notif.ts'));
+  const subs = [
+    { endpoint: 'https://p/antho-tel', email: 'antho@x.fr', role: 'admin', membre: 'antho@x.fr', prefs: {} },
+    { endpoint: 'https://p/antho-pc', email: 'antho@x.fr', role: 'admin', membre: 'antho@x.fr', prefs: { taches: false } },
+    { endpoint: 'https://p/lea', email: 'equipe@x.fr', role: 'team', membre: 'm_lea', prefs: {} },      // compte partagé, Léa sur ce téléphone
+    { endpoint: 'https://p/tom', email: 'equipe@x.fr', role: 'team', membre: 'm_tom', prefs: { etiquettes: false } },
+    { endpoint: 'https://p/visite', email: 'v@x.fr', role: 'viewer', membre: '', prefs: {} },
+    { endpoint: 'https://p/vieux', email: 'antho@x.fr', role: '', membre: '', prefs: { commandes: false } }];   // sans rôle = admin
+  const eps = c => N.destinataires(subs, c).map(a => a.endpoint.split('/').pop());
+  eq('58a commande du site : seulement les appareils admin qui la veulent', eps({ type: 'commandes', roles: ['admin'] }), ['antho-tel', 'antho-pc']);
+  eq('58a commande : jamais l’équipe, même visée', eps({ type: 'commandes', tous: true }), ['antho-tel', 'antho-pc']);
+  eq('58b demande d’étiquettes de Léa → admin, pas son propre téléphone', eps({ type: 'etiquettes', roles: ['admin'], sauf: { membre: 'm_lea', endpoint: 'https://p/lea' } }), ['antho-tel', 'antho-pc', 'vieux']);
+  eq('58c tâche confiée à Tom (compte partagé) : son téléphone seulement', eps({ type: 'taches', membres: ['m_tom'], sauf: { membre: 'antho@x.fr' } }), ['tom']);
+  eq('58c tâche confiée à Antho : appareils où il est choisi ou reconnu par son email, sauf préférence « non »', eps({ type: 'taches', membres: ['ANTHO@x.fr'], sauf: { membre: 'm_lea' } }), ['antho-tel', 'vieux']);
+  eq('58d tâche pour toute l’équipe : tout le monde sauf l’auteur et le compte visite', eps({ type: 'taches', tous: true, sauf: { membre: 'm_tom', endpoint: 'https://p/tom' } }), ['antho-tel', 'lea', 'vieux']);
+  eq('58d étiquettes faites pour Tom qui les a coupées : rien', eps({ type: 'etiquettes', membres: ['m_tom'] }), []);
+  const o = { id: 812, number: '1290', status: 'processing', total: 42.5, billing: { first_name: 'Marie', last_name: 'Dupont', city: 'Lyon' }, shipping: { city: 'Meaux' }, items: [{ qty: 2 }, { qty: 1 }] };
+  eq('58e message de nouvelle commande', N.messageCommande(o, -1), { type: 'commandes', titre: 'Nouvelle commande · 42,50 €', texte: 'Marie Dupont (Meaux) · n° 1290 · 3 articles', url: '#/paniers', tag: 'woo-812' });
+  eq('58e virement en attente / annulation', [N.messageCommande({ ...o, status: 'on-hold', items: [{ qty: 1 }], shipping: {} }, -1).texte, N.messageCommande(o, 1).titre],
+    ['Marie Dupont (Lyon) · n° 1290 · 1 article · paiement en attente', 'Commande annulée sur le site']);
+  eq('58f message de l’appli borné : type connu, route interne seulement', [N.messageAppli({ type: 'taches', titre: '  Nouvelle  tâche ', url: 'https://pirate' }), N.messageAppli({ type: 'commandes', titre: 'x' }), N.messageAppli({ type: 'etiquettes', titre: '' })],
+    [{ type: 'taches', titre: 'Nouvelle tâche', texte: '', url: '#/', tag: 'taches' }, null, null]);
+  // Côté appli : qui prévenir pour une action de l'équipe
+  reset();
+  run(`Store.session = { user: { email: 'antho@x.fr' } }; Store.state.team = { members: [{ id: 'antho@x.fr', email: 'antho@x.fr', name: 'Antho', role: 'admin' }, { id: 'm_lea', email: 'equipe@x.fr', name: 'Léa', role: 'team' }] };
+    Store.state.stockM = [{ id: 'p1', name: 'Trachée de bœuf', variants: [] }];`);
+  const pm = (k, x) => { sandbox.__x = x; return run(`Equipe.pushMsg('${k}', __x)`); };
+  eq('58g tâche confiée à Léa', pm('todo', { id: 't1', title: 'Conditionner', by: 'antho@x.fr', to: 'm_lea', due: '2026-12-20' }),
+    { type: 'taches', tous: false, membres: ['m_lea'], titre: 'Nouvelle tâche : Conditionner', texte: 'Antho te l’a confiée · pour le 20/12/2026', url: '#/equipe/taches', tag: 'todo-t1' });
+  eq('58g tâche pour moi-même : personne', pm('todo', { id: 't2', title: 'x', by: 'antho@x.fr', to: 'antho@x.fr' }), null);
+  eq('58g tâche de Léa terminée par Antho → Léa', pm('tododone', { id: 't3', title: 'Peser', by: 'm_lea', to: 'antho@x.fr' }).membres, ['m_lea']);
+  eq('58h étiquettes faites pour Léa', pm('labdone', { id: 'r1', by: 'm_lea', productId: 'p1', lot: 'A12', lines: [{ label: '100 g', qty: 30 }] }).texte, '30 × 100 g · Trachée de bœuf · lot A12 · par Antho');
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

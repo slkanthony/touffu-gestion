@@ -27,6 +27,7 @@ MAP = {
  "🧭": (["compass"], ""), "📬": (["mailbox"], ""), "🦴": (["bone"], ""), "💪": (["biceps-flexed"], ""), "🎲": (["dices"], ""), "🔓": (["lock-open", "unlock"], ""),
  "👃": (["wind"], ""), "🫠": (["droplet", "droplets"], ""), "💤": (["bed", "moon"], ""),
  "＋": (["plus"], ""),   # signe « plus » pleine largeur : sa police de secours grandit les boutons
+ "📱": (["smartphone"], ""), "🖥": (["monitor"], ""), "🔕": (["bell-off"], ""), "📨": (["send"], ""), "🛎": (["bell-ring"], ""),   # notifications (2026-12-15)
  "🔠": (["case-upper"], ""), "🛟": (["life-buoy"], ""), "🏭": (["factory"], ""), "➖": (["minus"], ""), "🎚": (["sliders-horizontal"], ""), "✋": (["hand"], ""),
 }
 cache, icons, table, missing = {}, {}, {}, []

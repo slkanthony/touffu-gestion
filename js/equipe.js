@@ -172,6 +172,7 @@ const Todo = {
     if (st === 'done') { t.doneAt = Date.now(); t.doneBy = Team.meId(); } else { delete t.doneAt; delete t.doneBy; }
     Store.save('todos'); App.rerender();
     if (st === 'done') U.toast('Tâche terminée.');
+    if (st === 'done' && typeof Push !== 'undefined') Push.notify(Equipe.pushMsg('tododone', t));
   },
   async del(id) {
     const t = this.get(id); if (!t) return;
@@ -218,12 +219,16 @@ const Todo = {
         const title = U.val('tdTitle').trim(); if (!title) { U.toast('Donne un titre à la tâche.', true); return false; }
         const prod = this._prodOf(U.val('tdProd'), t || preset);
         const o = t || { id: U.uid(), ts: Date.now(), by: me };
-        const st = U.val('tdSt') || 'todo';
+        const st = U.val('tdSt') || 'todo', prevTo = t ? this.to(t) : null, prevSt = t ? t.status : null;
         Object.assign(o, { title, desc: U.val('tdDesc').trim(), productId: prod.productId, productName: prod.productName, lot: U.val('tdLot').trim(), to: ((document.querySelector('#tdTo .team-chip.on') || {}).dataset || {}).to || me, due: U.val('tdDue') || '' });
         if (o.status !== st) { o.status = st; if (st === 'done') { o.doneAt = Date.now(); o.doneBy = me; } else { delete o.doneAt; delete o.doneBy; } }
         this._touch(o);
         if (!t) this.list().unshift(o);
         Store.save('todos'); U.closeModal(); App.rerender();
+        if (typeof Push !== 'undefined') {
+          if (o.status !== 'done' && this.to(o) !== me && this.to(o) !== prevTo) Push.notify(Equipe.pushMsg('todo', o));
+          else if (o.status === 'done' && prevSt !== 'done') Push.notify(Equipe.pushMsg('tododone', o));
+        }
         U.toast(t ? 'Tâche modifiée.' : 'Tâche ajoutée' + (o.to !== me ? ' pour ' + Team.name(o.to) + '.' : '.'));
       }
     });
@@ -378,6 +383,7 @@ const Etiq = {
     this._outbox(o => { o.push(r); return o; });
     Store.save('labels'); U.closeModal(); App.rerender();
     U.toast('Demande envoyée : ' + this.linesTxt(r));
+    if (typeof Push !== 'undefined') Push.notify(Equipe.pushMsg('label', r));
   },
   /* Filet : une demande refusée par le serveur (données modifiées ailleurs au même moment) est renvoyée toute seule, sans que la personne ait à la refaire. */
   _outbox(fn) { let o = []; try { o = JSON.parse(localStorage.getItem(this.OUTBOX) || '[]'); } catch (e) {} if (fn) { o = fn(o); try { localStorage.setItem(this.OUTBOX, JSON.stringify(o)); } catch (e) {} } return o; },
@@ -468,6 +474,7 @@ const Etiq = {
         if (canStock && (st ? st.checked : false)) n = this.applyStock(r, r.lines, document.getElementById('edDluo') ? U.val('edDluo') : undefined);
         else if (r.applied && admin) n = this.applyStock(r, r.lines);   // déjà entrée en stock : les quantités corrigées suivent
         Store.save('labels');
+        if (typeof Push !== 'undefined' && r.by && r.by !== Team.meId()) Push.notify(Equipe.pushMsg('labdone', r));
         const e = n ? this._logStock(r, snaps, 'Étiquettes faites → stock') : null;
         U.closeModal(); App.rerender();
         U.toast(n ? 'Étiquettes faites, stock mis à jour.' : 'Étiquettes marquées faites.', false, e && e.id);
@@ -504,13 +511,13 @@ const Etiq = {
           <button type="button" class="btn-icon" title="Supprimer" aria-label="Supprimer" onclick="Etiq.del('${r.id}')">${U.icon('trash-2')}</button></div>
       </article>`;
     };
-    const perm = typeof Notification !== 'undefined' && Notification.permission === 'default' && this.isAdmin();
+    const perm = typeof Push !== 'undefined' && !Push.active() && !Push.why() && this.isAdmin();
     return `<div class="toolbar todo-bar">${U.seg([
         { l: `À faire (${todo})`, on: this.filter === 'todo', js: "Etiq.filter='todo';App.rerender()" },
         { l: 'Faites', on: this.filter === 'done', js: "Etiq.filter='done';App.rerender()" },
         { l: 'Toutes', on: this.filter === 'all', js: "Etiq.filter='all';App.rerender()" }], { label: 'Filtrer les demandes', scroll: true })}
       <button class="btn-cta" onclick="Etiq.open()">${U.icon('tag')} Demander des étiquettes</button></div>
-      ${perm ? `<div class="card etq-perm">${U.icon('bell')}<span>Recevoir aussi une alerte de l’ordinateur quand une demande arrive (appli ouverte, même dans un autre onglet).</span><button class="btn-ghost btn-sm" onclick="Equipe.askPermission()">Activer</button></div>` : ''}
+      ${perm ? `<div class="card etq-perm">${U.icon('bell')}<span>Être prévenu sur ce téléphone ou cet ordinateur quand une demande arrive, même appli fermée.</span><button class="btn-ghost btn-sm" onclick="Push.form()">Activer</button></div>` : ''}
       <section class="card">${rows.length ? U.fold('etqList', rows.length, rows.map(card).join(''), { limit: 12, unit: 'demandes', h: 720 }) : `<div class="empty">${U.icon('tag', { size: 1.6 })}<p>${this.filter === 'done' ? 'Aucune demande faite pour l’instant.' : 'Aucune étiquette à faire.'}</p></div>`}</section>`;
   }
 };
@@ -569,7 +576,22 @@ const Equipe = {
     keys.forEach(i => set.add(i.key));
     try { localStorage.setItem(this.SYS_KEY, JSON.stringify([...set].slice(-300))); } catch (e) {}
     if (!fresh.length || typeof Notification === 'undefined' || Notification.permission !== 'granted' || !document.hidden) return;
+    if (typeof Push !== 'undefined' && Push.active()) return;   // cet appareil reçoit déjà la notification par le relais (pas de doublon)
     fresh.slice(0, 3).forEach(i => { try { const n = new Notification(i.title, { body: i.sub || '', tag: i.key }); n.onclick = () => { window.focus(); Equipe.go(i.key.startsWith('todo') ? 'taches' : 'etiquettes'); n.close(); }; } catch (e) {} });
+  },
+  /* Notification du téléphone / de l'ordinateur pour une action de l'équipe (envoyée par Push.notify au relais). null = personne à prévenir. */
+  pushMsg(kind, x) {
+    const me = Team.meId(), qui = Team.name(me);
+    if (kind === 'label' || kind === 'labdone') {
+      const p = Etiq.product(x.productId), name = (p ? p.name : x.productName || '') + (x.lot ? ' · lot ' + x.lot : '');
+      return kind === 'label'
+        ? { type: 'etiquettes', roles: ['admin'], titre: qui + ' demande des étiquettes', texte: Etiq.linesTxt(x) + (name ? ' · ' + name : '') + (x.note ? ' · ' + x.note : ''), url: '#/equipe/etiquettes', tag: 'lab-' + x.id }
+        : x.by && x.by !== me ? { type: 'etiquettes', membres: [x.by], titre: 'Étiquettes faites', texte: Etiq.linesTxt(x) + (name ? ' · ' + name : '') + ' · par ' + qui, url: '#/equipe/etiquettes', tag: 'lab-' + x.id } : null;
+    }
+    const to = Todo.to(x);
+    if (kind === 'todo') return to === me ? null : { type: 'taches', tous: to === '*', membres: to === '*' ? [] : [to], titre: 'Nouvelle tâche : ' + x.title, texte: qui + (to === '*' ? ' pour toute l’équipe' : ' te l’a confiée') + (x.due ? ' · pour le ' + U.frDate(x.due) : ''), url: '#/equipe/taches', tag: 'todo-' + x.id };
+    if (kind === 'tododone') return x.by && x.by !== me ? { type: 'taches', membres: [x.by], titre: 'Tâche terminée : ' + x.title, texte: 'Terminée par ' + qui, url: '#/equipe/taches', tag: 'todo-' + x.id } : null;
+    return null;
   },
   askPermission() { if (typeof Notification === 'undefined') return; Notification.requestPermission().then(() => App.rerender()); }
 };

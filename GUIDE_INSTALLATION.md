@@ -191,10 +191,32 @@ Prérequis (une fois) :
 1. **Edge Function** : Supabase → Edge Functions → `woo-commandes` → *Code* : colle le contenu à jour de `index.ts`, ajoute un fichier **`promo.ts`** (bouton « + ») avec le contenu de `supabase/functions/woo-commandes/promo.ts` (garde `partage.ts`) → *Deploy* (« Verify JWT » reste désactivé). La clé API WooCommerce (`WOO_CK` / `WOO_CS`) doit être en **lecture/écriture**, comme pour l'envoi du stock.
 2. **Réveil de la nuit** : Supabase → SQL Editor → colle `supabase_promos_2026-12-15.sql` → *Run*. La dernière ligne doit afficher `touffu-promos`.
 
+## 7 sexies. Notifications sur ton téléphone Android et ton PC (2026-12-15)
+
+Une alerte comme un SMS, **même appli fermée et téléphone en veille** :
+- **nouvelle commande du site** payée (ou en attente de virement) : nom du client, ville, montant, nombre d'articles — toucher l'alerte ouvre les paniers en attente ;
+- **commande annulée** sur le site ;
+- **demande d'étiquettes** reçue (admin) et **étiquettes faites** (pour la personne qui les a demandées) ;
+- **tâche** qui t'est confiée, et tâche que tu as créée quand quelqu'un la termine.
+
+Les commandes (données clients) ne partent que vers les appareils des comptes administrateur. Chaque appareil choisit ses alertes.
+
+**Activer sur un appareil** (à faire sur chaque téléphone / PC) : cloche 🔔 en haut → **« Recevoir sur cet appareil »** → coche ce que tu veux → **Activer les notifications** → accepte la demande du navigateur. Un test arrive tout de suite. Depuis la même fenêtre : « M'envoyer un test », désactiver, voir et retirer les appareils abonnés.
+- **Android** : avec Chrome. Conseillé : menu ⋮ → **« Ajouter à l'écran d'accueil »** (ou « Installer l'appli ») pour avoir l'icône Touffu ; vérifie que les notifications de Chrome ne sont pas coupées dans les réglages Android, et que l'économiseur de batterie ne bloque pas Chrome.
+- **PC** : Chrome, Edge ou Firefox. Le navigateur doit tourner (même réduit, sans onglet Touffu ouvert) ; sur Windows, vérifie *Paramètres → Système → Notifications* pour ton navigateur.
+- **iPhone / iPad** (iOS 16.4 et plus) : Safari → Partager → « Sur l'écran d'accueil », puis activer depuis l'icône ajoutée.
+
+**Obligatoire : l'appli doit être ouverte en `https://`.** Les navigateurs refusent les notifications à un site en `http://` (adresse IP locale du Proxmox par exemple) ou ouvert en double-clic depuis un fichier. Si ton serveur n'a pas encore de certificat, la fenêtre de la cloche l'indique. Solutions : un nom de domaine (ex. `gestion.touffu-shop.com`) pointé sur ton serveur avec un certificat Let's Encrypt (Nginx Proxy Manager ou Caddy le font en quelques clics), ou un tunnel Cloudflare / Tailscale qui donne une adresse `https://`.
+
+Prérequis (une fois) :
+1. Supabase → SQL Editor → colle `supabase_notifications_2026-12-15.sql` → *Run* (tables `push_abonnements` et `push_cles`, lisibles seulement par la fonction).
+2. **Edge Function** `woo-commandes` → *Code* : colle le contenu à jour de `index.ts`, ajoute deux fichiers **`notif.ts`** et **`push.ts`** (bouton « + ») avec le contenu de `supabase/functions/woo-commandes/` (garde `partage.ts` et `promo.ts`) → *Deploy* (« Verify JWT » reste désactivé). Rien d'autre à régler : les clés de chiffrement (VAPID) se créent toutes seules au premier appareil abonné.
+
 ## 7 quater. Utiliser l'appli sans ton serveur
 
 - Le dossier du dépôt GitHub **est** l'appli complète : rien n'est chargé depuis Internet sauf ta base Supabase. Double-clic sur `index.html` depuis une copie (PC, clé USB, autre ordinateur) : elle se connecte à ta base Supabase grâce à `js/config.js` et tu retrouves tes données, même si le serveur Proxmox est arrêté.
 - Les corrections sont publiées sur GitHub, pas dans le dossier de ton PC : pour mettre la copie de secours à jour, `git pull` dans ce dossier (ou « Code → Download ZIP » sur GitHub).
+- Une copie ouverte en double-clic ne reçoit pas les notifications du téléphone / PC (§ 7 sexies) : elles demandent l'adresse `https://` du serveur.
 - **Sans aucun réseau**, Supabase est injoignable : l'appli connectée ne peut pas charger tes données. Le mode local (sans `config.js`) marche hors ligne mais avec des données à part, propres au navigateur.
 
 ## 8. Prévu pour plus tard (déjà anticipé dans la structure)

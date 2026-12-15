@@ -1,0 +1,16 @@
+{
+  "name": "Touffu Gestion",
+  "short_name": "Touffu",
+  "description": "Stock, prix, ventes et commandes de Touffu Shop",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#060f13",
+  "theme_color": "#133340",
+  "icons": [
+    { "src": "icons/icone-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icone-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icone-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
