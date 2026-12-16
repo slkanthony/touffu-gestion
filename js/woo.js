@@ -415,6 +415,36 @@ const Woo = {
     if (!await U.confirm(`Mettre à jour le stock de ${skus.length} produit${skus.length > 1 ? 's' : ''} directement sur le site ? Les prix, descriptions et images ne sont pas touchés.`, { title: 'Envoyer le stock au site', okLabel: 'Envoyer' })) return;
     return this.pushStock(skus);
   },
+  /* Après un ajout de stock (étiquettes faites → stock) : même flux que trackSale mais le message reflète une entrée. */
+  trackStockIn(skus) {
+    if (!skus.length) return;
+    skus = this.familySkus(skus.map(s => String(s).trim().toUpperCase()));
+    if (!skus.length) return;
+    const S = Store.state.inventory;
+    if (!S.wooStockPending) S.wooStockPending = [];
+    skus.forEach(s => { if (!S.wooStockPending.includes(s)) S.wooStockPending.push(s); });
+    Store.save('inventory');
+    const mode = this.stockMode();
+    if (mode === 'auto') this._autoPush();
+    else if (mode === 'ask') {
+      if (!this._canPush()) return;
+      this._askInSkus = this._askInSkus || new Set();
+      skus.forEach(k => this._askInSkus.add(k));
+      clearTimeout(this._askInT);
+      const tryAsk = async () => {
+        if (document.getElementById('askBg') || document.getElementById('modalBg')) { this._askInT = setTimeout(tryAsk, 700); return; }
+        const want = [...this._askInSkus]; this._askInSkus = new Set();
+        const items = this.stockItems(want);
+        if (!items.length) return;
+        const names = new Map(this.lines().map(l => [l.sku.toUpperCase(), l.name]));
+        const list = items.map(i => `<li><b>${U.esc(names.get(i.sku.toUpperCase()) || i.sku)}</b> <span class="muted">(${U.esc(i.sku)})</span> → <b>${i.stock}</b> en stock sur le site</li>`).join('');
+        const ok = await U.ask({ title: '🌐 Mettre aussi le site à jour ?', okLabel: 'Oui, mettre le site à jour', cancelLabel: 'Pas maintenant',
+          html: `<p style="margin:0 0 8px;">Du stock vient d'être ajouté dans l'appli. Le site WooCommerce reçoit le nouveau stock (avec les variantes qui partagent le même stock) :</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">« Pas maintenant » : les produits restent dans Synchro → « à mettre à jour sur le site ».</p>` });
+        if (ok) this.pushStock(want);
+      };
+      this._askInT = setTimeout(tryAsk, 900);
+    }
+  },
   /* Après une vente directe : envoi groupé quelques secondes plus tard (plusieurs ventes d'affilée = un seul envoi) */
   _autoPush() {
     if (this.stockMode() !== 'auto' || !this._canPush()) return;
