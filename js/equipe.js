@@ -476,6 +476,11 @@ const Etiq = {
         Store.save('labels');
         if (typeof Push !== 'undefined' && r.by && r.by !== Team.meId()) Push.notify(Equipe.pushMsg('labdone', r));
         const e = n ? this._logStock(r, snaps, 'Étiquettes faites → stock') : null;
+        if (n && typeof Woo !== 'undefined') {
+          const pWoo = this.product(r.productId);
+          const skusIn = pWoo ? Object.keys(r.applied || {}).map(vId => { const v = pWoo.variants.find(x => x.id === vId); return v ? String(v.sku || '').trim() : ''; }).filter(Boolean) : [];
+          if (skusIn.length) Woo.trackStockIn(skusIn);
+        }
         U.closeModal(); App.rerender();
         U.toast(n ? 'Étiquettes faites, stock mis à jour.' : 'Étiquettes marquées faites.', false, e && e.id);
       }
