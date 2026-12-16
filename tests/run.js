@@ -267,6 +267,12 @@ function paniers(stock, cfg, clients) {
 const build = budget => run(`Paniers._buildBasket(${budget}, [])`).map(b => b.name);
 const cand = name => run(`Paniers.candidates()`).find(c => c.name === name);
 
+/* 7z. Âge d'une commande du site = date de la commande WooCommerce, pas celle de l'import ni de la dernière modification (Antho 2026-12-16, n° 115316 du 29/11 affichée « depuis 6 jours ») */
+reset();
+eq('7z commande site : âge depuis la date WooCommerce', run(`Paniers._ageTxt({ ts: Date.now() - 6 * 86400000, updated: Date.now() - 1 * 86400000, woo: { date: new Date(Date.now() - 17 * 86400000 - 3600000).toISOString() } }).txt`), 'depuis 17 jours');
+eq('7z commande site sans date : repli sur la date d\'arrivée', run(`Paniers._ageTxt({ ts: Date.now() - 6 * 86400000, updated: Date.now() - 86400000, woo: { date: '' } }).d`), 6);
+eq('7z devis ici : inchangé (dernière modification)', run(`Paniers._ageTxt({ ts: Date.now() - 6 * 86400000, updated: Date.now() - 2 * 86400000 }).d`), 2);
+
 /* 7a. Note de date : ne dépend plus de la date la plus lointaine du stock. */
 eq('7a date dépassée = 1', run(`Paniers._dluoScore(-10)`), 1);
 eq('7a à 30 jours = 0,9', run(`Paniers._dluoScore(30)`), 0.9);

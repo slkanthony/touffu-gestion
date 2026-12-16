@@ -1566,8 +1566,12 @@ const Paniers = {
     U.toast('✅ Panier validé — devis n° ' + r.no + '. Antho le verra « prêt à traiter » dans « Paniers en attente ».');
     this.clearBasket(); window.scrollTo({ top: 0, behavior: 'smooth' });
   },
+  /* Commande du site : depuis la date de la commande WooCommerce (rec.woo.date), sinon son arrivée ici (rec.ts) — jamais la dernière modification,
+     qui change à chaque article associé ou panier composé (Antho 2026-12-16 : n° 115316 du 29/11 affichée « depuis 6 jours »). Devis faits ici : dernière modification. */
   _ageTxt(rec) {
-    const d = Math.floor((Date.now() - (rec.updated || rec.ts)) / 86400000);
+    const wd = rec.woo && rec.woo.date ? new Date(rec.woo.date).getTime() : NaN;
+    const from = rec.woo ? (isFinite(wd) ? wd : rec.ts) : (rec.updated || rec.ts);
+    const d = Math.floor((Date.now() - from) / 86400000);
     return { d, txt: d <= 0 ? 'aujourd\'hui' : d === 1 ? 'depuis 1 jour' : `depuis ${d} jours` };
   },
   /* woo = true : bloc « Commandes du site » (paniers venus de WooCommerce, r.woo) ; sinon « Paniers en attente » = les devis faits ici (Antho 2026-12-09 : à ne pas mélanger). */
