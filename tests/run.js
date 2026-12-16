@@ -1579,7 +1579,34 @@ async function t58() {
   eq('58h étiquettes faites pour Léa', pm('labdone', { id: 'r1', by: 'm_lea', productId: 'p1', lot: 'A12', lines: [{ label: '100 g', qty: 30 }] }).texte, '30 × 100 g · Trachée de bœuf · lot A12 · par Antho');
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 59. COMMANDE « TERMINÉE » EN DIFFÉRÉ HORS DES HEURES D'OUVERTURE (2026-12-16) ══════════ */
+async function t59() {
+  const D = await import(path.join(__dirname, '..', 'supabase', 'functions', 'woo-commandes', 'differe.ts'));
+  const r = D.regles(undefined);
+  const q = s => { const a = D.quand(new Date(s), r); return a && a.toISOString(); };
+  eq('59a réglage par défaut : lun.-sam., 8 h - 17 h', r, { actif: true, debut: 8, fin: 17, jours: [1, 2, 3, 4, 5, 6] });
+  eq('59a réglage borné (début après fin, jours vides)', D.regles({ debut: 18, fin: 9, jours: [] }), r);
+  eq('59b mercredi 11 h (Paris) : tout de suite', q('2026-12-16T10:00:00Z'), null);
+  eq('59b mercredi 16 h 59 : tout de suite', q('2026-12-16T15:59:00Z'), null);
+  eq('59c mercredi 17 h : jeudi 8 h', q('2026-12-16T16:00:00Z'), '2026-12-17T07:00:00.000Z');
+  eq('59c mercredi 23 h : jeudi 8 h', q('2026-12-16T22:00:00Z'), '2026-12-17T07:00:00.000Z');
+  eq('59c jeudi 1 h du matin : jeudi 8 h', q('2026-12-17T00:00:00Z'), '2026-12-17T07:00:00.000Z');
+  eq('59d dimanche midi : lundi 8 h', q('2026-12-20T11:00:00Z'), '2026-12-21T07:00:00.000Z');
+  eq('59d samedi 23 h 30 : lundi 8 h (dimanche fermé)', q('2026-12-19T22:30:00Z'), '2026-12-21T07:00:00.000Z');
+  eq('59e passage à l\'heure d\'été : lundi 8 h = 6 h UTC', q('2026-03-28T21:00:00Z'), '2026-03-30T06:00:00.000Z');
+  eq('59e retour à l\'heure d\'hiver : lundi 8 h = 7 h UTC', q('2026-10-24T21:00:00Z'), '2026-10-26T07:00:00.000Z');
+  eq('59f différé coupé : toujours tout de suite', D.quand(new Date('2026-12-20T11:00:00Z'), D.regles({ actif: false })), null);
+  eq('59f samedi fermé aussi : vendredi 20 h → lundi 8 h', D.quand(new Date('2026-12-18T19:00:00Z'), D.regles({ jours: [1, 2, 3, 4, 5] })).toISOString(), '2026-12-21T07:00:00.000Z');
+  // L'appli annonce la même heure que le relais
+  reset();
+  const cas = ['2026-12-16T10:00:00Z', '2026-12-16T16:00:00Z', '2026-12-20T11:00:00Z', '2026-12-19T22:30:00Z', '2026-03-28T21:00:00Z', '2026-10-24T21:00:00Z', '2026-12-17T00:00:00Z'];
+  eq('59g appli = relais', cas.map(c => run(`(a => a && a.toISOString())(WooCmd.differeA(new Date('${c}')))`)), cas.map(q));
+  eq('59g annonce lisible', [run(`WooCmd.quandTxt('2026-12-21T07:00:00Z', new Date('2026-12-20T11:00:00Z'))`), run(`WooCmd.quandTxt('2026-12-21T07:00:00Z', new Date('2026-12-19T22:30:00Z'))`), run(`WooCmd.quandTxt('2026-12-17T07:00:00Z', new Date('2026-12-17T00:00:00Z'))`)],
+    ['demain à 8 h', 'lundi à 8 h', 'aujourd\'hui à 8 h']);
+  eq('59g plage lisible', [run(`WooCmd.plageTxt()`), run(`WooCmd.plageTxt({ debut: 9, fin: 18, jours: [1, 3, 5] })`)], ['du lundi au samedi, 8 h - 17 h', 'lun. mer. ven., 9 h - 18 h']);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

@@ -744,16 +744,71 @@ const WooCmd = {
     return done;
   },
 
+  /* « Terminée » en différé hors des heures d'ouverture (Antho 2026-12-16) : le client ne reçoit pas l'email de WooCommerce à 23 h ni le dimanche.
+     Réglage settings.wooDiffere { actif, debut, fin, jours } ; même calcul que le relais (supabase/functions/woo-commandes/differe.ts), qui décide. */
+  DIFF_DEF: { actif: true, debut: 8, fin: 17, jours: [1, 2, 3, 4, 5, 6] },
+  JOURS: ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'],
+  differe() {
+    const x = ((Store.state && Store.state.settings) || {}).wooDiffere || {}, D = this.DIFF_DEF;
+    const h = (v, d) => { const n = Number(v); return Number.isInteger(n) && n >= 0 && n <= 24 ? n : d; };
+    let debut = h(x.debut, D.debut), fin = h(x.fin, D.fin);
+    if (debut >= fin) { debut = D.debut; fin = D.fin; }
+    const jours = Array.isArray(x.jours) ? [...new Set(x.jours.map(Number).filter(j => Number.isInteger(j) && j >= 0 && j <= 6))].sort() : D.jours;
+    return { actif: x.actif !== false, debut, fin, jours: jours.length ? jours : D.jours };
+  },
+  _paris(d) {
+    const p = {};
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+      .formatToParts(d).forEach(x => { if (x.type !== 'literal') p[x.type] = Number(x.value); });
+    return p;
+  },
+  /* Quand la commande passera « Terminée » : null = tout de suite, sinon le prochain début de plage (heure de Paris) */
+  differeA(d = new Date(), r = this.differe()) {
+    const p = this._paris(d), jour = k => new Date(Date.UTC(p.year, p.month - 1, p.day + k));
+    if (!r.actif || (r.jours.includes(jour(0).getUTCDay()) && p.hour >= r.debut && p.hour < r.fin)) return null;
+    for (let k = 0; k <= 7; k++) {
+      const j = jour(k);
+      if (!r.jours.includes(j.getUTCDay())) continue;
+      let t = Date.UTC(j.getUTCFullYear(), j.getUTCMonth(), j.getUTCDate(), r.debut);
+      for (let i = 0; i < 2; i++) { const q = this._paris(new Date(t)); t += Date.UTC(j.getUTCFullYear(), j.getUTCMonth(), j.getUTCDate(), r.debut) - Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute, q.second); }
+      if (t > d.getTime()) return new Date(t);
+    }
+    return null;
+  },
+  /* « lundi à 8 h », « demain à 8 h », « aujourd'hui à 8 h » */
+  quandTxt(a, now = new Date()) {
+    const t = new Date(a), j = d => { const p = this._paris(d); return Date.UTC(p.year, p.month - 1, p.day); };
+    const ecart = Math.round((j(t) - j(now)) / 864e5), h = this._paris(t);
+    const jour = ecart === 0 ? 'aujourd\'hui' : ecart === 1 ? 'demain' : ecart < 7 ? ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][new Date(j(t)).getUTCDay()] : 'le ' + t.toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+    return `${jour} à ${h.hour} h${h.minute ? String(h.minute).padStart(2, '0') : ''}`;
+  },
+  plageTxt(r = this.differe()) {
+    const J = r.jours, suite = J.length > 2 && J.every((x, i) => !i || x === J[i - 1] + 1);
+    const jours = J.length === 7 ? 'tous les jours' : suite ? `du ${['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][J[0]]} au ${['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'][J[J.length - 1]]}` : J.map(x => this.JOURS[x]).join(' ');
+    return `${jours}, ${r.debut} h - ${r.fin} h`;
+  },
+  setDiffere(patch) {
+    const S = Store.state.settings;
+    S.wooDiffere = Object.assign(this.differe(), patch);
+    Store.save('settings');
+    if (App.current === 'woo' && typeof Woo !== 'undefined') Woo.render();
+  },
+  toggleJour(j) { const J = this.differe().jours; this.setDiffere({ jours: J.includes(j) ? J.filter(x => x !== j) : J.concat(j) }); },
+
   /* Vente d'une commande du site validée dans l'appli → proposer de la passer « Terminée » sur WooCommerce (Antho 2026-12-09).
-     Toujours une question : WooCommerce envoie au client l'email « commande terminée ». Attend qu'aucune autre fenêtre ne soit ouverte. */
+     Toujours une question : WooCommerce envoie au client l'email « commande terminée ». Attend qu'aucune autre fenêtre ne soit ouverte.
+     Hors des heures d'ouverture, le passage est programmé (2026-12-16) : le relais le fait au début de la plage suivante. */
   askComplete(id, number, livraison) {
     const can = this._can();
     if (!can && !livraison) return;
     const tryAsk = async () => {
       if (document.getElementById('askBg') || document.getElementById('modalBg')) { setTimeout(tryAsk, 700); return; }
       if (!can) { this.askBoxtal(number || id); return; }
-      const ok = await U.ask({ title: '🌐 Commande terminée sur le site ?', okLabel: 'Oui, passer en « Terminée »', cancelLabel: 'Non, laisser',
-        html: `<p style="margin:0 0 8px;">Passer la commande <b>n° ${U.esc(number || id)}</b> en <b>Terminée</b> sur WooCommerce ?</p><p class="muted" style="margin:0;font-size:.85rem;">WooCommerce envoie alors au client son email « commande terminée ». Tu peux aussi le faire plus tard depuis le site.</p>` });
+      const a = this.differeA();
+      const ok = await U.ask({ title: '🌐 Commande terminée sur le site ?', okLabel: a ? 'Oui, programmer' : 'Oui, passer en « Terminée »', cancelLabel: 'Non, laisser',
+        html: `<p style="margin:0 0 8px;">Passer la commande <b>n° ${U.esc(number || id)}</b> en <b>Terminée</b> sur WooCommerce ?</p>` + (a
+          ? `<p style="margin:0 0 8px;">${U.icon('moon')} Hors des heures d'ouverture (${U.esc(this.plageTxt())}) : elle passera en « Terminée » <b>${U.esc(this.quandTxt(a))}</b>, et le client recevra son email à ce moment-là.</p><p class="muted" style="margin:0;font-size:.85rem;">Synchro → « Commandes programmées » pour l'envoyer tout de suite ou l'annuler.</p>`
+          : `<p class="muted" style="margin:0;font-size:.85rem;">WooCommerce envoie alors au client son email « commande terminée ». Tu peux aussi le faire plus tard depuis le site.</p>`) });
       if (ok) this.complete(id, number);
       if (livraison) this.askBoxtal(number || id);   // dans la foulée : l'envoi sur Boxtal (Antho 2026-12-15)
     };
@@ -771,12 +826,60 @@ const WooCmd = {
     const w = window.open(this.boxtalUrl(), '_blank');   // pas « noopener » : il ferait renvoyer null même quand l'onglet s'ouvre
     if (w) { try { w.opener = null; } catch (e) { /* rien */ } } else U.toast('Le navigateur a bloqué l\'ouverture de Boxtal : autorise les fenêtres pour l\'appli, ou ouvre ' + this.boxtalUrl(), true);
   },
-  async complete(id, number) {
+  async complete(id, number, maintenant = false) {
     try {
-      const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'terminer', id } });
+      const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'terminer', id, maintenant } });
       if (error || !data || !data.ok) throw new Error((data && data.error) || (error && error.message) || 'erreur inconnue');
-      U.toast(data.already ? `Commande n° ${number || id} déjà terminée sur le site.` : `✓ Commande n° ${number || id} passée en « Terminée » sur le site.`);
+      U.toast(data.already ? `Commande n° ${number || id} déjà terminée sur le site.`
+        : data.differe ? `Commande n° ${number || id} programmée : « Terminée » sur le site ${this.quandTxt(data.a)}.`
+        : `✓ Commande n° ${number || id} passée en « Terminée » sur le site.`);
+      this._diff = null;
+      if (App.current === 'woo' && typeof Woo !== 'undefined') Woo.render();
     } catch (e) { U.toast(`Commande n° ${number || id} non modifiée sur le site : ${e.message || e}`, true); }
+  },
+
+  /* Commandes programmées (en attente de « Terminée ») : liste lue au relais, affichée dans Synchro */
+  _diff: null,
+  async chargerDifferes() {
+    if (this._diffLoading) return;
+    this._diffLoading = true;
+    try {
+      const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'differes' } });
+      this._diff = (!error && data && data.ok) ? data.liste : { err: (data && data.error) || (error && error.message) || 'erreur' };
+    } catch (e) { this._diff = { err: String(e.message || e) }; }
+    this._diffLoading = false;
+    const el = document.getElementById('wooDiffList');
+    if (el) el.innerHTML = this._diffHtml();
+  },
+  _diffHtml() {
+    const L = this._diff;
+    if (!L) return '<p class="muted mb0">Lecture des commandes programmées…</p>';
+    if (L.err) return `<p class="muted mb0">Commandes programmées indisponibles (${U.esc(L.err)}).</p>`;
+    if (!L.length) return '<p class="muted mb0">Aucune commande programmée.</p>';
+    return `<p style="margin:0 0 6px;"><b>Commandes programmées</b></p>` + L.map(r => `<div class="frow" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
+      <span>n° <b>${U.esc(r.numero || r.id)}</b> → « Terminée » ${U.esc(this.quandTxt(r.a))}${r.erreur ? ` <span class="warn-txt">(dernier essai : ${U.esc(r.erreur)})</span>` : ''}</span>
+      <button class="btn-ghost btn-sm fit" onclick="WooCmd.complete(${Number(r.id)}, '${U.esc(String(r.numero || r.id))}', true)" title="Passe la commande en « Terminée » sur le site maintenant (le client reçoit l'email tout de suite)">Envoyer maintenant</button>
+      <button class="btn-ghost btn-sm fit" onclick="WooCmd.annulerDiffere(${Number(r.id)})" title="La commande reste « En cours » sur le site">Annuler</button></div>`).join('');
+  },
+  async annulerDiffere(id) {
+    const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'differes-annuler', id } });
+    if (error || !data || !data.ok) { U.toast('Annulation impossible : ' + ((data && data.error) || (error && error.message)), true); return; }
+    U.toast('Programmation annulée : la commande reste « En cours » sur le site.');
+    this._diff = null; this.chargerDifferes();
+  },
+  diffCard() {
+    const r = this.differe();
+    if (this._diff === null) setTimeout(() => this.chargerDifferes(), 0);
+    return `<h2 style="margin-top:18px;">${U.icon('moon')} Commandes terminées hors des heures d'ouverture</h2>
+      <p class="muted" style="margin:0 0 6px;">Quand tu passes une commande en « Terminée » en dehors de ces heures, le site ne le fait (et n'envoie l'email au client) qu'au début de la plage suivante. Heure de Paris.</p>
+      ${U.seg([{ l: 'Programmer hors des heures', on: r.actif, js: 'WooCmd.setDiffere({ actif: true })' }, { l: 'Toujours tout de suite', on: !r.actif, js: 'WooCmd.setDiffere({ actif: false })' }], { full: true, wrap: true, label: 'Commandes terminées' })}
+      ${r.actif ? `<div class="frow" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+        <label>De <select onchange="WooCmd.setDiffere({ debut: Number(this.value) })">${[...Array(24).keys()].map(h => `<option value="${h}"${h === r.debut ? ' selected' : ''}>${h} h</option>`).join('')}</select></label>
+        <label>à <select onchange="WooCmd.setDiffere({ fin: Number(this.value) })">${[...Array(24).keys()].map(h => h + 1).map(h => `<option value="${h}"${h === r.fin ? ' selected' : ''}>${h} h</option>`).join('')}</select></label>
+      </div>
+      <div style="margin-top:8px;">${U.seg([1, 2, 3, 4, 5, 6, 0].map(j => ({ l: this.JOURS[j], on: r.jours.includes(j), js: `WooCmd.toggleJour(${j})` })), { cols: 7, label: 'Jours ouverts' })}</div>
+      <p class="muted help" style="margin-top:4px;">Ouvert : ${U.esc(this.plageTxt(r))}. Une commande validée en dehors passe en « Terminée » à ${r.debut} h le jour ouvert suivant.</p>` : ''}
+      <div id="wooDiffList" style="margin-top:8px;">${this._diffHtml()}</div>`;
   },
 
   /* Petit encart pour la page Synchro */
@@ -792,6 +895,7 @@ const WooCmd = {
         <button class="btn-ghost btn-sm fit" onclick="WooCmd.rattraper()" title="Relit les commandes des 30 derniers jours sur le site (au cas où une notification se serait perdue) et rapproche chaque commande de la vente déjà saisie : même client, même montant, vente saisie jusqu'à 30 jours après la commande">⏮ Rattraper les 30 derniers jours</button>
         <button class="btn-cta btn-sm fit" onclick="App.go('paniers')">Voir les paniers en attente</button>
       </div>
+      ${this.diffCard()}
       <h2 style="margin-top:18px;">📦 Stock de l'appli → site</h2>
       <p class="muted" style="margin:0 0 6px;">Après chaque vente directe ou retour d'événement :</p>
       ${U.seg(Woo.STOCK_MODES.map(([k, l]) => ({ l, on: Woo.stockMode() === k, js: `Woo.setStockMode('${k}')` })), { label: 'Stock du site après une vente' })}
