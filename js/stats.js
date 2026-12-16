@@ -62,6 +62,85 @@ const Stats = {
     m = /^y:(\d{4})$/.exec(per); if (m) return { from: new Date(+m[1], 0, 1).getTime(), to: new Date(+m[1] + 1, 0, 1).getTime() - 1 };
     return { from: 0, to: Infinity };
   },
+  /* ═══ Période du bloc « Chiffre d'affaires » du Tableau de bord (2026-12-16, Antho : « c'est quoi la différence entre cette année et
+     12 derniers mois ? il faudrait pouvoir choisir 6 derniers mois, ce mois-ci ou autre ») ═══
+     per : 'month' (ce mois-ci) | 'm3' | 'm6' | '12m' (N mois calendaires, mois courant compris, comme Stats._range / Compta._months)
+         | 'year' (1er janvier → aujourd'hui) | 'lastyear' | 'y:AAAA' | 'all' (depuis la 1re vente ou le 1er achat, `firstTs`)
+         | 'c:AAAA-MM-JJ:AAAA-MM-JJ' (dates au choix).
+     Rend { per, label, from, to, months, gran, buckets: [{ from, to, label }], cmp: { from, to, label } | null }.
+     gran = maille de la courbe : 'day' (≤ 45 jours), 'week' (≤ 120 jours, semaines du lundi), 'month', 'year' (> 4 ans).
+     cmp = même durée juste avant (« ce mois-ci » du 1er au 16 décembre ↔ du 1er au 16 novembre ; une année passée ↔ l'année d'avant). */
+  dashPeriod(per, nowD, firstTs) {
+    const now = nowD ? new Date(nowD) : new Date(), Y = now.getFullYear(), M = now.getMonth();
+    const DAY = 86400000, endOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999).getTime();
+    const sameDay = (y, m) => { const last = new Date(y, m + 1, 0).getDate(); return new Date(y, m, Math.min(now.getDate(), last), 23, 59, 59, 999).getTime(); };
+    const fmt = (ts, yr) => new Date(ts).toLocaleDateString('fr-FR', yr ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' }).replace('.', '');
+    const span = (a, b) => fmt(a, new Date(a).getFullYear() !== new Date(b).getFullYear()) + ' → ' + fmt(b, true);
+    let p = String(per || 'year'), from, to = endOfDay(now), label, cmp = null, m;
+    if (p === 'lastyear') p = 'y:' + (Y - 1);
+    if (p === 'y:' + Y) p = 'year';
+    if ((m = /^c:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(p))) {
+      let a = new Date(m[1] + 'T00:00:00'), b = new Date(m[2] + 'T00:00:00');
+      if (isNaN(a) || isNaN(b)) p = 'year';
+      else {
+        if (b < a) [a, b] = [b, a];
+        from = a.getTime(); to = endOfDay(b);
+        const len = to - from + 1;
+        label = 'Du ' + fmt(from, true) + ' au ' + fmt(to, true);
+        cmp = { from: from - len, to: from - 1, label: 'les ' + Math.round(len / DAY) + ' jours précédents' };
+      }
+    }
+    if (from === undefined) {
+      if (p === 'month') {
+        from = new Date(Y, M, 1).getTime(); label = 'Ce mois-ci';
+        cmp = { from: new Date(Y, M - 1, 1).getTime(), to: sameDay(Y, M - 1), label: 'la même période le mois dernier' };
+      } else if ((m = /^m(\d{1,2})$/.exec(p)) || p === '12m') {
+        const n = p === '12m' ? 12 : Math.max(1, +m[1]);
+        from = new Date(Y, M - (n - 1), 1).getTime(); label = n + ' derniers mois';
+        cmp = { from: new Date(Y, M - (2 * n - 1), 1).getTime(), to: sameDay(Y, M - n), label: 'les ' + n + ' mois précédents' };
+        if (n === 1) { p = 'month'; label = 'Ce mois-ci'; cmp.label = 'la même période le mois dernier'; }
+      } else if ((m = /^y:(\d{4})$/.exec(p)) && +m[1] < Y) {
+        const y = +m[1];
+        from = new Date(y, 0, 1).getTime(); to = new Date(y + 1, 0, 1).getTime() - 1; label = 'Année ' + y;
+        cmp = { from: new Date(y - 1, 0, 1).getTime(), to: from - 1, label: 'l\'année ' + (y - 1) };
+      } else if (p === 'all') {
+        const f = firstTs ? new Date(firstTs) : now;
+        from = new Date(f.getFullYear(), f.getMonth(), 1).getTime(); label = 'Depuis le début';
+      } else {
+        p = 'year'; from = new Date(Y, 0, 1).getTime(); label = 'Cette année';
+        cmp = { from: new Date(Y - 1, 0, 1).getTime(), to: sameDay(Y - 1, M), label: 'la même période en ' + (Y - 1) };
+      }
+    }
+    if (from > to) from = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+    const end = Math.min(to, endOfDay(now));   // la courbe s'arrête à aujourd'hui (pas de jours à venir à zéro)
+    const days = Math.round((Math.max(end, from) - from) / DAY) + 1;
+    const a = new Date(from), mIdx = d => d.getFullYear() * 12 + d.getMonth();
+    const months = Math.max(1, mIdx(new Date(Math.max(end, from))) - mIdx(a) + 1);
+    const gran = days <= 45 ? 'day' : days <= 120 ? 'week' : months > 48 ? 'year' : 'month';
+    const buckets = [], multiY = a.getFullYear() !== new Date(Math.max(end, from)).getFullYear();
+    if (gran === 'day') {
+      for (let d = new Date(a); d.getTime() <= end; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1))
+        buckets.push({ from: d.getTime(), to: endOfDay(d), label: p === 'month' ? String(d.getDate()) : fmt(d.getTime()) });
+    } else if (gran === 'week') {
+      let d = new Date(a);
+      while (d.getTime() <= end) {
+        const nx = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (8 - (d.getDay() || 7)));   // lundi suivant
+        buckets.push({ from: d.getTime(), to: Math.min(nx.getTime() - 1, end), label: fmt(d.getTime()) });
+        d = nx;
+      }
+    } else if (gran === 'month') {
+      for (let d = new Date(a.getFullYear(), a.getMonth(), 1); d.getTime() <= end; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+        const l = d.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '');
+        buckets.push({ from: Math.max(d.getTime(), from), to: Math.min(new Date(d.getFullYear(), d.getMonth() + 1, 1).getTime() - 1, end), label: multiY ? l + ' ' + String(d.getFullYear()).slice(2) : l });
+      }
+    } else {
+      for (let y = a.getFullYear(); new Date(y, 0, 1).getTime() <= end; y++)
+        buckets.push({ from: Math.max(new Date(y, 0, 1).getTime(), from), to: Math.min(new Date(y + 1, 0, 1).getTime() - 1, end), label: String(y) });
+    }
+    return { per: p, label, range: span(from, end), from, to: end, months, gran, buckets, cmp };
+  },
+  /* Choix rapides (pilule) et choix supplémentaires (menu « Autre ») du bloc « Chiffre d'affaires » */
+  dashPeriodQuick: [['month', 'Ce mois'], ['m3', '3 mois'], ['m6', '6 mois'], ['12m', '12 mois'], ['year', 'Cette année']],
   setSeasonProduct(v) { this.seasonProduct = v; this.render(); },
   toggleDormant() { this._dormantOpen = !this._dormantOpen; this.render(); },
 
