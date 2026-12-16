@@ -245,6 +245,11 @@ const Params = {
         <div class="fold-body">${Inventaire.locsCard()}</div>
       </details>
 
+      ${typeof WooCmd !== 'undefined' && Store.sb && !App.isViewer ? `<details class="fold card params-fold" id="params_woo" ${this._wooOpen ? 'open' : ''} ontoggle="Params._wooOpen=this.open">
+        <summary><h2 style="display:inline;">${U.icon('globe', { size: 1 })} Site internet</h2> <span class="muted">(stock après une vente, commandes terminées hors des heures)</span></summary>
+        <div class="fold-body">${WooCmd.settingsHtml()}</div>
+      </details>` : ''}
+
       <details class="fold card params-fold" ${this._linksOpen ? 'open' : ''} ontoggle="Params._linksOpen=this.open">
         <summary><h2 style="display:inline;">🔗 Mes liens</h2> <span class="muted">(Caisse, réseaux sociaux, Linktree…)</span></summary>
         <div class="fold-body">${this.linksCard()}</div>

@@ -219,7 +219,7 @@ const Woo = {
   setStockMode(m) {
     Store.state.settings.wooStockMode = m; Store.save('settings');
     U.toast(m === 'ask' ? 'Après chaque vente directe, je te demanderai s\'il faut déduire le stock sur le site.' : m === 'auto' ? 'Le stock partira tout seul au site après chaque vente directe.' : 'Rien n\'est envoyé : passe par « Envoyer au site » dans Synchro.');
-    if (App.current === 'woo') this.render();
+    App.rerender();
   },
   /* La question après la vente. Plusieurs ventes rapprochées = une seule question ; elle attend qu'aucune autre fenêtre ne soit ouverte. */
   _askPush(skus) {
@@ -328,6 +328,22 @@ const Woo = {
     if (!ok) return null;
     return this.pushStock(items.map(i => i.sku));
   },
+  PUSH_CHUNK: 150,
+  /* Bouton « Forcer la mise à jour du stock » (Synchro → Site, Antho 2026-12-16) : renvoie au site le stock de TOUS les produits avec SKU,
+     comme un export CSV + import WooCommerce, sans fichier. Utile après un événement ou un inventaire fait hors ligne.
+     Mêmes règles que les autres envois : stock général + événement, moins les commandes du site pas encore validées ; produits exclus du site ignorés ; prix jamais touchés. */
+  async forceAll() {
+    if (!this._canPush()) { U.toast('Disponible en mode nuage, compte connecté.', true); return null; }
+    const items = this.stockItems(null);
+    if (!items.length) { U.toast('Aucun produit avec SKU et stock à envoyer.', true); return null; }
+    const res = this._reservedBySku().size;
+    const ok = await U.ask({ title: 'Forcer la mise à jour du stock du site', okLabel: `Envoyer les ${items.length} stocks`, cancelLabel: 'Annuler',
+      html: `<p style="margin:0 0 8px;">Le site WooCommerce reçoit le stock actuel de l'appli pour <b class="num">${items.length}</b> produit${items.length > 1 ? 's' : ''} et variante${items.length > 1 ? 's' : ''} (tout ce qui a un SKU), comme après un export CSV puis un import sur WooCommerce.</p>
+        <ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;"><li>Stock compté : <b>box + stock événement</b>.</li>${res ? `<li>Les articles des commandes du site pas encore validées sont retirés (${res} SKU concerné${res > 1 ? 's' : ''}).</li>` : ''}<li>Les produits exclus du site ne sont pas envoyés.</li><li>Les prix, descriptions et images ne sont pas touchés.</li></ul>
+        <p class="muted" style="margin:0;font-size:.85rem;">Un produit du site sans SKU dans l'appli garde son stock actuel.</p>` });
+    if (!ok) return null;
+    return this.pushStock(items.map(i => i.sku));
+  },
   /* Envoie le stock ; retire de la liste « à mettre à jour » les SKU que le site a bien reçus (ou qui étaient déjà justes). */
   async pushStock(skus, opts = {}) {
     if (!this._canPush()) { if (!opts.auto) U.toast('Disponible en mode nuage, compte connecté.', true); return null; }
@@ -337,8 +353,19 @@ const Woo = {
     this._pushing = true;
     if (!opts.auto) U.toast(`Envoi du stock de ${items.length} produit${items.length > 1 ? 's' : ''} au site…`);
     try {
-      const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'stock', items } });
-      if (error || !data || !data.ok) throw new Error((data && data.error) || (error && error.message) || 'erreur inconnue');
+      // Par paquets de 150 : le relais refuse plus de 500 SKU par appel et un gros envoi (tout le stock) dépasserait son temps maximum.
+      const data = { ok: true, updated: [], unchanged: [], notFound: [], errors: [] };
+      for (let i = 0; i < items.length; i += this.PUSH_CHUNK) {
+        if (!opts.auto && items.length > this.PUSH_CHUNK && i) U.toast(`Envoi du stock au site… ${i} / ${items.length}`);
+        const { data: d, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'stock', items: items.slice(i, i + this.PUSH_CHUNK) } });
+        if (error || !d || !d.ok) {
+          const msg = (d && d.error) || (error && error.message) || 'erreur inconnue';
+          if (!i) throw new Error(msg);
+          items.slice(i).forEach(x => data.errors.push({ sku: x.sku, error: msg }));   // paquets déjà passés : on garde leur résultat
+          break;
+        }
+        ['updated', 'unchanged', 'notFound', 'errors'].forEach(k => data[k].push(...(d[k] || [])));
+      }
       const done = new Set([...data.updated, ...data.unchanged].map(s => String(s).toUpperCase()));
       const S = Store.state.inventory;
       // Seuls les SKU envoyés ET pris en compte quittent la liste (une vente faite pendant l'envoi reste dedans)

@@ -136,10 +136,11 @@ Seul le compte **administrateur** importe les commandes (l'équipe et le compte 
 
 **Stock de l'appli → site, sans fichier (2026-12-09)**
 Avec la clé *Lecture/Écriture* de l'étape 3, l'appli envoie le **stock** au site par la même Edge Function : le site retrouve chaque produit ou variation par son **SKU** et active sa gestion de stock.
-- **Après chaque vente directe ou retour d'événement**, l'appli demande « 🌐 Déduire aussi sur le site ? » avec le nouveau stock de chaque produit (choix d'Antho). Réglable dans **Synchro → « Stock de l'appli → site »** : *Me demander* (par défaut), *Envoyer tout seul*, *Ne rien envoyer*. « Pas maintenant » laisse les produits dans la liste « à mettre à jour ». Les ventes en ligne n'envoient rien : le site a déjà retiré son stock.
+- **Après chaque vente directe ou retour d'événement**, l'appli demande « 🌐 Déduire aussi sur le site ? » avec le nouveau stock de chaque produit (choix d'Antho). Réglable dans **Paramètres → Site internet → « Stock de l'appli → site »** : *Me demander* (par défaut), *Envoyer tout seul*, *Ne rien envoyer*. « Pas maintenant » laisse les produits dans la liste « à mettre à jour ». Les ventes en ligne n'envoient rien : le site a déjà retiré son stock.
 - **À la main** : bouton **🌐 Envoyer le stock au site** (la sélection, sinon toute la catégorie affichée) et **🌐 Envoyer au site** dans le bandeau « produits à mettre à jour ».
 - Le stock envoyé = général + événement, **moins les articles des commandes du site pas encore validées** (le site les a déjà retirés : on ne les lui rend pas). Les produits **exclus du site (🚫)** ne partent jamais. Un SKU introuvable sur le site est signalé et reste dans la liste.
 - Les **prix** ne passent pas par là : ils restent dans l'export CSV, pour que tu les vérifies avant import.
+- **Tout renvoyer d'un coup (2026-12-16)** : Synchro → Site → **« Forcer la mise à jour du stock »** envoie le stock de l'appli pour *tous* les produits et variantes qui ont un SKU, comme un export CSV suivi d'un import sur WooCommerce. À faire après un événement ou un inventaire. Stock compté : box + événement, moins les commandes du site pas encore validées ; produits exclus du site ignorés ; prix jamais touchés. Un produit du site sans SKU dans l'appli garde son stock.
 
 ### Suivi Boxtal dans la fiche vente (2026-12-12)
 - Dans une vente livrée (Historique → ouvrir), champ **Suivi Boxtal** : la référence d'envoi est reprise toute seule des champs Boxtal de la commande du site quand il y en a, sinon tu la saisis. Bouton **📦 Suivi** : statut, référence du colis et étapes datées.
@@ -216,7 +217,7 @@ Prérequis (une fois) :
 
 Quand tu valides la vente d'une commande du site et que tu réponds « Oui » à **« Commande terminée sur le site ? »**, WooCommerce envoie au client l'email « commande terminée ». Hors des heures d'ouverture (par défaut **du lundi au samedi, 8 h - 17 h**, heure de Paris), l'appli ne le fait plus tout de suite : la commande est **programmée** et passe « Terminée » au début de la plage suivante. Validée mercredi à 23 h → jeudi à 8 h ; validée un dimanche → lundi à 8 h. La fenêtre l'annonce (« elle passera en Terminée demain à 8 h »).
 
-- **Régler** : Synchro → Site → bloc **« Commandes terminées hors des heures d'ouverture »** : heures de début et de fin, jours ouverts (décoche « sam. » pour fermer tout le week-end), ou « Toujours tout de suite » pour couper le différé.
+- **Régler** : Paramètres → Site internet → bloc **« Commandes terminées hors des heures d'ouverture »** : heures de début et de fin, jours ouverts (décoche « sam. » pour fermer tout le week-end), ou « Toujours tout de suite » pour couper le différé.
 - **Commandes programmées** : listées dans le même bloc, avec **« Envoyer maintenant »** (le client reçoit l'email tout de suite) ou **« Annuler »** (la commande reste « En cours » sur le site).
 - Le passage est fait par Supabase, **même appli et PC éteints** (réveil toutes les 10 minutes, donc entre 8 h et 8 h 10).
 

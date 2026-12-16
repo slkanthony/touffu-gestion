@@ -2105,3 +2105,6 @@ details.fold.pan-adv .fold-body { padding-bottom: 10px; }
   table.sales-hist tr.hist-item.sale-open { box-shadow: inset 5px 0 0 var(--caramel), inset -5px 0 0 var(--caramel); }
   .sales-hist tr.hist-item td[data-l]::before { content: attr(data-l); display: block; color: var(--gris); font-size: .66rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
 }
+
+/* Paramètres → Site internet : jours ouverts sur deux lignes sur téléphone (sept pilules ne tiennent pas en 390 px), 2026-12-16 */
+@media (max-width: 600px) { .woo-jours .seg.grid { --seg-cols: 4 !important; } }
