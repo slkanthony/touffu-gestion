@@ -682,19 +682,29 @@ const App = {
     const inRange = (a, b) => activeSales.filter(x => x.ts >= a && x.ts <= b);
     const R = finish(aggSales(inRange(P.from, P.to)), P.months, P.from, P.to);
     const C = P.cmp ? finish(aggSales(inRange(P.cmp.from, P.cmp.to)), P.months, P.cmp.from, P.cmp.to) : null;
-    // Bloc héros (2026-12-09, design verre) : courbe du chiffre d'affaires mois par mois + bénéfice net, cette année ou 12 derniers mois
-    const hp = this._heroPeriod === '12m' ? '12m' : 'year';
-    const hMonths = [];
-    for (let i = hp === 'year' ? d0.getMonth() : 11; i >= 0; i--) { const a = new Date(d0.getFullYear(), d0.getMonth() - i, 1); hMonths.push(a); }
-    const hRows = hMonths.map(a => { const from = a.getTime(), to = new Date(a.getFullYear(), a.getMonth() + 1, 0, 23, 59, 59).getTime(); return { a, r: aggSales(inRange(from, to)) }; });
-    const HP = periods[hp], HR = finish(aggSales(inRange(HP.from, HP.to)), HP.months, HP.from, HP.to);
+    // Bloc héros (2026-12-09, design verre) : courbe du chiffre d'affaires + marge brute sur la période choisie.
+    // Période (2026-12-16) : pilule Ce mois / 3 / 6 / 12 mois / Cette année + menu « Autre » (années passées, depuis le début, dates au choix). Calcul : Stats.dashPeriod (testé, n° 60).
+    const firstTs = new Date(Math.floor(firstIdx / 12), firstIdx % 12, 1).getTime();
+    const HP = Stats.dashPeriod(this.heroPeriod(), d0, firstTs), hp = HP.per;
+    const hRows = HP.buckets.map(b => ({ b, r: aggSales(inRange(b.from, b.to)) }));
+    const HR = finish(aggSales(inRange(HP.from, HP.to)), HP.months, HP.from, HP.to);
     const HC = HP.cmp ? aggSales(inRange(HP.cmp.from, HP.cmp.to)) : null;
     const hDelta = HC && HC.ca ? Math.round((HR.ca - HC.ca) / Math.abs(HC.ca) * 100) : null;
-    this._heroData = { labels: hRows.map(x => x.a.toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '')), ca: hRows.map(x => Math.round(x.r.ca * 100) / 100), marge: hRows.map(x => Math.round((x.r.ca - x.r.cogs) * 100) / 100) };
+    const pastYears = [...new Set(allIdxs.map(i => Math.floor(i / 12)))].filter(y => y < d0.getFullYear()).sort((a, b) => b - a);
+    const isQuick = Stats.dashPeriodQuick.some(([k]) => k === hp), isCustom = hp.startsWith('c:');
+    const otherOpts = [['', isQuick ? 'Autre période…' : 'Autre…']].concat(pastYears.map(y => ['y:' + y, 'Année ' + y]), [['all', 'Depuis le début'], ['custom', 'Dates au choix…']]);
+    const granTxt = { day: 'jour par jour', week: 'semaine par semaine', month: 'mois par mois', year: 'année par année' }[HP.gran];
+    const [cA, cB] = isCustom ? hp.slice(2).split(':') : ['', ''];
+    // Chiffre du jour / de la semaine / du mois dans l'infobulle : titre complet (« 3 déc. 2026 », « semaine du 7 déc. », « déc. 2026 »)
+    const tipOf = b => { const a = new Date(b.from); return HP.gran === 'day' ? a.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long' }) : HP.gran === 'week' ? 'Semaine du ' + a.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }) : HP.gran === 'month' ? a.toLocaleDateString('fr-FR', { month: 'long', year: 'numeric' }) : String(a.getFullYear()); };
+    this._heroData = { labels: hRows.map(x => x.b.label), tips: hRows.map(x => tipOf(x.b)), ca: hRows.map(x => Math.round(x.r.ca * 100) / 100), marge: hRows.map(x => Math.round((x.r.ca - x.r.cogs) * 100) / 100) };
     const heroHTML = `<section class="card hero sensitive">
         <div class="hero-head"><h2>${U.icon('trending-up')} Chiffre d'affaires</h2>
-          ${U.seg([{ l: 'Cette année', on: hp === 'year', js: "App._heroPeriod='year';App.renderDashboard()" }, { l: '12 derniers mois', on: hp === '12m', js: "App._heroPeriod='12m';App.renderDashboard()" }], { sm: true, label: 'Période de la courbe' })}</div>
-        <div class="hero-figs"><span class="hero-big">${U.eur(HR.ca)}</span>${hDelta !== null ? `<span class="delta ${hDelta >= 0 ? 'up' : 'down'}" title="Comparé à ${HP.cmp.label}">${hDelta >= 0 ? '↗ +' : '↘ '}${hDelta} %</span>` : ''}
+          <div class="hero-per${isQuick ? '' : ' more-on'}">${U.seg(Stats.dashPeriodQuick.map(([k, l]) => ({ l, on: hp === k, js: `App.setHeroPeriod('${k}')` })), { sm: true, scroll: true, label: 'Période du chiffre d\'affaires' })}
+            <select class="hero-more" aria-label="Autre période" onchange="App.setHeroPeriod(this.value)">${otherOpts.map(([k, l]) => `<option value="${k}"${(k === hp || (k === 'custom' && isCustom)) ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
+        ${isCustom ? `<div class="hero-dates"><label>Du <input type="date" value="${cA}" max="${cB}" onchange="App.setHeroDates(this.value, null)"></label><label>au <input type="date" value="${cB}" min="${cA}" onchange="App.setHeroDates(null, this.value)"></label></div>` : ''}
+        <p class="hero-sub">${HP.label === HP.range || isCustom ? '' : U.esc(HP.label) + ' : '}${U.esc(HP.range)} · ${granTxt}${HP.cmp ? ` · comparé à ${U.esc(HP.cmp.label)}` : ''}</p>
+        <div class="hero-figs"><span class="hero-big">${U.eur(HR.ca)}</span>${hDelta !== null ? `<span class="delta ${hDelta >= 0 ? 'up' : 'down'}" title="Comparé à ${HP.cmp.label} (${U.eur(HC.ca)})">${hDelta >= 0 ? '↗ +' : '↘ '}${hDelta} %</span>` : ''}
           <span class="hero-mini"><span>Marge brute</span><b>${U.eur(HR.marge)}</b></span><span class="hero-mini"><span>Bénéfice net</span><b>${U.eur(HR.net)}</b></span><span class="hero-mini"><span>Ventes</span><b>${HR.n}</b></span></div>
         <div class="hero-chart"><canvas id="chartHero"></canvas></div>
       </section>`;
@@ -873,6 +883,26 @@ const App = {
   /* ================= GRAPHIQUES (camemberts cliquables) ================= */
   _charts: {},
   /* Courbe du bloc héros : chiffre d'affaires (caramel, rempli en dégradé) + marge brute (beige, fine) */
+  /* Période choisie pour le bloc « Chiffre d'affaires » (gardée sur cet appareil). Anciennes valeurs 'year' / '12m' toujours comprises. */
+  heroPeriod() {
+    if (this._heroPeriod === undefined) { try { this._heroPeriod = localStorage.getItem('touffu_heroPeriod') || 'year'; } catch (e) { this._heroPeriod = 'year'; } }
+    return this._heroPeriod;
+  },
+  setHeroPeriod(v) {
+    if (!v) return this.renderDashboard();
+    if (v === 'custom') {   // dates au choix : du 1er du mois à aujourd'hui pour commencer
+      const d = new Date(), iso = x => x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+      v = 'c:' + iso(new Date(d.getFullYear(), d.getMonth(), 1)) + ':' + iso(d);
+    }
+    this._heroPeriod = v;
+    try { localStorage.setItem('touffu_heroPeriod', v); } catch (e) {}
+    this.renderDashboard();
+  },
+  setHeroDates(a, b) {
+    const cur = String(this.heroPeriod()), m = /^c:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/.exec(cur) || [];
+    const A = a || m[1], B = b || m[2]; if (!A || !B) return;
+    this.setHeroPeriod('c:' + A + ':' + B);
+  },
   renderHeroChart() {
     const cv = document.getElementById('chartHero'), d = this._heroData;
     if (!cv || !d || typeof Chart === 'undefined') return;
@@ -889,7 +919,7 @@ const App = {
           x: { grid: { display: false }, ticks: { color: '#b9c9d2', maxRotation: 0, autoSkipPadding: 10 } },
           y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,.08)' }, ticks: { color: '#b9c9d2', maxTicksLimit: 4, callback: v => U.eur(v) } }
         },
-        plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.dataset.label} : ${U.eur(c.parsed.y)}` } } }
+        plugins: { legend: { display: false }, tooltip: { callbacks: { title: it => it.length ? (d.tips || [])[it[0].dataIndex] || it[0].label : '', label: c => ` ${c.dataset.label} : ${U.eur(c.parsed.y)}` } } }
       }
     });
   },

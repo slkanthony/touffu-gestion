@@ -288,7 +288,17 @@
 :root[data-theme] .card.hero h2 { color: #fff; }
 .hero-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
 .hero-head h2 { margin: 0 !important; }
-.hero-head .seg { margin-left: auto; }
+.hero-head .hero-per { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; max-width: 100%; }
+.hero-per .seg { min-width: 0; max-width: 100%; }
+/* Menu « Autre période » (2026-12-16) : même pilule sombre que la sélection, caramel quand le choix vient de ce menu */
+:root[data-theme] .card.hero .hero-per .nsel-trig { width: auto; min-height: 34px; padding: 6px 30px 6px 14px; border-radius: 999px; border: 0; background-color: rgba(0, 0, 0, .25); color: #c3d2da; font-size: .84rem; font-weight: 600; }
+:root[data-theme] .card.hero .hero-per .nsel-trig .nsel-a { font-weight: 600; }
+:root[data-theme] .card.hero .hero-per.more-on .nsel-trig { background-color: var(--caramel); color: #fff; }
+.hero-dates { display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: flex-end; margin: 2px 0 4px; font-size: .85rem; color: #c3d2da; }
+.hero-dates label { display: inline-flex; align-items: center; gap: 8px; margin: 0; color: inherit; font-weight: 600; }
+.hero-dates input, :root[data-theme] .card.hero .hero-dates .dsel-trig { width: 150px; }
+:root[data-theme] .card.hero .hero-dates .dsel-trig { min-height: 34px; padding-top: 6px; padding-bottom: 6px; border-radius: 999px; border: 0; background-color: rgba(0, 0, 0, .25); color: #fff; }
+.hero-sub { margin: 0 0 4px; font-size: .82rem; color: #b9c9d2; }
 :root[data-theme] .card.hero .seg { background: rgba(0, 0, 0, .25); box-shadow: none; }
 :root[data-theme] .card.hero .seg > button { color: #c3d2da; }
 :root[data-theme] .card.hero .seg > .on { background: rgba(255, 255, 255, .18); color: #fff; }
@@ -336,6 +346,12 @@ main.main.enter .grid > .kpi:nth-child(4) { animation-delay: .18s; } main.main.e
   :root[data-theme] .nav-item { padding: 8px 12px; flex-direction: row; font-size: .84rem; white-space: nowrap; }
   :root[data-theme] .topnav.nav-icons .nav-item .lbl { display: inline; }
   .hero-figs .hero-mini:first-of-type { margin-left: 0; }
+  .hero-head .hero-per { margin-left: 0; justify-content: flex-start; width: 100%; }
+  .hero-dates { justify-content: flex-start; }
+  /* 5 choix sur téléphone : 3 + 2 (« Cette année » sur deux cases), sans glissement */
+  :root[data-theme] .card.hero .hero-per .seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; border-radius: 22px; }
+  :root[data-theme] .card.hero .hero-per .seg > :last-child { grid-column: span 2; }
+  :root[data-theme] .card.hero .hero-per .nsel-trig { width: 100%; justify-content: center; }
   :root[data-theme] .topnav-inner .sync-state { display: none; }
   :root[data-theme] .card { padding: 18px; }
   :root[data-theme] .notif-panel { top: 66px; }

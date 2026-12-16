@@ -1612,7 +1612,40 @@ async function t59() {
   eq('59g plage lisible', [run(`WooCmd.plageTxt()`), run(`WooCmd.plageTxt({ debut: 9, fin: 18, jours: [1, 3, 5] })`)], ['du lundi au samedi, 8 h - 17 h', 'lun. mer. ven., 9 h - 18 h']);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 60. TABLEAU DE BORD : PÉRIODE DU CHIFFRE D'AFFAIRES (2026-12-16) ══════════
+   Antho : « c'est quoi la différence entre cette année et 12 derniers mois ? il faudrait pouvoir choisir 6 derniers mois, ce mois-ci ou autre ».
+   Stats.dashPeriod(période, aujourd'hui, 1re vente) : bornes, maille de la courbe, période de comparaison (même durée juste avant). */
+function t60() {
+  reset();
+  const now = new Date(2026, 11, 16, 15, 0);   // mercredi 16 décembre 2026
+  const P = (per, first) => { sandbox.__per = per; sandbox.__nw = now.getTime(); sandbox.__first = first || 0; return run(`Stats.dashPeriod(__per, __nw, __first)`); };
+  const d = (y, m, j) => new Date(y, m, j).getTime(), e = (y, m, j) => new Date(y, m, j, 23, 59, 59, 999).getTime();
+  let r = P('month');
+  eq('60a ce mois-ci : 1er → 16 déc., par jour', [r.from, r.to, r.gran, r.buckets.length, r.buckets[0].label, r.buckets[15].label], [d(2026, 11, 1), e(2026, 11, 16), 'day', 16, '1', '16']);
+  eq('60a comparé au 1er → 16 novembre', [r.cmp.from, r.cmp.to, r.months], [d(2026, 10, 1), e(2026, 10, 16), 1]);
+  r = P('m3');
+  eq('60b 3 derniers mois : 1er oct. → 16 déc., par semaine (du lundi)', [r.from, r.gran, r.months, r.buckets[0].from, r.buckets[1].from, r.buckets[r.buckets.length - 1].to], [d(2026, 9, 1), 'week', 3, d(2026, 9, 1), d(2026, 9, 5), e(2026, 11, 16)]);
+  eq('60b comparé au 1er juil. → 16 sept.', [r.cmp.from, r.cmp.to], [d(2026, 6, 1), e(2026, 8, 16)]);
+  r = P('m6');
+  eq('60c 6 derniers mois : juil. → déc., par mois', [r.from, r.gran, r.months, r.buckets.map(b => b.label)], [d(2026, 6, 1), 'month', 6, ['juil', 'août', 'sept', 'oct', 'nov', 'déc']]);
+  r = P('12m');
+  eq('60d 12 derniers mois en décembre = janv. → déc.', [r.from, r.buckets.length, r.cmp.from, r.cmp.to], [d(2026, 0, 1), 12, d(2025, 0, 1), e(2025, 11, 16)]);
+  sandbox.__nw2 = new Date(2026, 2, 10).getTime();
+  const r12 = run(`Stats.dashPeriod('12m', __nw2)`), ry = run(`Stats.dashPeriod('year', __nw2)`);
+  eq('60d en mars : 12 mois = avr. 25 → mars 26, cette année = janv. → 10 mars par semaine', [r12.buckets.length, r12.buckets[0].label, r12.buckets[11].label, ry.gran, ry.buckets.length], [12, 'avr 25', 'mars 26', 'week', 11]);
+  r = P('year');
+  eq('60e cette année : 1er janv. → aujourd\'hui, comparé au 1er janv. → 16 déc. 2025', [r.from, r.to, r.months, r.cmp.from, r.cmp.to], [d(2026, 0, 1), e(2026, 11, 16), 12, d(2025, 0, 1), e(2025, 11, 16)]);
+  r = P('lastyear');
+  eq('60f année dernière : 2025 entière, comparée à 2024', [r.per, r.from, r.to, r.buckets.length, r.cmp.from, r.cmp.to], ['y:2025', d(2025, 0, 1), d(2026, 0, 1) - 1, 12, d(2024, 0, 1), d(2025, 0, 1) - 1]);
+  eq('60f « y:2026 » = cette année', P('y:2026').per, 'year');
+  r = P('all', new Date(2025, 4, 20).getTime());
+  eq('60g depuis le début : mai 2025 → déc. 2026, sans comparaison', [r.from, r.months, r.buckets.length, r.cmp], [d(2025, 4, 1), 20, 20, null]);
+  r = P('c:2026-12-10:2026-11-26');
+  eq('60h dates au choix (dans le désordre) : 26 nov. → 10 déc., par jour, comparé aux 15 jours d\'avant', [r.from, r.to, r.gran, r.buckets.length, r.cmp.from, r.cmp.to], [d(2026, 10, 26), e(2026, 11, 10), 'day', 15, d(2026, 10, 11), d(2026, 10, 26) - 1]);
+  eq('60h valeur inconnue → cette année', P('n\'importe quoi').per, 'year');
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
