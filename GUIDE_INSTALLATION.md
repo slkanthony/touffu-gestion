@@ -212,6 +212,18 @@ Prérequis (une fois) :
 1. Supabase → SQL Editor → colle `supabase_notifications_2026-12-15.sql` → *Run* (tables `push_abonnements` et `push_cles`, lisibles seulement par la fonction).
 2. **Edge Function** `woo-commandes` → *Code* : colle le contenu à jour de `index.ts`, ajoute deux fichiers **`notif.ts`** et **`push.ts`** (bouton « + ») avec le contenu de `supabase/functions/woo-commandes/` (garde `partage.ts` et `promo.ts`) → *Deploy* (« Verify JWT » reste désactivé). Rien d'autre à régler : les clés de chiffrement (VAPID) se créent toutes seules au premier appareil abonné.
 
+## 7 septies. Commandes « Terminée » en différé, hors des heures d'ouverture (2026-12-16)
+
+Quand tu valides la vente d'une commande du site et que tu réponds « Oui » à **« Commande terminée sur le site ? »**, WooCommerce envoie au client l'email « commande terminée ». Hors des heures d'ouverture (par défaut **du lundi au samedi, 8 h - 17 h**, heure de Paris), l'appli ne le fait plus tout de suite : la commande est **programmée** et passe « Terminée » au début de la plage suivante. Validée mercredi à 23 h → jeudi à 8 h ; validée un dimanche → lundi à 8 h. La fenêtre l'annonce (« elle passera en Terminée demain à 8 h »).
+
+- **Régler** : Synchro → Site → bloc **« Commandes terminées hors des heures d'ouverture »** : heures de début et de fin, jours ouverts (décoche « sam. » pour fermer tout le week-end), ou « Toujours tout de suite » pour couper le différé.
+- **Commandes programmées** : listées dans le même bloc, avec **« Envoyer maintenant »** (le client reçoit l'email tout de suite) ou **« Annuler »** (la commande reste « En cours » sur le site).
+- Le passage est fait par Supabase, **même appli et PC éteints** (réveil toutes les 10 minutes, donc entre 8 h et 8 h 10).
+
+Prérequis (une fois) :
+1. Supabase → SQL Editor → colle `supabase_terminer_differe_2026-12-16.sql` → *Run* (table `woo_a_terminer` et réveil `touffu-terminer` ; il réutilise le jeton du réveil des promos, `supabase_promos_2026-12-15.sql` doit donc avoir été lancé avant).
+2. **Edge Function** `woo-commandes` → *Code* : colle le contenu à jour de `index.ts`, ajoute un fichier **`differe.ts`** (bouton « + ») avec le contenu de `supabase/functions/woo-commandes/differe.ts` (garde les autres) → *Deploy* (« Verify JWT » reste désactivé).
+
 ## 7 quater. Utiliser l'appli sans ton serveur
 
 - Le dossier du dépôt GitHub **est** l'appli complète : rien n'est chargé depuis Internet sauf ta base Supabase. Double-clic sur `index.html` depuis une copie (PC, clé USB, autre ordinateur) : elle se connecte à ta base Supabase grâce à `js/config.js` et tu retrouves tes données, même si le serveur Proxmox est arrêté.

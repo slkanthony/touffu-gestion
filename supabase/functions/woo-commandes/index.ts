@@ -24,7 +24,10 @@
 //    POST { action: "push-cle" | "push-abonner" | "push-desabonner" | "push-appareils" | "push-test" | "push-envoyer" } envoyé PAR L'APPLI
 //    (admin ou équipe connectés) : s'abonner sur cet appareil, voir / retirer ses appareils, recevoir un test,
 //    prévenir l'équipe (demande d'étiquettes, tâche confiée ou terminée).
-// 4) POST { action: "terminer", id } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
+// 4) POST { action: "terminer", id, maintenant? } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
+//    Hors des heures d'ouverture (settings.wooDiffere, 2026-12-16, voir differe.ts), la commande attend dans la table woo_a_terminer
+//    et le réveil (POST { action: "terminer-differes" }, jeton de promo_reveil, voir supabase_terminer_differe_2026-12-16.sql) la passe
+//    « Terminée » au début de la plage suivante. { action: "differes" | "differes-annuler", id } (admin) : liste / retrait de l'attente.
 //
 // Secrets à définir dans Supabase (Edge Functions → Secrets) :
 //   WOO_WEBHOOK_SECRET  : le « Secret » saisi dans WooCommerce → Réglages → Avancé → Webhooks
@@ -38,6 +41,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { ajustements, familles, sensDuPassage, skusTouches } from "./partage.ts";
 import { destinataires, messageAppli, messageCommande, TYPES, type Abonnement } from "./notif.ts";
 import { clePublique, envoyer } from "./push.ts";
+import { quand as quandTerminer, regles as reglesDiffere } from "./differe.ts";
 import { aujourdhui, ecritures, ecrituresPastilles, pastilleDuSite, pastilles, plan, produitsSuivis, type Pastille, type Promo, type Site } from "./promo.ts";
 
 const CORS = {
@@ -307,23 +311,82 @@ async function partager(o: any, sens: -1 | 1) {
 }
 
 // Commande du site vendue dans l'appli → « Terminée » sur WooCommerce (seulement depuis « En cours » ou « En attente »)
-async function terminer(req: Request, id: unknown) {
+async function passerTerminee(api: Api, n: number): Promise<{ ok: boolean; status?: string; already?: boolean; definitif?: boolean; error?: string; number?: string }> {
+  const H = { Authorization: api.auth, "Content-Type": "application/json" };
+  const g = await fetch(`${api.base}/orders/${n}`, { headers: H });
+  if (g.status === 404) return { ok: false, definitif: true, error: "commande introuvable sur le site" };
+  if (!g.ok) return { ok: false, error: `WooCommerce a répondu ${g.status} (lecture de la commande)` };
+  const cur = await g.json();
+  const number = String(cur.number || cur.id || n);
+  if (cur.status === "completed") return { ok: true, status: "completed", already: true, number };
+  if (!["processing", "on-hold"].includes(cur.status)) return { ok: false, definitif: true, number, error: `commande au statut « ${cur.status} » : non modifiée` };
+  const r = await fetch(`${api.base}/orders/${n}`, { method: "PUT", headers: H, body: JSON.stringify({ status: "completed" }) });
+  if (!r.ok) return { ok: false, number, error: `WooCommerce a répondu ${r.status}` };
+  const o = await r.json();
+  await store(o);
+  return { ok: true, status: o.status, number };
+}
+
+// Validée hors des heures d'ouverture (settings.wooDiffere, voir differe.ts) : la commande est mise en attente dans woo_a_terminer
+// et passée « Terminée » par le réveil (supabase_terminer_differe_2026-12-16.sql) au début de la plage suivante. maintenant = sans attendre.
+async function terminer(req: Request, id: unknown, maintenant = false) {
   if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
   const api = wooApi();
   if (!api) return json({ ok: false, error: NO_API }, 400);
   const n = Number(id);
   if (!Number.isInteger(n) || n <= 0) return json({ ok: false, error: "numéro de commande invalide" }, 400);
-  const H = { Authorization: api.auth, "Content-Type": "application/json" };
-  const g = await fetch(`${api.base}/orders/${n}`, { headers: H });
-  if (!g.ok) return json({ ok: false, error: `WooCommerce a répondu ${g.status} (lecture de la commande)` }, 502);
-  const cur = await g.json();
-  if (cur.status === "completed") return json({ ok: true, status: "completed", already: true });
-  if (!["processing", "on-hold"].includes(cur.status)) return json({ ok: false, error: `commande au statut « ${cur.status} » : non modifiée` }, 409);
-  const r = await fetch(`${api.base}/orders/${n}`, { method: "PUT", headers: H, body: JSON.stringify({ status: "completed" }) });
-  if (!r.ok) return json({ ok: false, error: `WooCommerce a répondu ${r.status}` }, 502);
-  const o = await r.json();
-  await store(o);
-  return json({ ok: true, status: o.status });
+  if (!maintenant) {
+    const { data: rows } = await admin.from("app_state").select("data").eq("key", "settings").limit(1);
+    const a = quandTerminer(new Date(), reglesDiffere(rows?.[0]?.data?.wooDiffere));
+    if (a) {
+      const H = { Authorization: api.auth };
+      const g = await fetch(`${api.base}/orders/${n}`, { headers: H });
+      if (!g.ok) return json({ ok: false, error: `WooCommerce a répondu ${g.status} (lecture de la commande)` }, 502);
+      const cur = await g.json();
+      if (cur.status === "completed") return json({ ok: true, status: "completed", already: true });
+      if (!["processing", "on-hold"].includes(cur.status)) return json({ ok: false, error: `commande au statut « ${cur.status} » : non modifiée` }, 409);
+      const { error } = await admin.from("woo_a_terminer").upsert({ id: n, numero: String(cur.number || n), a: a.toISOString(), erreur: null }, { onConflict: "id" });
+      if (error) return json({ ok: false, error: "mise en attente impossible (" + error.message + ") : as-tu lancé supabase_terminer_differe_2026-12-16.sql ?" }, 500);
+      return json({ ok: true, differe: true, a: a.toISOString() });
+    }
+  }
+  const r = await passerTerminee(api, n);
+  if (r.ok || r.definitif) await admin.from("woo_a_terminer").delete().eq("id", n);
+  if (!r.ok) return json({ ok: false, error: r.error }, r.definitif ? 409 : 502);
+  return json({ ok: true, status: r.status, already: !!r.already });
+}
+
+// Commandes en attente de « Terminée » : liste (appli), retrait (appli), et passage de celles dont l'heure est venue (réveil ou appli)
+// deno-lint-ignore no-explicit-any
+async function differes(req: Request, body: any) {
+  const reveil = body.action === "terminer-differes" && await reveilOK(req);
+  if (!reveil && (await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  if (body.action === "differes-annuler") {
+    const { error } = await admin.from("woo_a_terminer").delete().eq("id", Number(body.id));
+    return error ? json({ ok: false, error: error.message }, 500) : json({ ok: true });
+  }
+  if (body.action === "differes") {
+    const { data, error } = await admin.from("woo_a_terminer").select("id,numero,a,erreur,essais").order("a");
+    return error ? json({ ok: false, error: error.message }, 500) : json({ ok: true, liste: data || [] });
+  }
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const { data, error } = await admin.from("woo_a_terminer").select("id,numero,essais").lte("a", new Date().toISOString()).order("a").limit(50);
+  if (error) return json({ ok: false, error: error.message }, 500);
+  const faites: string[] = [], ko: string[] = [];
+  for (const row of data || []) {
+    let r;
+    try { r = await passerTerminee(api, Number(row.id)); } catch (e) { r = { ok: false, error: String((e as Error)?.message || e) }; }
+    if (r.ok || r.definitif || (row.essais || 0) >= 20) {
+      await admin.from("woo_a_terminer").delete().eq("id", row.id);
+      if (r.ok) faites.push(row.numero); else { ko.push(row.numero); console.error("terminer différé abandonné", row.id, r.error); }
+    } else {
+      await admin.from("woo_a_terminer").update({ erreur: r.error, essais: (row.essais || 0) + 1 }).eq("id", row.id);
+      ko.push(row.numero);
+    }
+  }
+  if (faites.length || ko.length) console.log("terminer différé", JSON.stringify({ faites, ko }));
+  return json({ ok: true, faites, ko });
 }
 
 // Une commande précise, par son numéro (= identifiant sur WooCommerce, sauf extension de numérotation : on cherche alors par numéro).
@@ -613,7 +676,8 @@ Deno.serve(async (req) => {
     if (body.action === "rattraper") return await rattraper(req, Number(body.jours) || 30);
     if (body.action === "stock") return await envoyerStock(req, body.items);
     if (body.action === "suivi") return await suivi(req, body.ref);
-    if (body.action === "terminer") return await terminer(req, body.id);
+    if (body.action === "terminer") return await terminer(req, body.id, body.maintenant === true);
+    if (["differes", "differes-annuler", "terminer-differes"].includes(body.action)) return await differes(req, body);
     if (body.action === "commande") return await commande(req, body.numero);
     if (body.action === "promos-catalogue") return await promosCatalogue(req);
     if (body.action === "promos-envoyer") return await promosEnvoyer(req, body);
