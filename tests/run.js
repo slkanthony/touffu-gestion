@@ -1645,7 +1645,49 @@ function t60() {
   eq('60h valeur inconnue → cette année', P('n\'importe quoi').per, 'year');
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 61. SKU INTROUVABLES SUR LE SITE : RAISON PROBABLE (2026-12-16) ══════════
+   Après « Forcer la mise à jour du stock », chaque SKU que le site ne connaît pas reçoit sa raison, en comparant avec les produits publiés du site. */
+async function t61() {
+  reset();
+  run(`Store.state.catalogM = []; Store.state.catalogA = [];
+    Store.state.stockM = [
+      { id: 'bo', name: "Boudin d'agneau", meatType: 'Agneau', variants: [{ id: 'b1', mode: 'piece', value: 1, sku: 'BOUDIN-AGN', lots: [{ id: 'x', qtyGeneral: 3, qtyEvent: 0 }] }] },
+      { id: 'or', name: 'Oreille de cerf poils', meatType: 'Cerf', variants: [
+        { id: 'os', mode: 'piece', value: 1, sku: 'OREILLE-CER-POILS-S', lots: [{ id: 'y', qtyGeneral: 2, qtyEvent: 0 }] },
+        { id: 'ol', mode: 'piece', value: 1, sku: 'OREILLE-CER-POILS-L', lots: [{ id: 'z', qtyGeneral: 2, qtyEvent: 0 }] }] },
+      { id: 'me', name: 'Merlan séché', meatType: 'Poisson', variants: [{ id: 'm1', mode: 'piece', value: 1, sku: 'MERLAN', lots: [{ id: 'w', qtyGeneral: 1, qtyEvent: 0 }] }] },
+      { id: 'jo', name: 'Joue de bœuf', meatType: 'Bœuf', variants: [{ id: 'j1', mode: 'piece', value: 1, sku: 'JOUE-BOE', lots: [{ id: 'v', qtyGeneral: 1, qtyEvent: 0 }] }] },
+      { id: 'fl', name: 'Flétan', meatType: 'Poisson', variants: [{ id: 'f1', mode: 'piece', value: 1, sku: 'FLETAN-XL', lots: [{ id: 'u', qtyGeneral: 1, qtyEvent: 0 }] }] },
+      { id: 'mu', name: 'Museau de chèvre', meatType: 'Chèvre', variants: [{ id: 'mu1', mode: 'piece', value: 1, sku: 'MUSEAU-CHEVRE', lots: [{ id: 't', qtyGeneral: 1, qtyEvent: 0 }] }] }];
+    Store.state.settings.wooExclude = ['MUSEAU-CHEVRE'];`);
+  const lbl = run(`Pricing.labelVariant(Store.state.stockM[0].variants[0])`);
+  sandbox.__site = [
+    { id: 10, parent: 0, name: 'Boudin d\'agneau', sku: 'boudin_agn' },                 // même SKU, autre écriture
+    { id: 21, parent: 20, name: 'Oreille de cerf poils — S', sku: 'OREILLE-CER-POILS-M' }, // autre taille (M) : pas une faute de frappe
+    { id: 22, parent: 20, name: 'Oreille de cerf poils — L', sku: 'OREILLE-CER-POILS-L' }, // SKU d'un autre produit de l'appli : jamais proposé
+    { id: 30, parent: 0, name: 'Merlan séché', sku: '' },                                // même nom, sans SKU
+    { id: 40, parent: 0, name: 'Joue de bœuf', sku: 'JOUE-BOEUF-1' },                   // même nom, autre SKU
+    { id: 51, parent: 50, name: 'Flétan — M', sku: 'FLETAN-MOYEN' }];                    // le produit existe, pas ce format
+  const d = run(`Woo.nfDiagnose(['BOUDIN-AGN', 'OREILLE-CER-POILS-S', 'MERLAN', 'JOUE-BOE', 'FLETAN-XL', 'MUSEAU-CHEVRE', 'INCONNU'], __site)`);
+  const by = k => d.find(x => x.sku === k);
+  eq('61a SKU écrit autrement (casse / tiret)', [by('BOUDIN-AGN').why, by('BOUDIN-AGN').site.id], ['sku', 10]);
+  eq('61a autre taille en fin de SKU (-S / -M) : pas une faute de frappe → format absent', [by('OREILLE-CER-POILS-S').why, by('OREILLE-CER-POILS-S').site.id], ['variation', 20]);
+  eq('61a SKU à une lettre près (même format)', run(`Woo.nfDiagnose(['MERLAN'], [{ id: 9, parent: 0, name: 'Merlan séché', sku: 'MERLANS' }])[0].why`), 'sku');
+  eq('61a autres chiffres (100G / 500) : pas une faute de frappe', run(`Woo.nfDiagnose(['JOUE-BOE'], [{ id: 9, parent: 8, name: 'Joue de bœuf — 500 g', sku: 'JOUE-BOE5' }])[0].why`), 'variation');
+  eq('61b même nom sans SKU sur le site', [by('MERLAN').why, by('MERLAN').site.id], ['nosku', 30]);
+  eq('61c même nom avec un autre SKU', [by('JOUE-BOE').why, by('JOUE-BOE').site.sku], ['other', 'JOUE-BOEUF-1']);
+  eq('61d produit présent, format absent → fiche parente', [by('FLETAN-XL').why, by('FLETAN-XL').site.id], ['variation', 50]);
+  eq('61e aucune fiche + réglage « ne plus envoyer » repris', [by('MUSEAU-CHEVRE').why, by('MUSEAU-CHEVRE').excluded], ['missing', true]);
+  eq('61e SKU inconnu de l\'appli : aucune fiche, pas de lien', [by('INCONNU').why, by('INCONNU').go], ['missing', '']);
+  eq('61f lien vers le produit dans l\'appli', by('MERLAN').go, '#/stock/mastication/me/m1');
+  eq('61g site pas encore lu : raison générique', run(`Woo.nfDiagnose(['MERLAN'], null)[0].why`), 'unknown');
+  eq('61h nom complet de l\'appli affiché', by('BOUDIN-AGN').name, 'Boudin d\'agneau — ' + lbl);
+  /* Dernier envoi gardé sur l'appareil (survit à un F5) */
+  run(`Woo._saveLastPush({ at: 1, updated: [], unchanged: ['A'], notFound: ['MERLAN'], errors: [], err: '' }); Woo.lastPush = undefined;`);
+  eq('61i dernier envoi relu après rechargement', run(`Woo.lastPushInfo().notFound`), ['MERLAN']);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
