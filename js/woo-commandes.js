@@ -894,6 +894,17 @@ const WooCmd = {
     return `<div id="wooDiffList" style="margin-top:12px;">${this._diffHtml()}</div>`;
   },
 
+  /* Résultat du dernier envoi de stock (Synchro → Site) : compteurs + encadré des SKU introuvables avec son bouton « Voir et corriger » (2026-12-16) */
+  _lastPushHtml() {
+    const P = Woo.lastPushInfo(); if (!P) return '';
+    if (P.err) return `<p class="warn-txt mb0" style="margin-top:8px;">${U.icon('triangle-alert')} Dernier envoi échoué (${U.frDateTime(P.at)}) : ${U.esc(P.err)}.</p>`;
+    const nf = P.notFound || [], off = nf.filter(k => Woo._isExcluded(k)).length, todo = nf.length - off, err = (P.errors || []).length;
+    return `<p class="muted mb0" style="margin-top:8px;">Dernier envoi : ${U.frDateTime(P.at)} · <span class="num">${(P.updated || []).length}</span> modifié(s), <span class="num">${(P.unchanged || []).length}</span> déjà juste(s)${err ? `, <span class="warn-txt">${err} refusé(s) : relance le bouton</span>` : ''}.</p>
+      ${nf.length ? `<div class="wooNf-alert${todo ? '' : ' done'}">
+        <div>${U.icon(todo ? 'triangle-alert' : 'circle-check')} <b><span class="num">${nf.length}</span> SKU introuvable${nf.length > 1 ? 's' : ''} sur le site</b>${off ? ` <span class="muted">(dont ${off} ${off > 1 ? 'qui ne sont plus envoyés' : 'qui n\'est plus envoyé'})</span>` : ''}
+        <div class="muted" style="font-size:.85rem;">Leur stock n'est pas parti : fiche manquante, format absent ou SKU écrit autrement. La liste donne la raison de chacun et de quoi corriger.</div></div>
+        <button type="button" class="btn-cta btn-sm fit" onclick="Woo.openNotFound()">${U.icon('search')} Voir et corriger</button></div>` : ''}`;
+  },
   /* Petit encart pour la page Synchro */
   card() {
     if (!Store.sb) return '';
@@ -912,7 +923,7 @@ const WooCmd = {
       <p class="muted" style="margin:0 0 6px;">Après un événement ou un inventaire : renvoie d'un coup le stock de l'appli pour les produits avec SKU : mastication, artisanat ou tout, sans passer par l'export et l'import. Les prix ne sont pas touchés.</p>
       ${Woo._canPush() ? `<div class="seg sm" style="margin-bottom:8px" role="radiogroup" aria-label="Produits à envoyer">${Object.entries(Woo.FORCE_CATS).map(([k, t]) => `<button type="button"${Woo.forceCat() === k ? ' class="on"' : ''} role="radio" aria-checked="${Woo.forceCat() === k}" onclick="Woo.setForceCat('${k}')">${t === 'Tout' ? 'Tout le stock' : t}</button>`).join('')}</div><br><button class="btn-cta btn-sm fit" onclick="Woo.forceAll()" title="Envoie au site WooCommerce le stock actuel (box + événement, moins les commandes du site en attente) des produits choisis au-dessus qui ont un SKU">${U.icon('globe')} Forcer la mise à jour du stock</button>` : '<p class="muted mb0">Disponible en mode nuage, compte connecté.</p>'}
       <p class="muted mb0" style="margin-top:8px;font-size:.85rem;">Réglages (stock après une vente, commandes terminées hors des heures d'ouverture) : <a href="#/params" onclick="event.preventDefault();Params._wooOpen=true;App.go('params')">Paramètres → Site internet</a>.</p>
-      ${Woo.lastPush ? (Woo.lastPush.err ? `<p class="warn-txt mb0">⚠️ Dernier envoi échoué (${U.frDateTime(Woo.lastPush.at)}) : ${U.esc(Woo.lastPush.err)}.</p>` : `<p class="muted mb0">Dernier envoi : ${U.frDateTime(Woo.lastPush.at)} — ${Woo.lastPush.updated.length} modifié(s), ${Woo.lastPush.unchanged.length} déjà juste(s)${(Woo.lastPush.errors || []).length ? `, <span class="warn-txt">${Woo.lastPush.errors.length} refusé(s) : relance le bouton</span>` : ''}${Woo.lastPush.notFound.length ? `, ${Woo.lastPush.notFound.length} SKU introuvable(s) : ${U.esc(Woo.lastPush.notFound.join(', '))}` : ''}.</p>`) : ''}
+      ${this._lastPushHtml()}
       </div>`;
   }
 };

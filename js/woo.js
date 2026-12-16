@@ -326,7 +326,9 @@ const Woo = {
     const ok = await U.ask({ title: 'Mettre le site à jour', okLabel: `Envoyer ${items.length > 1 ? 'ces ' + items.length + ' stocks' : 'ce stock'}`, cancelLabel: 'Annuler',
       html: `<p style="margin:0 0 8px;">Le site WooCommerce reçoit le stock actuel de l'appli pour <b>${U.esc(p.name)}</b> :</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">Les lots sans stock propre sont calculés sur le stock commun. Les commandes du site pas encore validées sont déjà retirées. Les prix ne sont pas touchés.</p>` });
     if (!ok) return null;
-    return this.pushStock(items.map(i => i.sku));
+    const r = await this.pushStock(items.map(i => i.sku));
+    if (r && r.notFound.length) setTimeout(() => this.openNotFound(), 300);   // la liste s'ouvre tout de suite, avec la raison et les corrections
+    return r;
   },
   PUSH_CHUNK: 150,
   /* Bouton « Forcer la mise à jour du stock » (Synchro → Site, Antho 2026-12-16) : renvoie au site le stock de TOUS les produits avec SKU,
@@ -353,7 +355,9 @@ const Woo = {
         <ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;"><li>Stock compté : <b>box + stock événement</b>.</li>${res ? `<li>Les articles des commandes du site pas encore validées sont retirés (${res} SKU concerné${res > 1 ? 's' : ''}).</li>` : ''}<li>Les produits exclus du site ne sont pas envoyés.</li><li>Les prix, descriptions et images ne sont pas touchés.</li></ul>
         <p class="muted" style="margin:0;font-size:.85rem;">Un produit du site sans SKU dans l'appli garde son stock actuel.</p>` });
     if (!ok) return null;
-    return this.pushStock(items.map(i => i.sku));
+    const r = await this.pushStock(items.map(i => i.sku));
+    if (r && r.notFound.length) setTimeout(() => this.openNotFound(), 300);   // la liste s'ouvre tout de suite, avec la raison et les corrections
+    return r;
   },
   /* Envoie le stock ; retire de la liste « à mettre à jour » les SKU que le site a bien reçus (ou qui étaient déjà justes). */
   async pushStock(skus, opts = {}) {
@@ -381,14 +385,14 @@ const Woo = {
       const S = Store.state.inventory;
       // Seuls les SKU envoyés ET pris en compte quittent la liste (une vente faite pendant l'envoi reste dedans)
       if ((S.wooStockPending || []).some(s => done.has(s.toUpperCase()))) { S.wooStockPending = S.wooStockPending.filter(s => !done.has(s.toUpperCase())); Store.save('inventory'); }
-      this.lastPush = { at: Date.now(), ...data, err: '' };
+      this._saveLastPush({ at: Date.now(), ...data, err: '' });
       const pb = [];
-      if (data.notFound.length) pb.push(`${data.notFound.length} SKU introuvable${data.notFound.length > 1 ? 's' : ''} sur le site (${data.notFound.slice(0, 4).join(', ')}${data.notFound.length > 4 ? '…' : ''})`);
+      if (data.notFound.length) pb.push(`${data.notFound.length} SKU introuvable${data.notFound.length > 1 ? 's' : ''} sur le site${opts.retry ? '' : ' : détail et corrections dans Synchro → Site'}`);
       if (data.errors.length) pb.push(`${data.errors.length} refusé${data.errors.length > 1 ? 's' : ''} (${data.errors.slice(0, 2).map(e => e.sku + ' : ' + e.error).join(' ; ')})`);
       if (!opts.auto || pb.length) U.toast(`Site mis à jour : ${data.updated.length} stock${data.updated.length > 1 ? 's' : ''} modifié${data.updated.length > 1 ? 's' : ''}${data.unchanged.length ? `, ${data.unchanged.length} déjà juste${data.unchanged.length > 1 ? 's' : ''}` : ''}.${pb.length ? ' ⚠️ ' + pb.join(' · ') : ''}`, !!pb.length);
       return data;
     } catch (e) {
-      this.lastPush = { at: Date.now(), err: String(e.message || e) };
+      this._saveLastPush({ at: Date.now(), err: String(e.message || e) });
       U.toast('Stock non envoyé au site : ' + this.lastPush.err + (opts.auto ? ' — les produits restent dans la liste « à mettre à jour ».' : ''), true);
       return null;
     } finally {
@@ -438,6 +442,178 @@ const Woo = {
     if (i >= 0) s.wooExclude.splice(i, 1); else s.wooExclude.push(sku);
     Store.save('settings');
     this.render();
+  },
+
+  /* ───── SKU INTROUVABLES après un envoi de stock (Antho 2026-12-16 : « la liste d'erreurs n'est pas très visible, et on ne voit
+     ni la raison ni comment corriger ») ─────
+     Le dernier envoi est gardé sur l'appareil (survit à F5). La fenêtre « SKU introuvables » lit les produits publiés du site (action
+     « promos-catalogue » du relais, déjà en place) et donne pour chaque SKU sa raison probable :
+       sku       SKU écrit autrement sur le site (casse, tiret, 1 ou 2 lettres) → ouvrir la fiche du site et corriger son UGS
+       nosku     fiche du même nom sur le site, sans SKU                       → ouvrir la fiche et coller le SKU
+       other     fiche du même nom sur le site, avec un autre SKU              → corriger le SKU de la fiche (ou celui de l'appli)
+       variation le produit existe sur le site mais pas ce format              → ajouter la variation sur la fiche
+       missing   aucune fiche publiée                                          → créer la fiche, ou ne plus envoyer ce SKU
+     Une fiche du site dont le SKU est déjà celui d'un AUTRE produit de l'appli n'est jamais proposée (OREILLE-…-S ≠ OREILLE-…-L). */
+  _lastPushKey: 'touffu_wooLastPush',
+  lastPushInfo() {
+    if (this.lastPush === undefined) { try { this.lastPush = JSON.parse(localStorage.getItem(this._lastPushKey) || 'null'); } catch (e) { this.lastPush = null; } }
+    return this.lastPush;
+  },
+  _saveLastPush(p) {
+    this.lastPush = p;
+    try { localStorage.setItem(this._lastPushKey, JSON.stringify(p)); } catch (e) {}
+  },
+  _nfTok(s) {
+    return U.normSearch(s || '').replace(/(\d)[\s]+(?=[a-z]{1,3}\b)/g, '$1').split(/[^a-z0-9]+/).filter(x => x && x !== 'de' && x !== 'du' && x !== 'la' && x !== 'le' && x !== 'l' && x !== 'd')
+      .map(x => x.length > 3 ? x.replace(/[sx]$/, '') : x);
+  },
+  _nfSim(a, b) {   // ressemblance de deux noms (intersection / union des mots)
+    const A = new Set(this._nfTok(a)), B = new Set(this._nfTok(b)); let n = 0; A.forEach(x => { if (B.has(x)) n++; });
+    const u = A.size + B.size - n; return u ? n / u : 0;
+  },
+  _nfLev(a, b) {
+    if (Math.abs(a.length - b.length) > 2) return 3;
+    let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const cur = [i];
+      for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = cur;
+    }
+    return prev[b.length];
+  },
+  /* Où ouvrir le produit dans l'appli (lien) */
+  _nfGo(sku, kind) {
+    const K = String(sku).toUpperCase();
+    if (kind === 'Accessoires') { const a = Store.state.catalogA.find(x => String(x.sku || '').trim().toUpperCase() === K); return a ? '#/accessoires/' + a.id : '#/accessoires'; }
+    for (const p of Store.state.stockM) { const v = (p.variants || []).find(x => String(x.sku || '').trim().toUpperCase() === K); if (v) return `#/stock/mastication/${p.id}/${v.id}`; }
+    const c = Store.state.catalogM.find(p => (p.variants || []).some(v => String(v.sku || '').trim().toUpperCase() === K));
+    return c ? '#/catalogue/edit/' + c.id : '#/stock';
+  },
+  /* skus : SKU introuvables ; site : produits publiés du site [{ id, parent, name, sku }] ou null (pas encore lus). Calcul pur, testé (tests/run.js §61). */
+  nfDiagnose(skus, site) {
+    const lines = this.lines(), bySku = new Map(lines.map(l => [l.sku.toUpperCase(), l]));
+    const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    // Fiches du site libres : sans SKU, ou avec un SKU qui n'est celui d'aucun produit de l'appli (le site retrouve les SKU sans tenir compte des majuscules)
+    const free = (site || []).filter(s => !s.sku || !bySku.has(String(s.sku).trim().toUpperCase()));
+    const parents = new Map();   // produit du site (fiche parente ou produit simple) → nom
+    (site || []).forEach(s => { const id = s.parent || s.id; if (!parents.has(id)) parents.set(id, { id, name: String(s.name || '').split(' — ')[0] }); });
+    return skus.map(sku => {
+      const l = bySku.get(String(sku).toUpperCase()), name = l ? l.name : '', kind = l ? l.kind : '';
+      const out = { sku, name, kind, excluded: this._isExcluded(sku), go: l ? this._nfGo(sku, kind) : '', why: site ? 'missing' : 'unknown', site: null };
+      if (!site) return out;
+      const n = norm(sku), pick = (why, s) => Object.assign(out, { why, site: { id: s.id, parent: s.parent || 0, name: s.name, sku: s.sku || '' } });
+      // 1) SKU presque identique (casse / tirets / 1-2 lettres d'écart)
+      //    jamais quand le format diffère : autres chiffres (100G ≠ 500) ou autre taille en fin de SKU (-S ≠ -M, -XL ≠ -M)
+      const seg = k => String(k).toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean), dig = k => String(k).replace(/\D+/g, ' ').trim();
+      const sameFmt = k => { const a = seg(k), b = seg(sku); if (dig(k) !== dig(sku)) return false; const la = a[a.length - 1] || '', lb = b[b.length - 1] || ''; return !(la !== lb && la.length <= 3 && lb.length <= 3); };
+      const near = free.filter(s => s.sku).map(s => ({ s, d: norm(s.sku) === n ? 0 : (n.length >= 6 && sameFmt(s.sku) ? this._nfLev(norm(s.sku), n) : 3), sim: this._nfSim(name, s.name) }))
+        .filter(x => x.d === 0 || (x.d <= 2 && x.sim >= 0.5)).sort((a, b) => a.d - b.d || b.sim - a.sim)[0];
+      if (near) return pick('sku', near.s);
+      // 2) même nom (produit + format)
+      const pre = name.split(' — ')[0];   // un produit simple du site (un seul format) se compare au nom du produit sans son format
+      const same = free.map(s => ({ s, sim: Math.max(this._nfSim(name, s.name), s.parent ? 0 : this._nfSim(pre, s.name)) })).filter(x => x.sim >= 0.75).sort((a, b) => b.sim - a.sim || (a.s.sku ? 1 : 0) - (b.s.sku ? 1 : 0))[0];
+      if (same) return pick(same.s.sku ? 'other' : 'nosku', same.s);
+      // 3) le produit existe (même nom avant « — »), mais pas ce format
+      const par = name.includes(' — ') ? [...parents.values()].map(p => ({ p, sim: this._nfSim(pre, p.name) })).filter(x => x.sim >= 0.75).sort((a, b) => b.sim - a.sim)[0] : null;
+      if (par) return Object.assign(out, { why: 'variation', site: { id: par.p.id, parent: 0, name: par.p.name, sku: '' } });
+      return out;
+    });
+  },
+  NF_WHY: {
+    sku: ['warn', 'SKU écrit autrement sur le site'],
+    nosku: ['warn', 'Fiche trouvée sans SKU'],
+    other: ['warn', 'Fiche trouvée avec un autre SKU'],
+    variation: ['info', 'Format absent de la fiche'],
+    missing: ['bad', 'Aucune fiche sur le site'],
+    unknown: ['info', 'SKU absent du site'],
+  },
+  _nfSite: null, _nfLoading: false, _nfErr: '',
+  async _nfLoadSite(force) {
+    if (this._nfLoading || (this._nfSite && !force)) return;
+    if (typeof Promos !== 'undefined' && Promos._cat && !force) { this._nfSite = { at: Promos._cat.at, items: Promos._cat.items }; return; }
+    if (!this._canPush() || App.isTeam) { this._nfErr = App.isTeam ? 'réservé à l\'administrateur' : 'disponible en mode nuage, compte connecté'; return; }
+    this._nfLoading = true; this._nfErr = ''; this._nfRender();
+    try {
+      const res = await WooCmd._invoke({ action: 'promos-catalogue' });
+      if (!res || !res.ok) throw new Error((res && res.error) || 'erreur inconnue');
+      this._nfSite = { at: Date.now(), items: res.items || [] };
+    } catch (e) { this._nfErr = String((e && e.message) || e); }
+    this._nfLoading = false; this._nfRender();
+  },
+  _nfSiteBase() { return String((Store.state.settings || {}).wooSiteUrl || 'https://www.touffu-shop.com').trim().replace(/\/+$/, ''); },
+  /* Fenêtre « SKU introuvables sur le site » : liste lisible, raison probable et actions de correction */
+  openNotFound() {
+    const p = this.lastPushInfo();
+    if (!p || !(p.notFound || []).length) { U.toast('Aucun SKU introuvable au dernier envoi.'); return; }
+    U.modal({ title: `${U.icon('triangle-alert')} SKU introuvables sur le site`, wide: true, hideOk: true, body: '<div id="wooNf"></div>' });
+    this._nfRender();
+    this._nfLoadSite();
+  },
+  _nfRender() {
+    const box = document.getElementById('wooNf'); if (!box) return;
+    const p = this.lastPushInfo() || {}, list = this.nfDiagnose(p.notFound || [], this._nfSite ? this._nfSite.items : null);
+    const base = this._nfSiteBase(), adm = id => `${base}/wp-admin/post.php?post=${encodeURIComponent(id)}&action=edit`, sj = s => U.esc(String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+    const counts = {}; list.forEach(d => { counts[d.why] = (counts[d.why] || 0) + 1; });
+    const missingOn = list.filter(d => d.why === 'missing' && !d.excluded);
+    const status = this._nfLoading ? `<p class="muted mb0">${U.icon('refresh-cw')} Lecture des produits du site pour trouver la raison…</p>`
+      : this._nfSite ? `<p class="muted mb0" style="font-size:.85rem;">Raisons trouvées en comparant avec les <b class="num">${this._nfSite.items.length}</b> produits et variantes publiés du site (lus à ${new Date(this._nfSite.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}). <button type="button" class="btn-ghost btn-sm" onclick="Woo._nfLoadSite(true)">${U.icon('refresh-cw')} Relire le site</button></p>`
+      : `<p class="warn-txt mb0" style="font-size:.85rem;">Produits du site non lus${this._nfErr ? ' (' + U.esc(this._nfErr) + ')' : ''} : raison détaillée indisponible. ${this._nfErr && !App.isTeam ? `<button type="button" class="btn-ghost btn-sm" onclick="Woo._nfLoadSite(true)">Réessayer</button>` : ''}</p>`;
+    const detail = d => {
+      const s = d.site;
+      if (d.why === 'sku') return `Sur le site : <span class="sku-txt">${U.esc(s.sku)}</span> (« ${U.esc(s.name)} »). Mets le même SKU des deux côtés.`;
+      if (d.why === 'nosku') return `« ${U.esc(s.name)} » n'a pas de SKU sur le site : colle <span class="sku-txt">${U.esc(d.sku)}</span> dans son champ UGS.`;
+      if (d.why === 'other') return `« ${U.esc(s.name)} » a le SKU <span class="sku-txt">${U.esc(s.sku)}</span> sur le site. Corrige celui du site ou celui de l'appli.`;
+      if (d.why === 'variation') return `Le produit « ${U.esc(s.name)} » existe sur le site, mais pas ce format : ajoute la variation avec le SKU <span class="sku-txt">${U.esc(d.sku)}</span>.`;
+      if (d.why === 'missing') return 'Aucun produit publié de ce nom : crée la fiche sur le site, ou ne l\'envoie plus si tu ne le vends pas en ligne.';
+      return 'Fiche manquante, ou SKU écrit autrement sur le site.';
+    };
+    const actions = d => {
+      const b = [];
+      if (d.site) b.push(`<a class="btn-ghost btn-sm" href="${U.esc(adm(d.site.parent || d.site.id))}" target="_blank" rel="noopener" title="Ouvre la fiche dans l'administration WooCommerce">${U.icon('link')} ${d.why === 'variation' ? 'Ouvrir le produit' : 'Ouvrir la fiche'}</a>`);
+      if (d.why === 'missing') b.push(`<a class="btn-ghost btn-sm" href="${U.esc(base + '/wp-admin/post-new.php?post_type=product')}" target="_blank" rel="noopener" title="Crée une nouvelle fiche produit sur le site (donne-lui ce SKU)">${U.icon('plus')} Créer la fiche</a>`);
+      b.push(`<button type="button" class="btn-ghost btn-sm" onclick="Woo._copySku('${sj(d.sku)}')" title="Copier le SKU ${U.esc(d.sku)}" aria-label="Copier le SKU">${U.icon('files')}</button>`);
+      if (d.go) b.push(`<a class="btn-ghost btn-sm" href="${U.esc(d.go)}" onclick="U.closeModal()" title="Ouvrir ce produit dans l'appli">${U.icon('eye')} Dans l'appli</a>`);
+      b.push(d.excluded ? `<button type="button" class="btn-ghost btn-sm" onclick="Woo._nfExclude(['${sj(d.sku)}'], false)" title="Le stock de ce SKU repart vers le site">↩ Renvoyer au site</button>`
+        : `<button type="button" class="btn-ghost btn-sm" onclick="Woo._nfExclude(['${sj(d.sku)}'], true)" title="Ce SKU n'est plus jamais envoyé au site (réglage « Envoi site » de Synchro)">${U.icon('ban')} Ne plus envoyer</button>`);
+      return b.join('');
+    };
+    const order = ['sku', 'nosku', 'other', 'variation', 'missing', 'unknown'];
+    const rows = list.slice().sort((a, b) => (a.excluded - b.excluded) || order.indexOf(a.why) - order.indexOf(b.why) || U.sortFr(a.name || a.sku, b.name || b.sku));
+    box.innerHTML = `<p style="margin-top:0;">Le site n'a aucune fiche avec ces <b class="num">${list.length}</b> SKU : leur stock n'a pas été envoyé (dernier envoi : ${U.frDateTime(p.at)}). Pour chacun : la raison probable et de quoi corriger. Une fois corrigé, relance l'envoi.</p>
+      <div class="wooNf-sum">${order.filter(k => counts[k]).map(k => `<span class="badge ${this.NF_WHY[k][0]}"><span class="num">${counts[k]}</span> · ${this.NF_WHY[k][1]}</span>`).join('')}</div>
+      ${status}
+      <div class="wooNf-list">
+      ${rows.map(d => `<div class="wooNf-row${d.excluded ? ' wooNf-off' : ''}"><div class="wooNf-prod"><b>${U.esc(d.name || '(produit inconnu dans l\'appli)')}</b><div class="sku-txt">${U.esc(d.sku)}</div>${d.excluded ? `<div class="muted" style="font-size:.8rem;">${U.icon('ban')} n'est plus envoyé au site</div>` : ''}</div>
+        <div><span class="badge ${this.NF_WHY[d.why][0]}">${this.NF_WHY[d.why][1]}</span><div class="wooNf-why">${detail(d)}</div></div>
+        <div class="wooNf-act">${actions(d)}</div></div>`).join('')}
+      </div>
+      <div class="frow" style="gap:8px;flex-wrap:wrap;margin-top:12px;">
+        ${list.some(d => !d.excluded) && this._canPush() ? `<button type="button" class="btn-cta btn-sm fit" onclick="Woo._nfRetry()">${U.icon('refresh-cw')} Renvoyer le stock de ces SKU</button>` : ''}
+        ${missingOn.length ? `<button type="button" class="btn-ghost btn-sm fit" onclick="Woo._nfExclude(Woo._nfMissing(), true)" title="Pour les produits que tu ne vends pas en ligne : ils ne seront plus envoyés">${U.icon('ban')} Ne plus envoyer les ${missingOn.length} sans fiche</button>` : ''}
+      </div>`;
+  },
+  _nfMissing() {
+    const p = this.lastPushInfo() || {};
+    return this.nfDiagnose(p.notFound || [], this._nfSite ? this._nfSite.items : null).filter(d => d.why === 'missing' && !d.excluded).map(d => d.sku);
+  },
+  _nfExclude(skus, on) {
+    const s = Store.state.settings; if (!s.wooExclude) s.wooExclude = [];
+    skus.forEach(k => { const i = s.wooExclude.indexOf(k); if (on && i < 0) s.wooExclude.push(k); if (!on && i >= 0) s.wooExclude.splice(i, 1); });
+    Store.save('settings');
+    this._nfRender();
+    if (App.current === 'woo') this.render();
+    U.toast(on ? `${skus.length} SKU ne ${skus.length > 1 ? 'seront' : 'sera'} plus envoyé${skus.length > 1 ? 's' : ''} au site.` : 'Ce SKU repartira vers le site.');
+  },
+  /* Après correction sur le site : renvoie seulement ces SKU ; ceux qui passent quittent la liste */
+  async _nfRetry() {
+    const p = this.lastPushInfo() || {}, skus = (p.notFound || []).filter(k => !this._isExcluded(k));
+    if (!skus.length) return;
+    const r = await this.pushStock(skus, { retry: true });
+    if (!r) return;
+    const still = new Set(r.notFound.map(k => String(k).toUpperCase()));
+    this._saveLastPush(Object.assign({}, p, { notFound: (p.notFound || []).filter(k => still.has(String(k).toUpperCase()) || this._isExcluded(k)), updated: (p.updated || []).concat(r.updated), unchanged: (p.unchanged || []).concat(r.unchanged), errors: r.errors, at: Date.now() }));
+    if ((this.lastPush.notFound || []).length) this._nfRender(); else { U.closeModal(); U.toast(`Tout est passé : ${r.updated.length + r.unchanged.length} SKU reconnu${r.updated.length + r.unchanged.length > 1 ? 's' : ''} par le site.`); }
+    if (App.current === 'woo') this.render();
   },
 
   /* ───── Comparaison INVERSE : import de l'export du site → rapport (lecture seule) ─────

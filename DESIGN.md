@@ -310,6 +310,10 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - **Puces de catégories** (`.promo-chip`) : pilule de verre, pleine `--solid` quand elle est choisie ; regroupées dans des `details.promo-group` repliables (un groupe par catégorie mère du site).
 - **Aperçu des prix** : tableau `keep-table` (reste un tableau sur téléphone), produit en ligne de tête, variantes indentées, prix normal barré + prix promo en gras. Barre d'enregistrement collante en bas (`.promo-save`, verre `--glass-strong`).
 
+### SKU introuvables sur le site (`js/woo.js`, `js/woo-commandes.js`, 2026-12-16)
+- **Encadré d'alerte** `.wooNf-alert` sous « Dernier envoi » (Synchro → Site) : verre `--glass-soft`, bord `--warn`, icône triangle + nombre de SKU, une phrase d'explication, bouton caramel « Voir et corriger » à droite (pleine largeur sur téléphone). Bord neutre et coche verte quand tous sont exclus.
+- **Fenêtre « SKU introuvables »** : puces récapitulatives par raison (`.wooNf-sum`, badges warn / info / bad), puis une fiche par SKU (`.wooNf-row`, 3 colonnes : produit + SKU · badge de raison + explication · actions ; empilées sur téléphone). Actions en `btn-ghost btn-sm` : Ouvrir la fiche / le produit (WooCommerce), Créer la fiche, copier le SKU (icône seule), Dans l'appli, Ne plus envoyer. Un SKU exclu reste listé, grisé.
+
 ### Messages éphémères (`#toast`)
 - Pilule en verre en bas de l'écran, icône d'état à gauche, disparition automatique.
 
