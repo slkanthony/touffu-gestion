@@ -332,13 +332,24 @@ const Woo = {
   /* Bouton « Forcer la mise à jour du stock » (Synchro → Site, Antho 2026-12-16) : renvoie au site le stock de TOUS les produits avec SKU,
      comme un export CSV + import WooCommerce, sans fichier. Utile après un événement ou un inventaire fait hors ligne.
      Mêmes règles que les autres envois : stock général + événement, moins les commandes du site pas encore validées ; produits exclus du site ignorés ; prix jamais touchés. */
-  async forceAll() {
+  /* Filtre du bouton (Antho 2026-12-16) : 'M' = mastication seulement (défaut : les produits artisanat ne sont pas tous sur le site),
+     'A' = artisanat seulement (fiches de la page Artisanat), 'all' = tout. Choix gardé sur cet appareil. */
+  FORCE_CATS: { M: 'Mastication', A: 'Artisanat', all: 'Tout' },
+  forceCat() { const c = localStorage.getItem('touffu_force_cat'); return this.FORCE_CATS[c] ? c : 'M'; },
+  setForceCat(c) { if (this.FORCE_CATS[c]) localStorage.setItem('touffu_force_cat', c); if (App.current === 'woo') this.render(); },
+  forceSkus(cat) {
+    return this.lines().filter(l => l.sku && (cat === 'all' || this._k(l) === cat)).map(l => l.sku);
+  },
+  async forceAll(cat) {
     if (!this._canPush()) { U.toast('Disponible en mode nuage, compte connecté.', true); return null; }
-    const items = this.stockItems(null);
-    if (!items.length) { U.toast('Aucun produit avec SKU et stock à envoyer.', true); return null; }
+    cat = this.FORCE_CATS[cat] ? cat : this.forceCat();
+    const want = cat === 'all' ? null : new Set(this.forceSkus(cat).map(s => s.toUpperCase()));
+    const items = this.stockItems(null).filter(i => !want || want.has(i.sku.toUpperCase()));
+    const what = cat === 'M' ? ' de mastication' : cat === 'A' ? ' d\'artisanat' : '';
+    if (!items.length) { U.toast(`Aucun produit${what} avec SKU et stock à envoyer.`, true); return null; }
     const res = this._reservedBySku().size;
-    const ok = await U.ask({ title: 'Forcer la mise à jour du stock du site', okLabel: `Envoyer les ${items.length} stocks`, cancelLabel: 'Annuler',
-      html: `<p style="margin:0 0 8px;">Le site WooCommerce reçoit le stock actuel de l'appli pour <b class="num">${items.length}</b> produit${items.length > 1 ? 's' : ''} et variante${items.length > 1 ? 's' : ''} (tout ce qui a un SKU), comme après un export CSV puis un import sur WooCommerce.</p>
+    const ok = await U.ask({ title: `Forcer la mise à jour du stock du site · ${this.FORCE_CATS[cat]}`, okLabel: `Envoyer les ${items.length} stocks`, cancelLabel: 'Annuler',
+      html: `<p style="margin:0 0 8px;">Le site WooCommerce reçoit le stock actuel de l'appli pour <b class="num">${items.length}</b> produit${items.length > 1 ? 's' : ''} et variante${items.length > 1 ? 's' : ''}${what} (${cat === 'all' ? 'tout ce qui a un SKU' : 'ceux qui ont un SKU'}), comme après un export CSV puis un import sur WooCommerce.</p>
         <ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;"><li>Stock compté : <b>box + stock événement</b>.</li>${res ? `<li>Les articles des commandes du site pas encore validées sont retirés (${res} SKU concerné${res > 1 ? 's' : ''}).</li>` : ''}<li>Les produits exclus du site ne sont pas envoyés.</li><li>Les prix, descriptions et images ne sont pas touchés.</li></ul>
         <p class="muted" style="margin:0;font-size:.85rem;">Un produit du site sans SKU dans l'appli garde son stock actuel.</p>` });
     if (!ok) return null;
