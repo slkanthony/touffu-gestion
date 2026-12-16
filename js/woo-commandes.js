@@ -791,7 +791,7 @@ const WooCmd = {
     const S = Store.state.settings;
     S.wooDiffere = Object.assign(this.differe(), patch);
     Store.save('settings');
-    if (App.current === 'woo' && typeof Woo !== 'undefined') Woo.render();
+    App.rerender();
   },
   toggleJour(j) { const J = this.differe().jours; this.setDiffere({ jours: J.includes(j) ? J.filter(x => x !== j) : J.concat(j) }); },
 
@@ -853,9 +853,9 @@ const WooCmd = {
   },
   _diffHtml() {
     const L = this._diff;
-    if (!L) return '<p class="muted mb0">Lecture des commandes programmées…</p>';
+    if (!L) return '';
     if (L.err) return `<p class="muted mb0">Commandes programmées indisponibles (${U.esc(L.err)}).</p>`;
-    if (!L.length) return '<p class="muted mb0">Aucune commande programmée.</p>';
+    if (!L.length) return '';
     return `<p style="margin:0 0 6px;"><b>Commandes programmées</b></p>` + L.map(r => `<div class="frow" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
       <span>n° <b>${U.esc(r.numero || r.id)}</b> → « Terminée » ${U.esc(this.quandTxt(r.a))}${r.erreur ? ` <span class="warn-txt">(dernier essai : ${U.esc(r.erreur)})</span>` : ''}</span>
       <button class="btn-ghost btn-sm fit" onclick="WooCmd.complete(${Number(r.id)}, '${U.esc(String(r.numero || r.id))}', true)" title="Passe la commande en « Terminée » sur le site maintenant (le client reçoit l'email tout de suite)">Envoyer maintenant</button>
@@ -867,19 +867,31 @@ const WooCmd = {
     U.toast('Programmation annulée : la commande reste « En cours » sur le site.');
     this._diff = null; this.chargerDifferes();
   },
-  diffCard() {
+  /* Réglage des heures d'ouverture : Paramètres → Site internet (déplacé depuis Synchro le 2026-12-16, Antho : « c'est un réglage, pas un outil de synchro ») */
+  diffSettings() {
     const r = this.differe();
-    if (this._diff === null) setTimeout(() => this.chargerDifferes(), 0);
-    return `<h2 style="margin-top:18px;">${U.icon('moon')} Commandes terminées hors des heures d'ouverture</h2>
+    return `<h3 style="margin:0 0 4px;">${U.icon('moon')} Commandes terminées hors des heures d'ouverture</h3>
       <p class="muted" style="margin:0 0 6px;">Quand tu passes une commande en « Terminée » en dehors de ces heures, le site ne le fait (et n'envoie l'email au client) qu'au début de la plage suivante. Heure de Paris.</p>
       ${U.seg([{ l: 'Programmer hors des heures', on: r.actif, js: 'WooCmd.setDiffere({ actif: true })' }, { l: 'Toujours tout de suite', on: !r.actif, js: 'WooCmd.setDiffere({ actif: false })' }], { full: true, wrap: true, label: 'Commandes terminées' })}
       ${r.actif ? `<div class="frow" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
         <label>De <select onchange="WooCmd.setDiffere({ debut: Number(this.value) })">${[...Array(24).keys()].map(h => `<option value="${h}"${h === r.debut ? ' selected' : ''}>${h} h</option>`).join('')}</select></label>
         <label>à <select onchange="WooCmd.setDiffere({ fin: Number(this.value) })">${[...Array(24).keys()].map(h => h + 1).map(h => `<option value="${h}"${h === r.fin ? ' selected' : ''}>${h} h</option>`).join('')}</select></label>
       </div>
-      <div style="margin-top:8px;">${U.seg([1, 2, 3, 4, 5, 6, 0].map(j => ({ l: this.JOURS[j], on: r.jours.includes(j), js: `WooCmd.toggleJour(${j})` })), { cols: 7, label: 'Jours ouverts' })}</div>
-      <p class="muted help" style="margin-top:4px;">Ouvert : ${U.esc(this.plageTxt(r))}. Une commande validée en dehors passe en « Terminée » à ${r.debut} h le jour ouvert suivant.</p>` : ''}
-      <div id="wooDiffList" style="margin-top:8px;">${this._diffHtml()}</div>`;
+      <div class="woo-jours" style="margin-top:8px;">${U.seg([1, 2, 3, 4, 5, 6, 0].map(j => ({ l: this.JOURS[j], on: r.jours.includes(j), js: `WooCmd.toggleJour(${j})` })), { full: true, cols: 7, label: 'Jours ouverts' })}</div>
+      <p class="muted help mb0" style="margin-top:4px;">Ouvert : ${U.esc(this.plageTxt(r))}. Une commande validée en dehors passe en « Terminée » à ${r.debut} h le jour ouvert suivant. Les commandes programmées se gèrent dans Synchro → Site.</p>` : ''}`;
+  },
+  /* Bloc complet de Paramètres → Site internet : heures d'ouverture + stock après une vente */
+  settingsHtml() {
+    return `${this.diffSettings()}
+      <h3 style="margin:18px 0 4px;">${U.icon('package')} Stock de l'appli → site</h3>
+      <p class="muted" style="margin:0 0 6px;">Après chaque vente directe ou retour d'événement :</p>
+      ${U.seg(Woo.STOCK_MODES.map(([k, l]) => ({ l, on: Woo.stockMode() === k, js: `Woo.setStockMode('${k}')` })), { full: true, wrap: true, label: 'Stock du site après une vente' })}
+      <p class="muted help mb0" style="margin-top:4px;">Le site retrouve chaque produit par son <b>SKU</b> et reçoit le stock de l'appli, moins les articles des commandes du site pas encore validées. Les ventes en ligne n'envoient rien : le site a déjà retiré son stock. Pour tout renvoyer d'un coup : Synchro → Site → « Forcer la mise à jour du stock ».</p>`;
+  },
+  /* Commandes programmées, dans Synchro → Site (outil : envoyer maintenant / annuler). Rien d'affiché quand la liste est vide. */
+  diffCard() {
+    if (this._diff === null) setTimeout(() => this.chargerDifferes(), 0);
+    return `<div id="wooDiffList" style="margin-top:12px;">${this._diffHtml()}</div>`;
   },
 
   /* Petit encart pour la page Synchro */
@@ -896,11 +908,11 @@ const WooCmd = {
         <button class="btn-cta btn-sm fit" onclick="App.go('paniers')">Voir les paniers en attente</button>
       </div>
       ${this.diffCard()}
-      <h2 style="margin-top:18px;">📦 Stock de l'appli → site</h2>
-      <p class="muted" style="margin:0 0 6px;">Après chaque vente directe ou retour d'événement :</p>
-      ${U.seg(Woo.STOCK_MODES.map(([k, l]) => ({ l, on: Woo.stockMode() === k, js: `Woo.setStockMode('${k}')` })), { label: 'Stock du site après une vente' })}
-      <p class="muted help mb0" style="margin-top:4px;">Le site retrouve chaque produit par son <b>SKU</b> et reçoit le stock de l'appli, moins les articles des commandes du site pas encore validées. Les ventes en ligne n'envoient rien : le site a déjà retiré son stock. Bouton <b>« 🌐 Envoyer le stock au site »</b> plus bas pour tout renvoyer d'un coup.</p>
-      ${Woo.lastPush ? (Woo.lastPush.err ? `<p class="warn-txt mb0">⚠️ Dernier envoi échoué (${U.frDateTime(Woo.lastPush.at)}) : ${U.esc(Woo.lastPush.err)}.</p>` : `<p class="muted mb0">Dernier envoi : ${U.frDateTime(Woo.lastPush.at)} — ${Woo.lastPush.updated.length} modifié(s), ${Woo.lastPush.unchanged.length} déjà juste(s)${Woo.lastPush.notFound.length ? `, ${Woo.lastPush.notFound.length} SKU introuvable(s) : ${U.esc(Woo.lastPush.notFound.join(', '))}` : ''}.</p>`) : ''}
+      <h2 style="margin-top:18px;">${U.icon('refresh-cw')} Stock du site</h2>
+      <p class="muted" style="margin:0 0 6px;">Après un événement ou un inventaire : renvoie d'un coup le stock de l'appli pour <b>tous</b> les produits avec SKU, sans passer par l'export et l'import. Les prix ne sont pas touchés.</p>
+      ${Woo._canPush() ? `<button class="btn-cta btn-sm fit" onclick="Woo.forceAll()" title="Envoie au site WooCommerce le stock actuel (box + événement, moins les commandes du site en attente) de chaque produit et variante qui a un SKU">${U.icon('globe')} Forcer la mise à jour du stock</button>` : '<p class="muted mb0">Disponible en mode nuage, compte connecté.</p>'}
+      <p class="muted mb0" style="margin-top:8px;font-size:.85rem;">Réglages (stock après une vente, commandes terminées hors des heures d'ouverture) : <a href="#/params" onclick="event.preventDefault();Params._wooOpen=true;App.go('params')">Paramètres → Site internet</a>.</p>
+      ${Woo.lastPush ? (Woo.lastPush.err ? `<p class="warn-txt mb0">⚠️ Dernier envoi échoué (${U.frDateTime(Woo.lastPush.at)}) : ${U.esc(Woo.lastPush.err)}.</p>` : `<p class="muted mb0">Dernier envoi : ${U.frDateTime(Woo.lastPush.at)} — ${Woo.lastPush.updated.length} modifié(s), ${Woo.lastPush.unchanged.length} déjà juste(s)${(Woo.lastPush.errors || []).length ? `, <span class="warn-txt">${Woo.lastPush.errors.length} refusé(s) : relance le bouton</span>` : ''}${Woo.lastPush.notFound.length ? `, ${Woo.lastPush.notFound.length} SKU introuvable(s) : ${U.esc(Woo.lastPush.notFound.join(', '))}` : ''}.</p>`) : ''}
       </div>`;
   }
 };
