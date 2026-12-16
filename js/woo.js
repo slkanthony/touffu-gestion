@@ -443,6 +443,33 @@ const Woo = {
     Store.save('settings');
     this.render();
   },
+  _reactivateAll() {
+    Store.state.settings.wooExclude = [];
+    Store.save('settings');
+    this.render();
+  },
+  _renderExcludedCard() {
+    const excl = Store.state.settings.wooExclude || [];
+    if (!excl.length) return '';
+    const all = this.lines();
+    const rows = excl.map((sku, i) => {
+      const l = all.find(x => x.sku === sku);
+      const name = l ? U.esc(l.name) : '<span class="muted">(produit inconnu)</span>';
+      const skuJs = String(sku).replace(/'/g, "\\'");
+      return `<div class="frow" style="align-items:center;gap:10px;padding:6px 0;${i < excl.length - 1 ? 'border-bottom:1px solid var(--border);' : ''}">
+        <div style="flex:1;min-width:0;"><b>${name}</b> <span class="sku-txt">${U.esc(sku)}</span></div>
+        <button type="button" class="btn-ghost btn-sm" style="flex:0 0 auto;" onclick="Woo.toggleExclude('${skuJs}')">↩ Réactiver</button>
+      </div>`;
+    });
+    return `<div class="card" style="border-left:3px solid var(--alerte);">
+      <div class="frow" style="align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
+        <h2 style="margin:0;flex:1;">🚫 ${excl.length} produit${excl.length > 1 ? 's' : ''} exclu${excl.length > 1 ? 's' : ''} de l'envoi au site</h2>
+        ${excl.length > 1 ? `<button type="button" class="btn-ghost btn-sm" onclick="Woo._reactivateAll()">↩ Tout réactiver</button>` : ''}
+      </div>
+      <p class="muted" style="margin:0 0 8px;">Ces produits ne sont jamais envoyés au site (ni en CSV, ni en push direct). Clique <b>↩ Réactiver</b> pour les réintégrer dès le prochain envoi.</p>
+      ${rows.join('')}
+    </div>`;
+  },
 
   /* ───── SKU INTROUVABLES après un envoi de stock (Antho 2026-12-16 : « la liste d'erreurs n'est pas très visible, et on ne voit
      ni la raison ni comment corriger ») ─────
@@ -1829,6 +1856,8 @@ const Woo = {
       </div>
 
 ` : ''}
+
+      ${this.tab === 'export' ? this._renderExcludedCard() : ''}
 
       ${this.tab === 'site' ? `      <div class="card">
         <h2>🔄 Comparer avec le site (import)</h2>
