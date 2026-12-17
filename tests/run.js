@@ -1687,7 +1687,50 @@ async function t61() {
   eq('61i dernier envoi relu après rechargement', run(`Woo.lastPushInfo().notFound`), ['MERLAN']);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 62. PANIER SUR MESURE : RÉPONSES DU QUESTIONNAIRE → FICHE DU CHIEN (2026-12-17) ══════════
+   À l'arrivée d'une commande du site, les réponses (race, date de naissance, poids, allergies, destruction, poils…) remplissent
+   les cases VIDES du chien du client (jamais écrasées). Chien choisi : même nom, sinon même race, sinon le seul chien, sinon un nouveau chien. */
+async function t62() {
+reset();
+run(`Store.state.clients = [{ id: 'c1', name: 'Paul Durand', phone: '', email: 'paul@exemple.test', note: '', dogs: [{ id: 'd1', name: 'Odin', breed: '', breeds: [], birth: '', gabarit: '', chew: '', meats: {}, allergies: 'poulet', health: '', food: '', hair: '', odor: '', fat: '', note: '' }] }];`);
+const q = (extra) => [{ k: 'Taille box', v: 'M' }, { k: 'Race de ton poilu', v: 'Bouledogue anglais' }, { k: 'Date de naissance de ton poilu', v: '31/12/2018' },
+  { k: 'Poids de ton poilu', v: '12,5 kg' }, { k: 'Allergies connues', v: 'bœuf' }, { k: 'Ton poilu a-t-il déjà mastiqué ?', v: 'Oui' },
+  { k: 'Problème de destruction ?', v: 'Oui' }, { k: 'Problème de solitude ?', v: 'Non' }, { k: 'Les produits avec poils te dérangent-ils ?', v: 'Oui' }].concat(extra || []);
+sandbox.__oq = { id: 901, number: '4001', status: 'processing', billing: { first_name: 'Paul', last_name: 'Durand', email: 'paul@exemple.test' }, shipping: {},
+  items: [{ name: 'Le panier sur mesure', sku: 'PANIER-SUR-MESURE', qty: 1, subtotal: 40, total: 40, meta: q() }] };
+let rq = run(`WooCmd.toBasket(__oq)`);
+let dq = run(`Store.state.clients[0].dogs`);
+eq('62a un seul chien : complété, pas de nouveau chien', dq.length, 1);
+eq('62a race reconnue (liste des races) et date au format ISO', [dq[0].breeds, dq[0].breed, dq[0].birth], [['bouledogue-anglais'], 'Bouledogue anglais', '2018-12-31']);
+eq('62a gabarit d\'après le poids (12,5 kg → moyen), poids gardé', [dq[0].gabarit, dq[0].weight], ['moyen', 12.5]);
+eq('62b allergie déjà saisie jamais écrasée', dq[0].allergies, 'poulet');
+eq('62b destruction oui → gros destructeur ; poils « dérangent » oui → non', [dq[0].chew, dq[0].hair], ['gros', 'non']);
+eq('62c autres réponses gardées dans la note du chien', /n° 4001/.test(dq[0].note) && /solitude/i.test(dq[0].note) && /déjà mastiqué/i.test(dq[0].note), true);
+eq('62c commande : ce qui a été repris est signalé', /Fiche de Odin \(race.*complétée/.test(rq.rec.note), true);
+/* Même commande relue : la note du chien n'est pas doublée */
+run(`WooCmd.fillDogs(Store.state.clients[0], WooCmd.toBasket(__oq).rec)`);
+eq('62d pas de doublon dans la note', (run(`Store.state.clients[0].dogs[0].note`).match(/n° 4001/g) || []).length, 1);
+/* Deux chiens, autre race, nom donné : nouveau chien ; « aucune » allergie = case laissée vide ; date AAAA-MM-JJ ; croisé reconnu */
+run(`Store.state.clients[0].dogs.push({ id: 'd2', name: 'Lune', breed: 'Labrador retriever', breeds: ['labrador-retriever'], birth: '', gabarit: '', chew: '', meats: {}, allergies: '', hair: '', note: '' });`);
+sandbox.__oq2 = Object.assign({}, sandbox.__oq, { id: 902, number: '4002', items: [{ name: 'Le panier sur mesure', sku: 'PANIER-SUR-MESURE', qty: 1, total: 40,
+  meta: [{ k: 'Prénom de ton poilu', v: 'Pixel' }, { k: 'Race de ton poilu', v: 'Croisé berger australien x border collie' }, { k: 'Date de naissance de ton poilu', v: '2023-05-02' }, { k: 'Allergies connues', v: 'Aucune' }, { k: 'Problème de destruction ?', v: 'Non' }] }] });
+run(`WooCmd.toBasket(__oq2)`);
+dq = run(`Store.state.clients[0].dogs`);
+eq('62e nouveau chien créé avec son nom', [dq.length, dq[2] && dq[2].name], [3, 'Pixel']);
+eq('62e croisé : deux races, gabarit de la race', [dq[2].breeds, dq[2].gabarit], [['berger-australien', 'border-collie'], 'moyen']);
+eq('62e « aucune » allergie : vide ; destruction non : mâcheur non deviné', [dq[2].allergies, dq[2].chew, dq[2].birth], ['', '', '2023-05-02']);
+/* Le chien du même nom est retrouvé (Lune), même avec plusieurs chiens */
+sandbox.__oq3 = Object.assign({}, sandbox.__oq, { id: 903, number: '4003', items: [{ name: 'Le panier sur mesure', sku: 'X', qty: 1, total: 40, meta: [{ k: 'Nom de ton poilu', v: 'lune' }, { k: 'Poids de ton poilu', v: '30' }] }] });
+run(`WooCmd.toBasket(__oq3)`);
+dq = run(`Store.state.clients[0].dogs`);
+eq('62f chien retrouvé par son nom, gabarit grand (30 kg)', [dq.length, dq[1].gabarit, dq[1].weight], [3, 'grand', 30]);
+/* Commande sans questionnaire de chien : rien ne bouge */
+sandbox.__oq4 = Object.assign({}, sandbox.__oq, { id: 904, number: '4004', items: [{ name: 'Longe', sku: 'L', qty: 1, total: 10, meta: [{ k: 'Couleur', v: 'Rouge' }] }] });
+run(`WooCmd.toBasket(__oq4)`);
+eq('62g commande sans questions sur le chien : aucun chien ajouté', run(`Store.state.clients[0].dogs.length`), 3);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

@@ -135,7 +135,97 @@ const WooCmd = {
     if (shipLine && shipLine.method) notes.push('Livraison : ' + shipLine.method + '.');
     if (o.note) notes.push('Note du client : ' + o.note);
     rec.note = notes.join(' ');
+    if (client) this.fillDogs(client, rec);
     return { rec, client, missing: this.missingLines(rec).map(i => (o.items || [])[i]) };
+  },
+
+  /* ---------- 🐕 Panier sur mesure : réponses du questionnaire → fiche du chien (Antho 2026-12-17, « tout automatique ») ----------
+     Chaque bloc de réponses (celles de la commande, puis celles de chaque article) qui parle du chien (race, naissance ou poids)
+     remplit les cases VIDES d'un chien du client — jamais écrasées. Chien : même nom, sinon même race, sinon le seul chien, sinon un nouveau chien.
+     Les réponses sans case (solitude, déjà mastiqué…) vont dans la note du chien, une fois par commande. Renvoie les noms des chiens complétés. */
+  _Q: [
+    ['name', /^(nom|prenom)\b.*(poilu|chien|toutou|loulou)|^(nom|prenom) du chien/],
+    ['breed', /\brace\b/],
+    ['birth', /naissance|\bne le\b|\bnee? le\b/],
+    ['weight', /\bpoids\b/],
+    ['allergies', /allerg|intoleran/],
+    ['chew', /destruct|destructeur/],
+    ['hair', /\bpoils?\b/],
+    ['odor', /odeur/],
+    ['fat', /\bgras\b/]
+  ],
+  _qKind(k) { const n = this._nk(k); const q = this._Q.find(([, re]) => re.test(n)); return q ? q[0] : ''; },
+  _yes(v) { const n = this._nk(v); return /^(oui|yes|o)\b/.test(n) ? true : /^(non|no|n)\b/.test(n) ? false : null; },
+  _isoDate(v) {
+    const t = String(v || '').trim();
+    let m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+    m = t.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    m = t.match(/^(\d{1,2})[\/.\-](\d{4})$/); if (m) return `${m[2]}-${m[1].padStart(2, '0')}-01`;
+    m = t.match(/^(\d{4})$/); if (m) return `${m[1]}-01-01`;
+    return '';
+  },
+  /* Texte de race (« Croisé berger australien x border collie ») → identifiants de la liste des races */
+  _breedIds(txt) {
+    const all = Races.list().map(r => ({ id: r.id, n: this._nk(r.name) }));
+    const parts = this._nk(txt).replace(/\bcroisee?s?\b/g, ' , ').split(/\s+x\s+|\s*,\s*|\s+et\s+|\s+avec\s+/).map(x => x.trim()).filter(x => x.length >= 3);
+    const ids = [];
+    parts.forEach(p => {
+      const r = all.find(x => x.n === p)
+        || all.filter(x => x.n.startsWith(p + ' ')).sort((a, b) => a.n.length - b.n.length)[0]
+        || all.filter(x => (' ' + p + ' ').includes(' ' + x.n + ' ')).sort((a, b) => b.n.length - a.n.length)[0];
+      if (r && !ids.includes(r.id)) ids.push(r.id);
+    });
+    return ids;
+  },
+  fillDogs(client, rec) {
+    if (!client || !rec || !rec.woo || typeof Races === 'undefined') return [];
+    const w = rec.woo, blocks = [w.meta || [], ...(w.lines || []).map(l => l.meta || [])], done = [], num = String(w.number || w.id || '');
+    blocks.forEach(meta => {
+      const a = {}, extra = [];
+      meta.forEach(x => { const k = this._qKind(x.k); if (k && !(k in a)) a[k] = String(x.v || '').trim(); else if (!k && this._yes(x.v) !== null && /\?\s*$/.test(x.k)) extra.push(x); });
+      if (!a.breed && !a.birth && !a.weight) return;   // pas un questionnaire sur le chien
+      client.dogs = Array.isArray(client.dogs) ? client.dogs : [];
+      const ids = a.breed ? this._breedIds(a.breed) : [];
+      const nm = this._nk(a.name);
+      let d = (nm && client.dogs.find(x => this._nk(x.name) === nm))
+        || (!nm && ids.length && client.dogs.find(x => { const o = Races.ofDog(x).map(r => r.id); return o.length && ids.every(i => o.includes(i)); }))
+        || (!nm && client.dogs.length === 1 && (!ids.length || !Races.ofDog(client.dogs[0]).length) ? client.dogs[0] : null);
+      if (!d) {
+        d = { id: U.uid(), name: '', breed: '', breeds: [], birth: '', gabarit: '', chew: '', meats: {}, allergies: '', health: '', food: '', hair: '', odor: '', fat: '', energy: '', glouton: '', choke: '', teeth: '', body: '', liked: '', note: '' };
+        client.dogs.push(d);
+      }
+      const empty = k => !String(d[k] == null ? '' : d[k]).trim(), got = [];
+      const set = (k, v, lbl) => { if (v !== '' && v != null && empty(k)) { d[k] = v; got.push(lbl); } };
+      set('name', a.name, 'nom');
+      if (a.breed && !Races.ofDog(d).length && empty('breed')) {
+        if (ids.length) { d.breeds = ids; const pf = Races.profile(d); d.breed = pf ? pf.names.join(' × ') : a.breed; } else d.breed = a.breed;
+        got.push('race');
+      }
+      set('birth', this._isoDate(a.birth), 'naissance');
+      const kg = a.weight ? U.num(String(a.weight).replace(',', '.').replace(/[^\d.]/g, '')) : 0;
+      if (kg > 0 && kg < 150) set('weight', kg, 'poids');
+      const gab = kg > 0 ? (kg < 10 ? 'petit' : kg < 25 ? 'moyen' : 'grand') : ((Races.profile(d) || {}).gabarit || '');
+      set('gabarit', gab, 'gabarit');
+      if (a.allergies && !/^(aucune?s?|non|rien|pas d|ras|neant|0)\b/.test(this._nk(a.allergies))) set('allergies', a.allergies, 'allergies');
+      if (a.chew && this._yes(a.chew) === true) set('chew', 'gros', 'mâcheur');
+      ['hair', 'odor', 'fat'].forEach(k => {
+        if (!a[k]) return;
+        const y = this._yes(a[k]); if (y === null) return;
+        const q = meta.find(x => this._qKind(x.k) === k), bad = /derang|gene|pas aime|deteste/.test(this._nk(q && q.k));   // « … te dérangent-ils ? » : oui = ça le dérange
+        set(k, (bad ? !y : y) ? 'ok' : 'non', k === 'hair' ? 'poils' : k === 'odor' ? 'odeurs' : 'gras');
+      });
+      const tag = 'Questionnaire commande n° ' + num;
+      if (extra.length && !String(d.note || '').includes(tag)) {
+        d.note = [String(d.note || '').trim(), tag + ' : ' + extra.map(x => x.k.replace(/\s*\?\s*$/, '') + ' ' + this._nk(x.v)).join(' · ')].filter(Boolean).join('\n');
+        got.push('note');
+      }
+      if (got.length) done.push(`${d.name || 'son chien'} (${got.join(', ')})`);
+    });
+    if (done.length) {
+      const msg = '🐕 Fiche de ' + done.join(', ') + ' complétée depuis le questionnaire.';
+      if (!String(rec.note || '').includes(msg)) rec.note = [String(rec.note || '').trim(), msg].filter(Boolean).join(' ');
+    }
+    return done;
   },
 
   /* ---------- Lignes de la commande : stock, panier personnalisé, ou à associer (Antho 2026-12-09) ---------- */
