@@ -1,6 +1,6 @@
 /* ═══════════ Clients & chiens (2026-09-30) ═══════════
    Store.state.clients = [{id, name, phone, email, address, postcode, city, country, note, dogs:[{id, name, breed, birth, gabarit, chew, meats:{<viande>:'like'|'avoid'},
-   allergies, health, food, hair, odor, fat, liked, note, tried:[{id, name, event, verdict:'like'|'avoid'|''}]}]}]
+   allergies, health, food, hair, odor, fat, liked, note, weight (kg, questionnaire du site 2026-12-17), tried:[{id, name, event, verdict:'like'|'avoid'|''}]}]}]
    Le lien avec les ventes se fait par le NOM (sale.customerName, casse/espaces ignorés) : renommer un client met à jour ses ventes.
    Affiché dans Statistiques → 👤 Clients (admin seulement : données personnelles). */
 const Clients = {
@@ -449,6 +449,7 @@ const Clients = {
       <div class="grid c4">
         ${inp('name', 'Nom', 'Rex')}${this._breedUI(c, d)}
         <div class="fg"><label>Date de naissance</label><input ${ro} type="date" value="${U.esc(d.birth || '')}" onchange="Clients.setDog('${c.id}','${d.id}','birth',this.value)"></div>
+        <div class="fg"><label>Poids (kg)</label><input ${ro} type="text" inputmode="decimal" class="num" value="${d.weight ? U.esc(String(d.weight).replace('.', ',')) : ''}" placeholder="ex : 12" onchange="Clients.setDog('${c.id}','${d.id}','weight',U.num(String(this.value).replace(',', '.')) || '')"></div>
         <div class="fg"><label>Gabarit</label>${this._sel(c.id, d.id, 'gabarit', d.gabarit, [['', '—'], ['petit', 'Petit'], ['moyen', 'Moyen'], ['grand', 'Grand']])}</div>
         <div class="fg"><label>Mâcheur</label>${this._sel(c.id, d.id, 'chew', d.chew, [['', '—'], ['doux', 'Doux'], ['moyen', 'Moyen'], ['gros', 'Gros destructeur']])}</div>
         <div class="fg"><label>Produits avec poils</label>${this._sel(c.id, d.id, 'hair', d.hair, yn)}</div>
