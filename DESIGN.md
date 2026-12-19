@@ -250,6 +250,8 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 ### Modales
 - Panneau en verre plus opaque, rayon 20–24px, fond de page flouté derrière, apparition en fondu + léger zoom (≈ 200 ms).
 - Actions en bas à droite : secondaire puis principal.
+- **La rangée « Fermer / Valider » est toujours visible** (audit 2026-12-19, Antho : « fenêtres pas visibles ») : `.modal > .actions` est collée en bas de la fenêtre (`position: sticky`, fond opaque), sur ordinateur comme sur téléphone ; seul le contenu défile. Sur téléphone la rangée peut passer sur plusieurs lignes (`flex-wrap`) : jamais 3 boutons sur une ligne qui sort de l'écran. Les gros tableaux d'une fenêtre (devis à partager) se resserrent sur téléphone au lieu de déborder.
+- **Audit des fenêtres et menus** : parcours Playwright (données fictives, config.js interceptée, ordinateur 1280 / tablette 900 / téléphone 390) qui ouvre chaque bouton et vérifie que la fenêtre, ses boutons et chaque panneau de menu (`.nsel-panel`, `.multiselect-panel`, `.ac-list`, `.dsel-panel`, cloche) restent dans l'écran et ne sont recouverts par rien. À refaire après toute nouvelle fenêtre ; ouvrir les plis (`details.fold`) avant, sinon les menus cachés donnent de faux défauts.
 
 ### Cloche des notifications (`Notif`, `js/ui-glass.js`)
 - Chaque ligne a deux petites actions au survol (toujours visibles sur téléphone) : ☆ épingler en tête (groupe « Épinglées ») et × masquer ; pied du panneau : « Tout masquer » / « Réafficher les masquées ». Mémorisé sur l'appareil (`touffu_notifPinned`, `touffu_notifHidden`).
