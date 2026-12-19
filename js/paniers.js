@@ -1749,6 +1749,12 @@ const Paniers = {
     if (e) e.stopPropagation();
     const m = document.getElementById('pan_sharemenu'); if (!m) return;
     m.style.display = m.style.display === 'none' ? 'block' : 'none';
+    if (m.style.display === 'block') {   // jamais coupé par le bord de l'écran (téléphone) : on le recale à l'intérieur
+      m.style.transform = '';
+      const r = m.getBoundingClientRect(), vw = document.documentElement.clientWidth, mg = 8;
+      const dx = r.right > vw - mg ? (vw - mg) - r.right : (r.left < mg ? mg - r.left : 0);
+      if (dx) m.style.transform = `translateX(${Math.round(dx)}px)`;
+    }
     if (!this._menuBound) {
       this._menuBound = true;
       document.addEventListener('click', ev => { const mm = document.getElementById('pan_sharemenu'); if (mm && mm.style.display !== 'none' && !mm.contains(ev.target)) mm.style.display = 'none'; });
@@ -2426,7 +2432,7 @@ const Paniers = {
           ${this.basket.length ? `<div class="pan-actions" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center;">
             <div style="position:relative;display:inline-block;">
               <button class="btn-ghost btn-sm" onclick="Paniers.toggleShareMenu(event)" title="Copier ou enregistrer l'image du devis, copier le texte, régler ce qui s'affiche">📤 Partager ▾</button>
-              <div id="pan_sharemenu" style="display:none;position:absolute;right:0;top:100%;margin-top:4px;z-index:60;min-width:220px;background:var(--card-bg);border:1px solid var(--card-border);border-radius:10px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.4);">
+              <div id="pan_sharemenu" style="display:none;position:absolute;left:0;top:100%;margin-top:4px;z-index:60;min-width:220px;max-width:calc(100vw - 16px);background:var(--card-bg);border:1px solid var(--card-border);border-radius:10px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.4);">
                 <button class="btn-ghost btn-sm" style="display:block;width:100%;text-align:left;margin:2px 0;" onclick="Paniers.menuDo('shareImage','copy')" title="Copie l'image du devis (avec son n°)">🖼️ Copier l'image</button>
                 <button class="btn-ghost btn-sm" style="display:block;width:100%;text-align:left;margin:2px 0;" onclick="Paniers.menuDo('shareImage','save')">⬇ Enregistrer l'image</button>
                 <button class="btn-ghost btn-sm" style="display:block;width:100%;text-align:left;margin:2px 0;" onclick="U.toggleImgTheme('quote',this)" title="Clique pour passer l'image en mode jour (fond blanc) ou nuit (couleurs de l'appli)">${U.imgThemeLabel('quote')}</button>
