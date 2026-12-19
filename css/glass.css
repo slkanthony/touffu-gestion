@@ -254,6 +254,13 @@
   box-shadow: var(--glass-shadow), 0 30px 80px -30px rgba(0, 0, 0, .6); padding: 24px; animation: pop .22s var(--ease);
 }
 @keyframes pop { from { opacity: 0; transform: scale(.97) translateY(6px); } }
+/* Fenêtres longues sur ordinateur (audit 2026-12-19, Antho : « fenêtres pas visibles ») : la rangée « Fermer / Valider » reste collée en bas de la fenêtre,
+   on n'a plus à faire défiler pour la retrouver. Même principe que sur téléphone (bloc « 5. Fenêtres » plus bas, qui reprend la main ≤ 860 px). */
+:root[data-theme] .modal { padding-bottom: 0; }
+:root[data-theme] .modal > .actions {
+  position: sticky; bottom: 0; z-index: 2; margin: 16px -24px 0; padding: 12px 24px 16px;
+  background: var(--creme); border-top: 1px solid var(--line);
+}
 :root[data-theme] .login-wrap { background: transparent; }
 :root[data-theme] .login-card {
   background: var(--glass-shine), var(--glass-strong); border: 1px solid var(--glass-border); border-radius: var(--radius-lg); box-shadow: var(--glass-shadow);
@@ -493,10 +500,16 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   :root[data-theme] .modal h2 { font-size: 1.15rem; padding-right: 4px; }
   :root[data-theme] .modal > .actions {
     position: sticky; bottom: 0; z-index: 2; margin: 16px -16px 0; padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
-    background: var(--creme); border-top: 1px solid var(--line); flex-wrap: nowrap;
+    background: var(--creme); border-top: 1px solid var(--line); flex-wrap: wrap;   /* wrap : 3 boutons (ex. Revente pro « Créer les images / Fermer / Copier ») sortaient de l'écran à gauche (audit 2026-12-19) */
   }
-  :root[data-theme] .modal > .actions > button { flex: 1 1 0; min-height: 48px; }
+  :root[data-theme] .modal > .actions > button { flex: 1 1 auto; min-width: 0; min-height: 48px; }
   :root[data-theme] .modal.ask-modal { padding-bottom: 0; }
+  /* Fenêtre « tableau » (Revente pro) : beaucoup de boutons → rangée compacte pour laisser de la place au tableau */
+  :root[data-theme] .modal.qt-xl > .actions { gap: 6px; padding-top: 8px; margin-top: 8px; }
+  :root[data-theme] .modal.qt-xl > .actions > button { min-height: 40px; padding: 6px 12px; font-size: .85rem; }
+  /* Aperçu du devis à partager (#pan_share) : le tableau à 5 colonnes dépassait de 7 px et coupait la colonne « Sous-total » */
+  #pan_share table :is(th, td) { padding-left: 5px !important; padding-right: 5px !important; font-size: .9rem; }
+  #pan_share table th { font-size: .7rem; letter-spacing: 0; }
 
   /* 6. Boutons « haut / bas de page » : seulement « remonter », petit, dans le coin, sans masquer les champs */
   .scroll-fab { right: 12px; bottom: calc(16px + env(safe-area-inset-bottom)); }
