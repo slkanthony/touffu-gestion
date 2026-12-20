@@ -171,3 +171,7 @@
 }
 .inv-lotpick:has(input:checked) { border-color: var(--caramel); }
 .inv-lotpick input { flex: 0 0 auto; margin: 0; }
+
+/* ---------- Listing avant « Envoyer au site » (2026-12-20) ---------- */
+.inv-chg .inv-sku { display: block; font-size: .78rem; }
+.inv-chg .inv-pack { margin-left: 4px; vertical-align: 1px; }

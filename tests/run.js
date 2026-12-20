@@ -1067,6 +1067,14 @@ async function t44() {
   const r2 = run(`Inventaire.commit()`);
   eq('44d quantité juste : pas d\'ajustement, ligne comptée', [r2.changes, run(`Store.state.stockM[1].variants[0].lots[0].lastInvG > 0`)], [0, true]);
   eq('44d liste d\'envoi cumulée', run(`Store.state.inventory.inventoryWoo`), ['ORE-1', 'ORE-3', 'TRA-1']);
+  /* 44d2 (Antho 2026-12-20) Avant « Envoyer au site » : le listing des produits qui partent, avec la raison de l'écart entre lignes validées et SKU envoyés. */
+  const rep = run(`Inventaire.siteReport(['ORE-1', 'ORE-3', 'TRA-1'])`);
+  eq('44d2 listing : produit, variante, SKU, lot sans stock propre', rep.rows.map(x => [x.name, x.sku, x.pack]), [['Oreille', 'ORE-1', false], ['Oreille', 'ORE-3', true], ['Trachée', 'TRA-1', false]]);
+  eq('44d2 stock envoyé : le lot de 3 = stock de l\'oreille ÷ 3', rep.rows.map(x => x.stock), [5, 1, 10]);
+  eq('44d2 compte : 2 variantes comptées + 1 lot qui suit', [rep.main, rep.packs, rep.skipped.length], [2, 1, 0]);
+  run(`Store.state.settings.wooExclude = ['TRA-1']`);
+  eq('44d2 SKU sorti du site depuis : signalé, pas envoyé', run(`(r => [r.rows.length, r.skipped])(Inventaire.siteReport(['ORE-1', 'ORE-3', 'TRA-1']))`), [2, ['TRA-1']]);
+  run(`delete Store.state.settings.wooExclude`);
   /* 44e Saisie effacée : la ligne redevient « à compter ». */
   run(`Inventaire.setQty('bv:bl', '4'); Inventaire.setQty('bv:bl', '');`);
   eq('44e champ vidé = pas compté', run(`Inventaire._draft.touched.size`), 0);

@@ -776,7 +776,8 @@ const Inventaire = {
     const start = this._roundStart();
     const startStr = new Date(start).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' });
     const nSet  = d.touched.size;
-    const pend  = (Store.state.inventory.inventoryWoo || []).length;
+    const pendL = Store.state.inventory.inventoryWoo || [];
+    const pend  = pendL.length && Woo._canPush() ? this.siteReport(pendL).rows.length : 0;   // le nombre du bouton = le nombre de produits du listing
 
     // Groupes : par emplacement (stock événement) ou par type de viande (box)
     const groups = new Map();
@@ -1258,29 +1259,70 @@ const Inventaire = {
 
   /* ───── Envoi au site : uniquement les produits comptés ───── */
 
+  /* Listing de ce qui part au site (Antho 2026-12-20 : « 89 en validé, il me propose d'en envoyer 92 : énumère-moi les produits ») :
+     une ligne par SKU, avec le stock envoyé. L'écart vient des lots sans stock propre (lot de 3…) qui suivent leur variante,
+     et des comptages précédents pas encore envoyés ; plusieurs lots d'une même variante ne font qu'un SKU. */
+  siteReport(skus) {
+    const up = s => String(s || '').trim().toUpperCase();
+    const want = [...new Set((skus || []).map(up).filter(Boolean))];
+    const items = Woo.stockItems(want);
+    const info = new Map();
+    Store.state.stockM.forEach(p => (p.variants || []).forEach(v => { const k = up(v.sku); if (k && !info.has(k)) info.set(k, { p, v }); }));
+    const names = new Map(Woo.lines().map(l => [up(l.sku), l.name]));
+    const rows = items.map(i => {
+      const K = up(i.sku), x = info.get(K);
+      return { sku: i.sku, stock: i.stock, name: x ? x.p.name : (names.get(K) || i.sku), variant: x ? Pricing.labelVariant(x.v) : '',
+               pack: !!(x && Stock.isVirtual(x.p, x.v)), extra: !want.includes(K) };
+    }).sort((a, b) => a.name.localeCompare(b.name, 'fr') || (a.pack - b.pack) || a.variant.localeCompare(b.variant, 'fr', { numeric: true }));
+    const sent = new Set(rows.map(r => up(r.sku)));
+    return { rows, main: rows.filter(r => !r.pack).length, packs: rows.filter(r => r.pack).length, skipped: want.filter(k => !sent.has(k)) };
+  },
+
+  _siteListHtml(rep) {
+    const rows = rep.rows.map(r => `<div class="inv-chg">
+        <span>${U.esc(r.name)}${r.variant ? ' · ' + U.esc(r.variant) : ''}${r.pack ? ' <span class="badge info inv-pack" title="Lot sans stock propre : son stock sur le site se calcule sur celui de sa variante">lot, stock commun</span>' : ''}
+          <span class="muted inv-sku">${U.esc(r.sku)}</span></span>
+        <span class="muted">stock</span><b class="num">${r.stock}</b>
+      </div>`).join('');
+    const why = [`<b>${rep.main}</b> variante${rep.main > 1 ? 's' : ''} comptée${rep.main > 1 ? 's' : ''}`];
+    if (rep.packs) why.push(`<b>${rep.packs}</b> lot${rep.packs > 1 ? 's' : ''} sans stock propre (lot de 2, de 5…) qui prenne${rep.packs > 1 ? 'nt' : ''} leur stock sur ces variantes`);
+    return `<p style="margin:0 0 8px;">Le site WooCommerce recevra le stock de <b>${rep.rows.length}</b> produit${rep.rows.length > 1 ? 's' : ''} : ${why.join(' + ')}.</p>
+      <div class="inv-chg-list">${rows}</div>
+      <p class="muted help" style="margin:8px 0 0;">${U.icon('info')} Le compte se fait par SKU du site, pas par ligne d'inventaire : plusieurs lots d'une même variante ne font qu'un produit, et ce qui a été compté avant sans être envoyé est dans la liste. Les commandes du site pas encore validées sont déjà retirées du stock envoyé.</p>
+      ${rep.skipped.length ? `<p class="muted" style="margin:6px 0 0;">${U.icon('circle-alert')} ${rep.skipped.length} SKU ne parti${rep.skipped.length > 1 ? 'ront' : 'ra'} pas (sorti${rep.skipped.length > 1 ? 's' : ''} du site ou SKU changé depuis) : ${rep.skipped.map(U.esc).join(', ')}.</p>` : ''}
+      <p class="muted" style="margin:6px 0 0;font-size:.85rem;">Les autres produits du site ne bougent pas. Les prix ne sont pas touchés.</p>`;
+  },
+
   async _askSite(r) {
-    const names = new Map(Woo.lines().map(l => [l.sku.toUpperCase(), l.name]));
-    const items = Woo.stockItems(r.skus);
-    const list = items.slice(0, 30).map(i => `<li><b>${U.esc(names.get(i.sku.toUpperCase()) || i.sku)}</b> <span class="muted">(${U.esc(i.sku)})</span> → <b class="num">${i.stock}</b></li>`).join('');
+    const rep = this.siteReport(r.skus);
+    if (!rep.rows.length) return;
     const ok = await U.ask({
       title: 'Inventaire enregistré. Mettre le site à jour ?',
-      okLabel: `Envoyer ces ${items.length} produit${items.length > 1 ? 's' : ''} au site`, cancelLabel: 'Plus tard',
-      html: `<p style="margin:0 0 8px;">${r.checked} ligne${r.checked > 1 ? 's' : ''} comptée${r.checked > 1 ? 's' : ''}, ${r.changes} écart${r.changes > 1 ? 's' : ''}. Le site WooCommerce recevrait le stock de <b>ces produits seulement</b> :</p>
-        <ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}${items.length > 30 ? '<li class="muted">…</li>' : ''}</ul>
-        <p class="muted" style="margin:0;font-size:.85rem;">Les autres produits du site ne bougent pas. « Plus tard » : le bouton « Envoyer au site » reste en haut de l'inventaire.</p>`
+      okLabel: `Envoyer ces ${rep.rows.length} produit${rep.rows.length > 1 ? 's' : ''} au site`, cancelLabel: 'Plus tard',
+      html: `<p style="margin:0 0 8px;">${r.checked} ligne${r.checked > 1 ? 's' : ''} comptée${r.checked > 1 ? 's' : ''}, ${r.changes} écart${r.changes > 1 ? 's' : ''}.</p>${this._siteListHtml(rep)}
+        <p class="muted" style="margin:6px 0 0;font-size:.85rem;">« Plus tard » : le bouton « Envoyer au site » reste en haut de l'inventaire.</p>`
     });
     if (ok) this.pushSite(r.skus);
   },
 
-  /* skus absent = tout ce qui a été compté et pas encore envoyé */
+  /* skus absent = tout ce qui a été compté et pas encore envoyé (avec le listing avant d'envoyer) */
   async pushSite(skus) {
     const S = Store.state.inventory;
     const want = (skus || S.inventoryWoo || []).map(s => String(s).toUpperCase());
     if (!want.length) return null;
     if (!skus) {
-      const ok = await U.confirm(`Envoyer au site le stock des <b>${want.length}</b> produit${want.length > 1 ? 's' : ''} comptés depuis le dernier envoi ? Les autres produits du site ne bougent pas.`, { title: 'Envoyer l\'inventaire au site', okLabel: 'Envoyer' });
+      const rep = this.siteReport(want);
+      const ok = await U.ask({
+        title: 'Envoyer l\'inventaire au site',
+        okLabel: rep.rows.length ? `Envoyer ces ${rep.rows.length} produit${rep.rows.length > 1 ? 's' : ''}` : 'Retirer de la liste', cancelLabel: 'Annuler',
+        html: `<p class="muted" style="margin:0 0 8px;">Produits comptés depuis le dernier envoi.</p>${this._siteListHtml(rep)}`
+      });
       if (!ok) return null;
     }
+    // SKU sortis du site ou disparus depuis le comptage : ils ne partiraient jamais, on les retire de la liste
+    const sendable = new Set(Woo.stockItems(want).map(i => String(i.sku).toUpperCase()));
+    if (want.some(k => !sendable.has(k))) { S.inventoryWoo = (S.inventoryWoo || []).filter(s => sendable.has(String(s).toUpperCase())); Store.save('inventory'); }
+    if (!sendable.size) { if (this._draft && this._isOpen && App.current === 'inventaire') this.render(); return null; }
     const data = await Woo.pushStock(want);
     if (data) {
       // reçus, déjà justes, ou inconnus du site (ils ne passeraient jamais) : on les retire de la liste
