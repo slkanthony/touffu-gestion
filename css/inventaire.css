@@ -133,3 +133,14 @@
 @media (prefers-reduced-motion: reduce) {
   .inv-prog-bar span, :root[data-theme] .inv-chip { transition: none; }
 }
+
+/* ---------- ＋ Autre lot (2026-12-20) : un n° de lot pas prévu dans ce stock, ajouté pendant le comptage ---------- */
+.inv-addlot { margin: 4px 0 2px; }
+.inv-addlot .ico { width: 14px; height: 14px; }
+.inv-lotpicks { display: grid; gap: 6px; }
+.inv-lotpick {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; cursor: pointer;
+  border-radius: var(--radius-sm, 10px); background: var(--well); border: 1px solid transparent; font-size: .92rem;
+}
+.inv-lotpick:has(input:checked) { border-color: var(--caramel); }
+.inv-lotpick input { flex: 0 0 auto; margin: 0; }

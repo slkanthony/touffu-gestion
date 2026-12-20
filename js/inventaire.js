@@ -485,7 +485,7 @@ const Inventaire = {
   _pool() { return this.POOLS[this._draft.type].pool; },
   _stamp() { return this.POOLS[this._draft.type].stamp; },
   _emptyDraft(type) {
-    return { type, entries: {}, base: {}, touched: new Set(), filters: { q: '', meats: new Set(), locs: new Set(), todo: false, zero: false } };
+    return { type, entries: {}, base: {}, touched: new Set(), newLots: {}, filters: { q: '', meats: new Set(), locs: new Set(), todo: false, zero: false } };
   },
 
   _rounds() {
@@ -547,9 +547,126 @@ const Inventaire = {
     const [varId, lotId] = key.split(':');
     for (const p of Store.state.stockM) {
       const v = (p.variants || []).find(x => x.id === varId);
-      if (v) { const l = (v.lots || []).find(x => x.id === lotId); return l ? { p, v, l } : null; }
+      if (v) {
+        const l = (v.lots || []).find(x => x.id === lotId);
+        if (l) return { p, v, l };
+        const n = this._draft && this._draft.newLots && this._draft.newLots[key];
+        return n ? { p, v, l: n.lot, isNew: true } : null;
+      }
     }
     return null;
+  },
+
+  /* ───── ＋ Autre lot (Antho 2026-12-20) ─────
+     « Il n'y a pas que ce numéro de lot là, il y en a un autre » : pendant l'inventaire, on ajoute à un produit
+     un lot qui n'était pas prévu dans ce stock (lot connu, à 0 ici) ou un tout nouveau n° de lot, avec sa quantité.
+     Un nouveau lot reste dans la saisie (draft.newLots) : il n'est créé dans le stock qu'à « Valider ». */
+
+  /* Variantes avec un stock propre (celles qu'on compte) */
+  _countVars(p) { return (p.variants || []).filter(v => !(v.virtual && Stock.isVirtual(p, v))); },
+
+  /* Lots de la variante pas encore dans la liste : vides dans ce stock et pas saisis */
+  otherLots(pId, vId) {
+    const p = Store.state.stockM.find(x => x.id === pId), v = p && (p.variants || []).find(x => x.id === vId);
+    if (!v || !this._draft) return [];
+    const pool = this._pool(), d = this._draft;
+    return (v.lots || []).filter(l => U.num(l[pool]) <= 0 && !d.touched.has(this._lotKey(v.id, l.id)));
+  },
+
+  /* lotId = lot existant ; sinon fields = { lotNumber, dluo } pour un nouveau lot (repris s'il existe déjà sur la variante).
+     Renvoie la clé de la ligne saisie, ou null. */
+  addLotEntry(pId, vId, lotId, fields, qty) {
+    const d = this._draft;
+    const p = Store.state.stockM.find(x => x.id === pId), v = p && (p.variants || []).find(x => x.id === vId);
+    if (!d || !v) return null;
+    if (!d.newLots) d.newLots = {};
+    let id = lotId;
+    if (!id) {
+      const num = String((fields && fields.lotNumber) || '').trim(), dluo = String((fields && fields.dluo) || '').trim();
+      const same = l => String(l.lotNumber || '').trim().toLowerCase() === num.toLowerCase() && String(l.dluo || '').trim() === dluo;
+      const ex = (v.lots || []).find(same)
+        || Object.values(d.newLots).filter(n => n.vId === v.id).map(n => n.lot).find(same);
+      if (ex) id = ex.id;
+      else {
+        id = U.uid();
+        d.newLots[this._lotKey(v.id, id)] = { pId: p.id, vId: v.id, lot: { id, lotNumber: num, dluo, qtyGeneral: 0, qtyEvent: 0 } };
+      }
+    }
+    const key = this._lotKey(v.id, id);
+    this.setQty(key, qty);
+    if (!d.touched.has(key)) { delete d.newLots[key]; this._saveDraft(); return null; }
+    return key;
+  },
+
+  /* Fenêtre « ＋ Autre lot » d'un produit */
+  addLot(pId) {
+    const p = Store.state.stockM.find(x => x.id === pId);
+    if (!p || !this._draft) return;
+    const vars = this._countVars(p);
+    if (!vars.length) return;
+    this._alP = p.id;
+    const P = this.POOLS[this._draft.type];
+    U.modal({
+      title: '＋ Autre lot — ' + U.esc(p.name),
+      okLabel: 'Ajouter à l\'inventaire',
+      body: `<p class="muted" style="margin:0 0 10px;">Un lot présent dans le <b>${U.esc(P.short.toLowerCase())}</b> mais pas dans la liste. Il ne sera enregistré qu'avec « Valider ».</p>
+        ${vars.length > 1 ? `<div class="fg"><label>Variante</label><select id="al_var" onchange="Inventaire._alDraw()">${vars.map(v => `<option value="${U.esc(v.id)}">${U.esc(Pricing.labelVariant(v))}</option>`).join('')}</select></div>` : `<input type="hidden" id="al_var" value="${U.esc(vars[0].id)}">`}
+        <div id="al_lots"></div>
+        <div class="fg"><label>Quantité comptée</label><input id="al_qty" class="num" type="text" inputmode="decimal" autocomplete="off" placeholder="compté"></div>`,
+      onOk: () => {
+        const vId = U.val('al_var'), pick = document.querySelector('input[name="al_lot"]:checked');
+        const qty = String(U.val('al_qty')).trim().replace(',', '.');
+        if (qty === '' || isNaN(parseFloat(qty))) { U.toast('Indique la quantité comptée.', true); return false; }
+        const isNew = !pick || pick.value === '_new';
+        if (isNew && !String(U.val('al_num')).trim()) { U.toast('Indique le n° du nouveau lot.', true); return false; }
+        const key = this.addLotEntry(p.id, vId, isNew ? null : pick.value, isNew ? { lotNumber: U.val('al_num'), dluo: U.val('al_dluo') } : null, qty);
+        U.closeModal();
+        this.render();
+        if (key) {
+          const el = document.getElementById(this._domKey(key) + '_row');
+          if (el) try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+          U.toast('Lot ajouté à la saisie : « Valider » pour l\'enregistrer.');
+        }
+      }
+    });
+    this._alDraw();
+  },
+  _alDraw() {
+    const box = document.getElementById('al_lots'); if (!box) return;
+    const p = Store.state.stockM.find(x => x.id === this._alP); if (!p) return;
+    const vId = U.val('al_var'), v = (p.variants || []).find(x => x.id === vId); if (!v) return;
+    const lots = this.otherLots(p.id, v.id);
+    const other = this._draft.type === 'event' ? 'qtyGeneral' : 'qtyEvent', otherLbl = this._draft.type === 'event' ? 'box' : 'stock événement';
+    const opt = (val, checked, html) => `<label class="inv-lotpick"><input type="radio" name="al_lot" value="${U.esc(val)}" ${checked ? 'checked' : ''} onchange="Inventaire._alNew()"> <span>${html}</span></label>`;
+    box.innerHTML = `<div class="fg"><label>Lot</label><div class="inv-lotpicks">
+        ${lots.map((l, i) => opt(l.id, i === 0, `<b>Lot ${U.esc(l.lotNumber || 'sans n°')}</b>${l.dluo ? ' · DLUO ' + U.frDate(l.dluo) : ''}${U.num(l[other]) > 0 ? ` <span class="muted">· ${U.qty ? U.qty(l[other]) : l[other]} dans le ${otherLbl}</span>` : ''}`)).join('')}
+        ${opt('_new', !lots.length, `${U.icon('plus', { size: .9 })} <b>Nouveau n° de lot</b>`)}
+      </div></div>
+      <div id="al_newf" style="display:${lots.length ? 'none' : 'block'};">
+        <div class="fg"><label>N° de lot</label><input id="al_num" placeholder="lot fournisseur" autocomplete="off" oninput="Inventaire._alSug()"><div id="al_sug" class="date-quick-btns" style="margin-top:6px;"></div></div>
+        ${U.datePickerHTML('al_dluo', 'DLUO')}
+      </div>`;
+  },
+  _alNew() {
+    const pick = document.querySelector('input[name="al_lot"]:checked'), f = document.getElementById('al_newf');
+    if (f) f.style.display = pick && pick.value === '_new' ? 'block' : 'none';
+  },
+  /* Suggestions : n° de lot déjà connus (stock, achats) avec leur DLUO */
+  _alSug() {
+    const box = document.getElementById('al_sug'), q = String(U.val('al_num')).trim().toLowerCase();
+    if (!box) return;
+    if (!q) { box.innerHTML = ''; return; }
+    const all = Stock.knownLots().filter(k => k.lot.toLowerCase().includes(q));
+    all.sort((a, b) => (b.lot.toLowerCase() === q) - (a.lot.toLowerCase() === q) || (b.dluo || '').localeCompare(a.dluo || ''));
+    this._alSugList = all.slice(0, 8);
+    box.innerHTML = this._alSugList.map((k, i) => `<button type="button" class="btn-date-quick" onclick="Inventaire._alPick(${i})">${U.esc(k.lot)}${k.dluo ? ' · DLUO ' + U.frDate(k.dluo) : ' · sans DLUO'}</button>`).join('');
+  },
+  _alPick(i) {
+    const k = (this._alSugList || [])[i]; if (!k) return;
+    const n = document.getElementById('al_num'), dl = document.getElementById('al_dluo');
+    if (n) n.value = k.lot;
+    if (dl && k.dluo) { dl.value = k.dluo; dl.dispatchEvent(new Event('change')); }
+    const box = document.getElementById('al_sug'); if (box) box.innerHTML = '';
   },
 
   /* Emplacements du stock événement : produit → { id, name, floor } (premier emplacement où il est rangé) */
@@ -579,8 +696,8 @@ const Inventaire = {
       if (locOf && !opts.noLoc && f.locs.size && !f.locs.has(loc ? loc.id : '_nc')) return;
       (p.variants || []).forEach(v => {
         if (v.virtual && Stock.isVirtual(p, v)) return;   // lot sans stock propre : compté via sa variante principale
-        const lots = v.lots || [];
-        const last = lots[lots.length - 1];
+        const lots = (v.lots || []).concat(Object.values(d.newLots || {}).filter(n => n.vId === v.id).map(n => n.lot));
+        const last = (v.lots || [])[(v.lots || []).length - 1];
         lots.forEach(l => {
           const key = this._lotKey(v.id, l.id), cur = U.num(l[pool]);
           const set = d.touched.has(key);
@@ -722,6 +839,7 @@ const Inventaire = {
     return `<div class="inv-prod">
       <div class="inv-prod-head"><b>${U.esc(p.name)}</b>${loc && loc.floor ? ` <span class="badge">étage ${loc.floor}</span>` : ''}</div>
       ${rows.map(r => this._rowHTML(r)).join('')}
+      ${this._countVars(p).length ? `<button type="button" class="btn btn-ghost btn-sm inv-addlot" onclick="Inventaire.addLot('${U.esc(p.id)}')" title="Un autre n° de lot de ce produit est là : l'ajouter avec sa quantité">${U.icon('plus', { size: .9 })} Autre lot</button>` : ''}
     </div>`;
   },
 
@@ -730,6 +848,7 @@ const Inventaire = {
     const lots = (r.v.lots || []).filter(l => U.num(l[this._pool()]) > 0).length;
     const meta = [
       r.l.lotNumber ? 'Lot ' + U.esc(r.l.lotNumber) : '',
+      d.newLots && d.newLots[k] ? '<b>nouveau lot</b>' : '',
       r.l.dluo ? 'DLUO ' + U.esc(U.fmtDate ? U.fmtDate(r.l.dluo) : r.l.dluo) : '',
       lots > 1 ? `${lots} lots` : ''
     ].filter(Boolean).join(' · ');
@@ -820,6 +939,7 @@ const Inventaire = {
     const s = String(val === undefined || val === null ? '' : val).trim().replace(',', '.');
     if (s === '' || isNaN(parseFloat(s))) {
       delete d.entries[key]; delete d.base[key]; d.touched.delete(key);
+      if (d.newLots && d.newLots[key]) { delete d.newLots[key]; this._saveDraft(); if (typeof document !== 'undefined' && document.getElementById && document.getElementById(this._domKey(key) + '_row')) this.render(); return; }
     } else {
       d.entries[key] = Math.max(0, parseFloat(s));
       if (!d.touched.has(key) || !(key in d.base)) d.base[key] = it ? U.num(it.l[this._pool()]) : 0;   // quantité de l'appli au moment du comptage
@@ -853,7 +973,7 @@ const Inventaire = {
     const n = this._draft.touched.size;
     U.confirm(`Effacer les ${n} saisie${n > 1 ? 's' : ''} pas encore validée${n > 1 ? 's' : ''} ? Le stock n'est pas modifié.`, { title: 'Effacer les saisies', okLabel: 'Effacer', danger: true }).then(ok => {
       if (!ok) return;
-      const d = this._draft; d.entries = {}; d.base = {}; d.touched = new Set();
+      const d = this._draft; d.entries = {}; d.base = {}; d.touched = new Set(); d.newLots = {};
       this._saveDraft(); this.render();
     });
   },
@@ -863,7 +983,7 @@ const Inventaire = {
   _saveDraft() {
     try {
       const pack = d => d ? {
-        type: d.type, entries: d.entries, base: d.base, touched: [...d.touched],
+        type: d.type, entries: d.entries, base: d.base, touched: [...d.touched], newLots: d.newLots || {},
         filters: { q: d.filters.q || '', meats: [...d.filters.meats], locs: [...d.filters.locs], todo: !!d.filters.todo, zero: !!d.filters.zero }
       } : null;
       localStorage.setItem('touffu_inv_draft', JSON.stringify({
@@ -882,7 +1002,7 @@ const Inventaire = {
       const unpack = (d, type) => {
         if (!d) return null;
         const f = d.filters || {};
-        return { type, entries: d.entries || {}, base: d.base || {}, touched: new Set(d.touched || []),
+        return { type, entries: d.entries || {}, base: d.base || {}, touched: new Set(d.touched || []), newLots: d.newLots || {},
           filters: { q: f.q || '', meats: new Set(f.meats || []), locs: new Set(f.locs || []), todo: !!f.todo, zero: !!f.zero } };
       };
       let cur, open;
@@ -962,6 +1082,15 @@ const Inventaire = {
     const d = this._draft;
     if (!d || !d.touched.size) return { checked: 0, changes: 0, skus: [] };
     const pool = this._pool(), stampK = this._stamp(), now = Date.now();
+    // Nouveaux n° de lot saisis pendant l'inventaire : créés maintenant dans le stock (à 0), la quantité comptée s'applique ensuite
+    Object.entries(d.newLots || {}).forEach(([key, n]) => {
+      if (!d.touched.has(key)) return;
+      const it = this._find(key);
+      if (!it || !it.isNew) return;
+      it.v.lots = it.v.lots || [];
+      it.v.lots.push({ id: n.lot.id, lotNumber: n.lot.lotNumber, dluo: n.lot.dluo, qtyGeneral: 0, qtyEvent: 0, costUnit: U.num(it.v.costUnit), costFinal: true });
+    });
+    d.newLots = {};
     const list = this._changes();
     let changes = 0;
     list.forEach(c => {
@@ -977,7 +1106,7 @@ const Inventaire = {
     if (!S.inventoryHistory) S.inventoryHistory = [];
     S.inventoryHistory.unshift({ date: now, type: pool, meatTypes: [...new Set(list.map(c => c.p.meatType || 'Autre'))], count: changes, checked: list.length, skus: keep });
     if (S.inventoryHistory.length > 30) S.inventoryHistory.length = 30;
-    d.entries = {}; d.base = {}; d.touched = new Set();
+    d.entries = {}; d.base = {}; d.touched = new Set(); d.newLots = {};
     Store.save('stockM');
     Store.save('inventory');
     Store.log('inventaire', `Inventaire ${pool === 'qtyEvent' ? 'stock événement' : 'box'} — ${list.length} ligne${list.length > 1 ? 's' : ''} comptée${list.length > 1 ? 's' : ''}, ${changes} écart${changes > 1 ? 's' : ''}`, null);

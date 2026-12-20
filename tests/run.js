@@ -1083,6 +1083,31 @@ async function t44() {
   /* 44h Nouvelle tournée dans le box : tout redevient « à compter ». */
   run(`Inventaire.switchPool('general'); Inventaire._draft.filters.meats = new Set(); Inventaire._newRound(Date.now() + 1000);`);
   eq('44h nouvelle tournée : rien de compté', run(`Inventaire.progress(Inventaire._items())`), { done: 0, total: 2 });
+  /* 44i (Antho 2026-12-20) Stock événement : « il n'y a pas que ce lot-là » → ＋ Autre lot pendant l'inventaire.
+     Lot déjà connu (ici dans le box, à 0 dans le stock événement) ou nouveau n° de lot, avec la quantité comptée. */
+  run(`Inventaire.switchPool('event'); Inventaire._draft.filters.meats = new Set();`);
+  eq('44i au départ : seul le lot de la trachée est dans le stock événement', run(`Inventaire._items().map(r => r.key)`), ['bv:bl']);
+  eq('44i lots proposés pour l\'oreille : le lot du box', run(`Inventaire.otherLots('a', 'av').map(l => l.id)`), ['al']);
+  eq('44i lot déjà affiché : pas proposé', run(`Inventaire.otherLots('b', 'bv').map(l => l.id)`), []);
+  eq('44i lot connu ajouté avec sa quantité', run(`Inventaire.addLotEntry('a', 'av', 'al', null, '2')`), 'av:al');
+  eq('44i il apparaît dans la liste, saisi', run(`Inventaire._items().filter(r => r.set).map(r => r.key)`), ['av:al']);
+  const nk = run(`Inventaire.addLotEntry('b', 'bv', null, { lotNumber: 'L2', dluo: '2027-03-01' }, '4')`);
+  eq('44i nouveau n° de lot : rien n\'est créé dans le stock avant « Valider »', run(`Store.state.stockM[1].variants[0].lots.length`), 1);
+  eq('44i nouveau lot visible et saisi', run(`Inventaire._items().filter(r => r.key === '${nk}').map(r => [r.l.lotNumber, r.cur, r.set])`), [['L2', 0, true]]);
+  eq('44i n° de lot déjà sur la variante (même DLUO) : on reprend ce lot', run(`Inventaire.addLotEntry('b', 'bv', null, { lotNumber: ' l ', dluo: '' }, '3')`), 'bv:bl');
+  run(`Inventaire._saveDraft(); Inventaire._drafts = {}; Inventaire._draft = null; Inventaire._restoreDraft();`);
+  eq('44i nouveau lot gardé sur l\'appareil (rechargement)', run(`Inventaire._draft.newLots['${nk}'].lot.lotNumber`), 'L2');
+  const r3 = run(`Inventaire.commit()`);
+  const tl = run(`Store.state.stockM[1].variants[0].lots`);
+  eq('44i validé : le nouveau lot est créé avec sa quantité dans le stock événement', tl.map(l => [l.lotNumber, l.dluo, l.qtyGeneral, l.qtyEvent]), [['L', '', 10, 3], ['L2', '2027-03-01', 0, 4]]);
+  eq('44i nouveau lot : prix d\'achat de la variante repris', tl[1].costUnit, 2);
+  eq('44i nouveau lot marqué compté (stock événement)', tl[1].lastInvE > 0, true);
+  eq('44i lot du box : quantité événement comptée, box intact', run(`(l => [l.qtyGeneral, l.qtyEvent])(Store.state.stockM[0].variants[0].lots[0])`), [5, 2]);
+  eq('44i 3 lignes comptées, 2 écarts', [r3.checked, r3.changes], [3, 2]);
+  eq('44i plus de lot en attente dans la saisie', run(`Object.keys(Inventaire._draft.newLots)`), []);
+  const nk2 = run(`Inventaire.addLotEntry('a', 'av', null, { lotNumber: 'X9', dluo: '' }, '1')`);
+  run(`Inventaire.setQty('${nk2}', '')`);
+  eq('44i quantité effacée : le nouveau lot est abandonné', [run(`Object.keys(Inventaire._draft.newLots).length`), run(`Inventaire._draft.touched.size`)], [0, 0]);
   run(`Store.sb = null; Store.session = null; Inventaire._draft = null; Inventaire._drafts = {};`);
 }
 
