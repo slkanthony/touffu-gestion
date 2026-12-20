@@ -1017,6 +1017,98 @@ const Stats = {
      données existent déjà dans les ventes enregistrées — rien à ressaisir. */
   _monthLabels: ['Janv', 'Févr', 'Mars', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sept', 'Oct', 'Nov', 'Déc'],
 
+  /* ═══ Sources de revenus (2026-12-20, Antho : « x % vient des événements, x % du direct, x % du site internet », pour voir de combien
+     il dépend des événements et où travailler). CA = total TTC des ventes (comme le Tableau de bord), nature de la vente = Ventes._saleKind.
+     Rend { from, to, total, n, k: { event|direct|online: { ca, n, pct, avg } }, months: [{ key, event, direct, online }], prev: même chose
+     sur la période d'avant (null pour « depuis le début ») }. ═══ */
+  SOURCES: [['event', 'Événements', 'tent'], ['direct', 'Vente directe', 'store'], ['online', 'Site internet', 'globe']],
+  _prevRange(period) {
+    const per = period === 'lastyear' ? 'y:' + (new Date().getFullYear() - 1) : (period || 'all'), d = new Date(), Y = d.getFullYear(), M = d.getMonth();
+    const sameDay = (y, m) => { const last = new Date(y, m + 1, 0).getDate(); return new Date(y, m, Math.min(d.getDate(), last), 23, 59, 59, 999).getTime(); };
+    if (per === 'year') return { from: new Date(Y - 1, 0, 1).getTime(), to: sameDay(Y - 1, M), label: 'même période en ' + (Y - 1) };
+    let m = /^m(\d{1,2})$/.exec(per === '12m' ? 'm12' : per);
+    if (m) { const n = +m[1]; return { from: new Date(Y, M - (2 * n - 1), 1).getTime(), to: sameDay(Y, M - n), label: n + ' mois précédents' }; }
+    m = /^y:(\d{4})$/.exec(per);
+    if (m) return { from: new Date(+m[1] - 1, 0, 1).getTime(), to: new Date(+m[1], 0, 1).getTime() - 1, label: 'année ' + (+m[1] - 1) };
+    return null;
+  },
+  _sourceSplit(from, to) {
+    const k = {}; this.SOURCES.forEach(([id]) => { k[id] = { ca: 0, n: 0, pct: 0, avg: 0 }; });
+    const mm = {}; let total = 0, n = 0;
+    (Store.state.sales || []).forEach(s => {
+      if (s.cancelled || !(s.ts >= from && s.ts <= to)) return;
+      const kind = Ventes._saleKind(s), v = U.num(s.total), x = k[kind] || k.direct;
+      x.ca += v; x.n++; total += v; n++;
+      const key = U.monthKey(s.ts), m = mm[key] || (mm[key] = { key, event: 0, direct: 0, online: 0 });
+      m[k[kind] ? kind : 'direct'] += v;
+    });
+    Object.values(k).forEach(x => { x.pct = total ? Math.round(x.ca / total * 1000) / 10 : 0; x.avg = x.n ? Math.round(x.ca / x.n * 100) / 100 : 0; });
+    return { total: Math.round(total * 100) / 100, n, k, months: Object.values(mm).sort((a, b) => a.key < b.key ? -1 : 1) };
+  },
+  _sourceAgg(period) {
+    const R = this._range(period), P = this._prevRange(period);
+    const cur = this._sourceSplit(R.from, R.to);
+    const prev = P ? Object.assign(this._sourceSplit(P.from, P.to), { label: P.label }) : null;
+    return Object.assign(cur, { from: R.from, to: R.to, prev: prev && prev.n ? prev : null });
+  },
+  _sourceHTML(src) {
+    if (!src.n) return '';
+    const C = U.CHART_COLORS, col = { event: C[0], direct: C[2], online: C[1] }, pct = v => String(v).replace('.', ',') + ' %';
+    const ev = src.k.event.pct, weak = ['online', 'direct'].sort((a, b) => src.k[a].pct - src.k[b].pct)[0];
+    const weakName = { online: 'le site internet', direct: 'la vente directe' }[weak];
+    const dep = ev >= 60 ? `Tes revenus dépendent <b>à ${pct(ev)} des événements</b> : une saison de marchés plus calme se ressent tout de suite sur ton chiffre d'affaires.`
+      : ev >= 40 ? `Les événements font <b>${pct(ev)}</b> de ton chiffre d'affaires : ils restent ta première source, mais pas la seule.`
+      : `Les événements ne font plus que <b>${pct(ev)}</b> de ton chiffre d'affaires : tes revenus sont bien répartis.`;
+    const tip = `<b>${weakName[0].toUpperCase() + weakName.slice(1)}</b> ne pèse que ${pct(src.k[weak].pct)} : c'est la source qui a le plus de marge de progression.`;
+    const tile = ([id, label, ico]) => {
+      const x = src.k[id], p = src.prev && src.prev.k[id];
+      let d = '';
+      if (p) {
+        const diff = Math.round((x.pct - p.pct) * 10) / 10;
+        d = Math.abs(diff) < 0.5 ? `<span class="delta src-flat">= stable</span>` : `<span class="delta ${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '↗ +' : '↘ −'}${String(Math.abs(diff)).replace('.', ',')} pts</span>`;
+      }
+      return `<div class="src-tile${id === weak ? ' weak' : ''}" style="--sc:${col[id]}">
+        <div class="src-top"><span class="src-ico">${U.icon(ico)}</span><span class="src-name">${label}</span>${id === weak ? '<span class="badge warn">à développer</span>' : ''}</div>
+        <div class="src-pct num">${pct(x.pct)}</div>
+        <div class="src-bar" aria-hidden="true"><i style="width:${Math.min(100, x.pct)}%"></i></div>
+        <div class="src-meta"><span class="sensitive num">${U.eur(x.ca)}</span> · ${x.n} vente${x.n > 1 ? 's' : ''} · panier moyen <span class="sensitive num">${U.eur(x.avg)}</span></div>
+        ${d ? `<div class="src-foot">${d}<span class="muted">vs ${src.prev.label}</span></div>` : ''}
+      </div>`;
+    };
+    return `<div class="card mt src-card">
+      <div class="chart-head" style="min-height:0;"><div><h2>${U.icon('target')} D'où vient ton chiffre d'affaires</h2>
+        <p class="muted help mb0">Part de chaque source dans tes ventes de la période. « Vente directe » = commandes de clients en dehors des marchés et du site (retrait, livraison, virement).</p></div></div>
+      <div class="src-grid">
+        <div class="src-donut"><canvas id="salesSourceChart"></canvas></div>
+        <div class="src-tiles">${this.SOURCES.map(tile).join('')}</div>
+      </div>
+      <div class="src-advice">${U.icon('lightbulb')}<div><p>${dep}</p><p>${tip}</p></div></div>
+      ${src.months.length > 1 ? `<h3 class="src-sub">Part de chaque source, mois par mois</h3><p class="muted help">Pour voir si le site internet et la vente directe prennent de la place au fil des mois.</p>
+        <div style="position:relative;height:260px;"><canvas id="salesSourceMonthChart"></canvas></div>` : ''}
+    </div>`;
+  },
+  _drawSources(src, textColor) {
+    if (!src || !src.n) return;
+    const C = U.CHART_COLORS, col = { event: C[0], direct: C[2], online: C[1] }, S = this.SOURCES;
+    const dc = document.getElementById('salesSourceChart');
+    if (dc) this._charts.source = new Chart(dc, {
+      type: 'doughnut', plugins: [U.donutCenter(textColor, U.eur, 'CA')],
+      data: { labels: S.map(s => s[1]), datasets: [{ data: U.donutShown(S.map(s => src.k[s[0]].ca)), real: S.map(s => src.k[s[0]].ca), backgroundColor: S.map(s => col[s[0]]) }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.label} : ${U.eur(c.dataset.real[c.dataIndex])} (${String(src.k[S[c.dataIndex][0]].pct).replace('.', ',')} %)` } } } }
+    });
+    const mc = document.getElementById('salesSourceMonthChart');
+    if (mc) {
+      const ms = src.months, tot = m => m.event + m.direct + m.online;
+      this._charts.sourceMonth = new Chart(mc, {
+        type: 'bar',
+        data: { labels: ms.map(m => this._monthKeyLabel(m.key)), datasets: S.map(([id, l]) => ({ label: l, data: ms.map(m => tot(m) ? Math.round(m[id] / tot(m) * 1000) / 10 : 0), real: ms.map(m => m[id]), backgroundColor: col[id], stack: 's' })) },
+        options: { maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 9, boxHeight: 9, padding: 12, font: { size: 11 } } },
+            tooltip: { callbacks: { label: c => c.parsed.y ? ` ${c.dataset.label} : ${String(c.parsed.y).replace('.', ',')} % (${U.eur(c.dataset.real[c.dataIndex])})` : null, footer: items => 'Total du mois : ' + U.eur(tot(ms[items[0].dataIndex])) } } },
+          scales: { x: { stacked: true, ticks: { color: textColor, maxRotation: 60, font: { size: 10 } } }, y: { stacked: true, min: 0, max: 100, ticks: { color: textColor, callback: v => v + ' %', stepSize: 25 } } } }
+      });
+    }
+  },
   _saleChannelLabel(s) {
     return ({ event: 'Événement', online: 'En ligne', direct: 'Directe' })[Ventes._saleKind(s)];
   },
@@ -1395,6 +1487,7 @@ const Stats = {
   renderMoney() {
     const g = this._moneyAgg(), T = g.T, view = this.moneyView === 'result' ? 'result' : 'cash';
     const agg = this._salesAgg();   // canal de vente + coeff moyen (même période)
+    const src = this._sourceAgg(this.salesPeriod);   // événements / vente directe / site internet
     const hasData = g.months.some(k => g.M[k].n || g.M[k].out || g.M[k].expensed || g.M[k].portBuy);
     const hasChannel = Object.keys(agg.byChannelCA || {}).length > 0;
     const A = g.act, labor = A.acc.labor;
@@ -1415,6 +1508,8 @@ const Stats = {
         <div class="kpi ${T.solde >= 0 ? 'good' : 'bad'} sensitive"><div class="v">${U.eur(T.solde)}</div><div class="l">Entrées − sorties</div></div>
         <div class="kpi ${T.net >= 0 ? 'good' : 'bad'} sensitive"><div class="v">${U.eur(T.net)}</div><div class="l">Bénéfice net</div></div>
       </div>
+
+      ${this._sourceHTML(src)}
 
       <div class="card mt sensitive">
         <div class="chart-head" style="min-height:0;"><div><h2>⚖️ Entrées et sorties, mois par mois</h2>
@@ -1438,8 +1533,7 @@ const Stats = {
         </div>
       </div>
 
-      ${hasChannel ? `<div class="grid c2 mt">
-        <div class="card"><h2>🛍️ D'où vient ton chiffre d'affaires</h2><div style="position:relative;height:240px;"><canvas id="salesChannelChart"></canvas></div></div>
+      ${hasChannel ? `<div class="mt">
         <div class="card sensitive"><h2>💡 En bref</h2>
           <table class="pack-tbl"><tbody>
             <tr><td style="text-align:left;">Chiffre d'affaires</td><td class="num">${U.eur(T.ca)}</td></tr>
@@ -1463,10 +1557,10 @@ const Stats = {
         <p class="muted help" style="font-size:.8rem;margin-top:6px;">Le détail poste par poste (frais, cotisations, achats par catégorie, pointage bancaire) est dans <a href="#/compta">Comptabilité</a>.</p>
       </div></details>
       `}`);
-    if (hasData) this.drawMoneyCharts(g, agg);
+    if (hasData) this.drawMoneyCharts(g, agg, src);
   },
 
-  drawMoneyCharts(g, agg) {
+  drawMoneyCharts(g, agg, src) {
     if (typeof Chart === 'undefined') return;
     Object.values(this._charts).forEach(c => c?.destroy());
     this._charts = {};
@@ -1551,20 +1645,10 @@ const Stats = {
           scales: { x: { ticks: { color: textColor, maxRotation: 60, font: { size: 10 } } }, y: { beginAtZero: true, ticks: { color: textColor, callback: eurTick } } } }
       });
     }
-    this._drawChannel(agg, textColor);
+    this._drawSources(src, textColor);
     this._drawCoeffTrack(agg, textColor);
   },
 
-  _drawChannel(agg, textColor) {
-    const canvas = document.getElementById('salesChannelChart'); if (!canvas) return;
-    const counts = agg.byChannelCA || {}, all = Object.keys(counts).sort((a, b) => counts[b] - counts[a]); if (!all.length) return;
-    const t = U.donutTop(all, all.map(l => counts[l]));
-    this._charts.channel = new Chart(canvas, {
-      type: 'doughnut', plugins: [U.donutCenter(textColor, U.eur, 'CA')],
-      data: { labels: t.labels, datasets: [{ data: U.donutShown(t.data), real: t.data, backgroundColor: U.donutColors(t.labels.length, t.others.length > 0) }] },
-      options: { maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: textColor, font: { size: 11 } } }, tooltip: { callbacks: { label: c => ` ${c.label} : ${U.eur(c.dataset.real[c.dataIndex])}` } } } }
-    });
-  },
   _drawCoeffTrack(agg, textColor) {
     const ctC = document.getElementById('salesCoeffChart'); if (!ctC) return;
     const tl = agg.months || [], t = Paniers._coeffTarget(), C = U.CHART_COLORS, r = (h, c) => c > 0 ? Math.round(h / c * 100) / 100 : null;

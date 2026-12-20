@@ -316,6 +316,11 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - **Encadré d'alerte** `.wooNf-alert` sous « Dernier envoi » (Synchro → Site) : verre `--glass-soft`, bord `--warn`, icône triangle + nombre de SKU, une phrase d'explication, bouton caramel « Voir et corriger » à droite (pleine largeur sur téléphone). Bord neutre et coche verte quand tous sont exclus.
 - **Fenêtre « SKU introuvables »** : puces récapitulatives par raison (`.wooNf-sum`, badges warn / info / bad), puis une fiche par SKU (`.wooNf-row`, 3 colonnes : produit + SKU · badge de raison + explication · actions ; empilées sur téléphone). Actions en `btn-ghost btn-sm` : Ouvrir la fiche / le produit (WooCommerce), Créer la fiche, copier le SKU (icône seule), Dans l'appli, Ne plus envoyer. Un SKU exclu reste listé, grisé.
 
+### Sources de revenus (`Stats._sourceHTML`, Statistiques → Revenus & dépenses, 2026-12-20)
+- Antho : « voir x % des événements, x % du direct, x % du site » pour savoir de combien il dépend des événements. Carte placée **juste sous les KPI** : anneau du CA (`U.donutCenter`) + une tuile `.src-tile` par source (Événements `tent`, Vente directe `store`, Site internet `globe`) : pastille d'icône à la couleur de la source (`--sc`, `U.CHART_COLORS` 0 / 2 / 1, mêmes teintes dans l'anneau et les barres), **% en grand**, barre de part, CA · nombre de ventes · panier moyen, pastille `.delta` en **points** vs la période d'avant. La source la plus faible (site ou direct) porte le badge « à développer ».
+- Dessous : encart conseil `.src-advice` (`--well`, icône ampoule) avec la phrase de dépendance aux événements, puis la **part de chaque source mois par mois** en barres empilées à 100 %.
+- Nature d'une vente = `Ventes._saleKind` ; un ticket SumUp importé dont les lignes ne sont que « commande … » compte en vente directe (`Ventes._isOrderTicket`).
+
 ### Messages éphémères (`#toast`)
 - Pilule en verre en bas de l'écran, icône d'état à gauche, disparition automatique.
 

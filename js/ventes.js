@@ -1282,8 +1282,16 @@ const Ventes = {
   _saleKind(s) {
     if (s.origin) return s.origin;
     if (s.channel === 'online') return 'online';
+    if ((s.historical || s.fromImport) && !s.eventName && this._isOrderTicket(s)) return 'direct';
     if (s.source === 'event') return (s.customerName && !s.eventName && !s.fromImport && !s.historical && !U.num(s.eventFee) && !U.num(s.travelCost) && !U.num(s.mealFee)) ? 'direct' : 'event';
     return 'direct';
+  },
+  /* Ticket importé de SumUp qui n'encaisse qu'une commande de client (2026-12-20, stats « d'où vient ton CA ») : toutes ses lignes sont
+     « commande … » (ex. « commande Touffu pour Boss du 17.04 »), éventuellement avec un « Montant personnalisé ». Une journée de marché
+     a des lignes de produits : elle reste un événement. */
+  _isOrderTicket(s) {
+    const names = (s.items || []).map(i => String(i.name || '').trim().toLowerCase()).filter(Boolean);
+    return names.some(n => /^commande\b/.test(n)) && names.every(n => /^commande\b/.test(n) || /^montant personnalis/.test(n));
   },
   PAYMENTS: [['sumup', '💳 SumUp'], ['stripe', '🌐 En ligne (Stripe)'], ['virement', '🏦 Virement'], ['cash', '💵 Espèces']],
   setPayment(id, v) {   // le client change d'avis après coup (virement → espèces…) : les frais de paiement se recalculent tout seuls
