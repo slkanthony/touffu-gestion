@@ -1109,6 +1109,182 @@ const Stats = {
       });
     }
   },
+  /* ═══ Origine des commandes du site (2026-12-20, Antho : « les origines liées aux réseaux sociaux, une source Instagram, ou de l'organique grâce à
+     Google ») : la colonne « Origine » de WooCommerce (Attribution des commandes), lue par le relais (action « origines »), rangée en canaux.
+     WooCommerce note : type (utm | organic | referral | typein | admin | mobile_app | unknown) + source (google, ig, bing.com…) + medium.
+     Compte les commandes payées (en cours, en attente, terminées) ; CA = total payé de la commande (port compris). ═══ */
+  ORIGIN_GROUPS: [['social', 'Réseaux sociaux', 'users'], ['search', 'Moteurs de recherche', 'search'], ['direct', 'Accès direct', 'compass'], ['site', 'Autres sites', 'globe'],
+    ['mail', 'E-mail', 'mail'], ['ads', 'Publicité', 'target'], ['admin', 'Saisie à la main', 'pencil'], ['unknown', 'Inconnue', 'circle-question-mark']],
+  ORIGIN_PAID: ['processing', 'on-hold', 'completed'],
+  _ORIGIN_SOCIAL: [[/(^|\.)(ig|insta|instagram)(\.com)?$|instagram/, 'Instagram'], [/(^|\.)(fb|facebook|meta)(\.com)?$|facebook|^fb\b/, 'Facebook'], [/tiktok/, 'TikTok'],
+    [/pinterest|(^|\.)pin(\.it)?$/, 'Pinterest'], [/youtube|^yt$|youtu\.be/, 'YouTube'], [/snapchat|^snap$/, 'Snapchat'], [/linkedin|lnkd\.in/, 'LinkedIn'],
+    [/threads/, 'Threads'], [/^(x|twitter)(\.com)?$|^t\.co$|twitter/, 'X (Twitter)'], [/whatsapp|^wa\.me$/, 'WhatsApp'], [/messenger/, 'Messenger']],
+  _ORIGIN_SEARCH: [[/google/, 'Google'], [/bing/, 'Bing'], [/ecosia/, 'Ecosia'], [/qwant/, 'Qwant'], [/duckduckgo/, 'DuckDuckGo'], [/yahoo/, 'Yahoo'], [/lilo/, 'Lilo'], [/brave/, 'Brave'], [/chatgpt|openai/, 'ChatGPT'], [/perplexity/, 'Perplexity']],
+  /* Une origine WooCommerce → { g: canal, name: nom affiché }. Ex. « Source : ig » → Réseaux sociaux / Instagram ; « Organique : Google » → Moteurs / Google ;
+     « Référent : Bing.com » → Moteurs / Bing ; « Direct » → Accès direct. */
+  _originOf(o) {
+    o = o || {};
+    const type = String(o.type || '').toLowerCase(), med = String(o.medium || '').toLowerCase();
+    let src = String(o.source || '').toLowerCase().trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^(www|m|l|lm|mobile)\./, '');
+    if (!src && o.referrer) src = String(o.referrer).toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^(www|m|l|lm|mobile)\./, '');
+    const find = list => (list.find(([re]) => re.test(src)) || [])[1];
+    if (type === 'admin') return { g: 'admin', name: 'Saisie à la main' };
+    if (type === 'typein') return { g: 'direct', name: 'Direct' };
+    if (!type && !src || type === 'unknown' && !src) return { g: 'unknown', name: 'Inconnue' };
+    if (type === 'mobile_app') return { g: 'direct', name: 'Application mobile' };
+    const social = src && find(this._ORIGIN_SOCIAL), search = src && find(this._ORIGIN_SEARCH);
+    const nice = src ? (src[0].toUpperCase() + src.slice(1)) : 'Inconnue';
+    if (/cpc|ppc|paid|ads?$|sponsor|display|retarget/.test(med)) return { g: 'ads', name: 'Pub ' + (social || search || nice) };
+    if (/e-?mail|newsletter|mailpoet|sendinblue|brevo|mailchimp/.test(med + ' ' + src)) return { g: 'mail', name: 'E-mail' + (src && !/mail/.test(src) ? ' (' + nice + ')' : '') };
+    if (social || /social/.test(med)) return { g: 'social', name: social || nice };
+    if (search) return { g: 'search', name: search };
+    if (type === 'organic') return { g: 'search', name: nice };
+    if (type === 'referral' || type === 'utm') return { g: 'site', name: nice };
+    return { g: 'unknown', name: 'Inconnue' };
+  },
+  /* Commandes [{ id, status, date, total, origin }] → répartition sur [from, to] :
+     { n, ca, k: { canal: { n, ca, pct, avg } }, detail: [{ name, g, n, ca, pct }] (plus de commandes d'abord), months: [{ key, canal: n… }], none: commandes sans origine } */
+  _originSplit(orders, from, to) {
+    const k = {}; this.ORIGIN_GROUPS.forEach(([id]) => { k[id] = { n: 0, ca: 0, pct: 0, avg: 0 }; });
+    const det = {}, mm = {}; let n = 0, ca = 0;
+    (orders || []).forEach(o => {
+      const ts = Date.parse(o.date);
+      if (!(ts >= from && ts <= to) || !this.ORIGIN_PAID.includes(o.status)) return;
+      const c = this._originOf(o.origin), v = U.num(o.total), x = k[c.g];
+      x.n++; x.ca += v; n++; ca += v;
+      const d = det[c.g + '|' + c.name] || (det[c.g + '|' + c.name] = { name: c.name, g: c.g, n: 0, ca: 0, pct: 0 });
+      d.n++; d.ca += v;
+      const key = U.monthKey(ts), m = mm[key] || (mm[key] = Object.assign({ key }, ...this.ORIGIN_GROUPS.map(([id]) => ({ [id]: 0 }))));
+      m[c.g]++;
+    });
+    const r2 = v => Math.round(v * 100) / 100, p = v => n ? Math.round(v / n * 1000) / 10 : 0;
+    Object.values(k).forEach(x => { x.ca = r2(x.ca); x.pct = p(x.n); x.avg = x.n ? r2(x.ca / x.n) : 0; });
+    const detail = Object.values(det).map(d => Object.assign(d, { ca: r2(d.ca), pct: p(d.n) })).sort((a, b) => b.n - a.n || b.ca - a.ca);
+    return { n, ca: r2(ca), k, detail, months: Object.values(mm).sort((a, b) => a.key < b.key ? -1 : 1) };
+  },
+  _originAgg(orders, period) {
+    const R = this._range(period), P = this._prevRange(period);
+    const cur = this._originSplit(orders, R.from, R.to);
+    const prev = P ? Object.assign(this._originSplit(orders, P.from, P.to), { label: P.label }) : null;
+    return Object.assign(cur, { prev: prev && prev.n ? prev : null });
+  },
+
+  /* Chargement : toutes les commandes du site une première fois, puis seulement les 60 derniers jours (statuts qui changent) ; gardé sur l'appareil. */
+  ORIGIN_CACHE: 'touffu_wooOrigins',
+  _orig: null,   // { at, orders, err, busy }
+  _originCan() { return typeof WooCmd !== 'undefined' && WooCmd._can(); },
+  _originState() {
+    if (!this._orig) { let c = null; try { c = JSON.parse(localStorage.getItem(this.ORIGIN_CACHE) || 'null'); } catch (e) {} this._orig = Object.assign({ at: 0, orders: [], err: '', busy: false }, c && Array.isArray(c.orders) ? { at: c.at || 0, orders: c.orders } : {}); }
+    return this._orig;
+  },
+  async loadOrigins(force) {
+    const st = this._originState();
+    if (st.busy || !this._originCan()) return;
+    if (!force && st.at && Date.now() - st.at < 3600000) return;
+    st.busy = true; st.err = ''; this._originPaint();
+    try {
+      const byId = new Map(st.orders.map(o => [o.id, o]));
+      const last = st.orders.reduce((m, o) => o.date > m ? o.date : m, '');
+      let depuis = last ? new Date(Date.parse(last) - 60 * 86400000).toISOString().slice(0, 19) : '';
+      for (let tour = 0; tour < 15; tour++) {
+        const r = await WooCmd._invoke({ action: 'origines', depuis });
+        if (!r || !r.ok) { st.err = r && r.error === 'requête non reconnue' ? 'le relais du site n\'est pas encore à jour (fonction woo-commandes à redéployer)' : (r && r.error) || 'erreur inconnue'; break; }
+        (r.orders || []).forEach(o => byId.set(o.id, o));
+        if (r.complet || !(r.orders || []).length) { st.at = Date.now(); break; }
+        depuis = r.orders[r.orders.length - 1].date.slice(0, 19);
+      }
+      st.orders = [...byId.values()].sort((a, b) => a.date < b.date ? -1 : 1);
+      if (st.at) try { localStorage.setItem(this.ORIGIN_CACHE, JSON.stringify({ at: st.at, orders: st.orders })); } catch (e) {}
+    } catch (e) { st.err = String(e && e.message || e); }
+    finally { st.busy = false; this._originPaint(); }
+  },
+  _originCardHTML() {
+    if (!this._originCan()) return '';
+    return `<div class="card mt src-card sensitive" id="origCard"></div>`;
+  },
+  /* Remplit la carte (au rendu de la page, puis quand les commandes arrivent du site) */
+  _originPaint() {
+    const box = document.getElementById('origCard'); if (!box) return;
+    ['origin', 'originDetail', 'originMonth'].forEach(k => { if (this._charts[k]) { this._charts[k].destroy(); delete this._charts[k]; } });
+    const st = this._originState(), agg = this._originAgg(st.orders, this.salesPeriod);
+    const head = `<div class="chart-head" style="min-height:0;"><div><h2>${U.icon('compass')} D'où viennent les clients du site</h2>
+        <p class="muted help mb0">L'origine que WooCommerce note sur chaque commande payée (colonne « Origine ») : réseau social, Google, adresse tapée… Les commandes annulées ou remboursées ne comptent pas.</p></div>
+        <button type="button" class="btn-ghost btn-sm" onclick="Stats.loadOrigins(true)" ${st.busy ? 'disabled' : ''}>${U.icon('refresh-cw')} ${st.busy ? 'Lecture du site…' : 'Actualiser'}</button></div>`;
+    const err = st.err ? `<p class="muted help" style="margin-top:10px;">${U.icon('triangle-alert')} Lecture du site impossible : ${U.esc(st.err)}.</p>` : '';
+    if (!agg.n) {
+      box.innerHTML = head + err + `<p class="muted" style="margin-top:12px;">${st.busy && !st.orders.length ? 'Lecture des commandes du site…' : 'Aucune commande payée sur le site pendant cette période.'}</p>`;
+      return;
+    }
+    const G = this.ORIGIN_GROUPS, col = this._originColors(), pct = v => String(v).replace('.', ',') + ' %';
+    const shown = G.filter(([id]) => agg.k[id].n);
+    const tile = ([id, label, ico]) => {
+      const x = agg.k[id], p = agg.prev && agg.prev.k[id];
+      let d = '';
+      if (p) {
+        const diff = Math.round((x.pct - p.pct) * 10) / 10;
+        d = Math.abs(diff) < 0.5 ? `<span class="delta src-flat">= stable</span>` : `<span class="delta ${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '↗ +' : '↘ −'}${String(Math.abs(diff)).replace('.', ',')} pts</span>`;
+      }
+      const subs = agg.detail.filter(dd => dd.g === id).slice(0, 3).map(dd => `${U.esc(dd.name)} ${dd.n}`).join(' · ');
+      return `<div class="src-tile" style="--sc:${col[id]}">
+        <div class="src-top"><span class="src-ico">${U.icon(ico)}</span><span class="src-name">${label}</span></div>
+        <div class="src-pct num">${pct(x.pct)}</div>
+        <div class="src-bar" aria-hidden="true"><i style="width:${Math.min(100, x.pct)}%"></i></div>
+        <div class="src-meta">${x.n} commande${x.n > 1 ? 's' : ''} · <span class="num">${U.eur(x.ca)}</span> · panier moyen <span class="num">${U.eur(x.avg)}</span></div>
+        ${subs && id !== 'direct' && id !== 'unknown' && id !== 'admin' ? `<div class="src-meta">${subs}</div>` : ''}
+        ${d ? `<div class="src-foot">${d}<span class="muted">vs ${agg.prev.label}</span></div>` : ''}
+      </div>`;
+    };
+    const so = agg.k.social, se = agg.k.search, top = agg.detail[0];
+    const advice = [
+      `<b>${U.esc(top.name)}</b> est ta première origine : ${top.n} commande${top.n > 1 ? 's' : ''} sur ${agg.n} (${pct(top.pct)}).`,
+      se.n ? `Les moteurs de recherche t'amènent <b>${pct(se.pct)}</b> des commandes sans rien payer : soigner les fiches produits (titres, descriptions) fait grandir cette part.` : '',
+      so.n ? `Les réseaux sociaux font <b>${pct(so.pct)}</b> des commandes. Pour savoir quelle publication vend, mets un lien avec « ?utm_source=instagram&amp;utm_campaign=nom-du-post » dans ta bio ou tes stories.`
+        : `Aucune commande n'est reconnue comme venant d'un réseau social : un lien avec « ?utm_source=instagram » dans ta bio permet de les voir ici (sinon elles tombent souvent en « Accès direct »).`,
+    ].filter(Boolean).map(t => `<p>${t}</p>`).join('');
+    const nDet = Math.min(10, agg.detail.length);
+    box.innerHTML = head + err + `
+      <div class="src-grid">
+        <div class="src-donut"><canvas id="originChart"></canvas></div>
+        <div class="src-tiles orig-tiles">${shown.map(tile).join('')}</div>
+      </div>
+      <div class="src-advice">${U.icon('lightbulb')}<div>${advice}</div></div>
+      <h3 class="src-sub">Le détail, source par source</h3><p class="muted help">Nombre de commandes payées par origine précise (les ${nDet} premières).</p>
+      <div style="position:relative;height:${Math.max(140, nDet * 34 + 30)}px;"><canvas id="originDetailChart"></canvas></div>
+      ${agg.months.length > 1 ? `<h3 class="src-sub">Commandes du site par origine, mois par mois</h3><p class="muted help">Pour voir l'effet d'une campagne ou d'une période calme sur les réseaux.</p>
+        <div style="position:relative;height:260px;"><canvas id="originMonthChart"></canvas></div>` : ''}`;
+    if (typeof Chart === 'undefined') return;
+    const textColor = Theme.get() === 'dark' ? '#eee3d3' : '#1c2b33';
+    const dc = document.getElementById('originChart');
+    if (dc) this._charts.origin = new Chart(dc, {
+      type: 'doughnut', plugins: [U.donutCenter(textColor, v => String(Math.round(v)), 'commandes')],
+      data: { labels: shown.map(s => s[1]), datasets: [{ data: U.donutShown(shown.map(s => agg.k[s[0]].n)), real: shown.map(s => agg.k[s[0]].n), backgroundColor: shown.map(s => col[s[0]]) }] },
+      options: { maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => ` ${c.label} : ${c.dataset.real[c.dataIndex]} commande(s) (${pct(agg.k[shown[c.dataIndex][0]].pct)})` } } } }
+    });
+    const rc = document.getElementById('originDetailChart'), det = agg.detail.slice(0, nDet), gName = Object.fromEntries(G.map(g => [g[0], g[1]]));
+    if (rc) this._charts.originDetail = new Chart(rc, {
+      type: 'bar',
+      data: { labels: det.map(d => d.name), datasets: [{ label: 'Commandes', data: det.map(d => d.n), backgroundColor: det.map(d => col[d.g]), borderRadius: 6, maxBarThickness: 22 }] },
+      options: { indexAxis: 'y', maintainAspectRatio: false,
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: c => { const d = det[c.dataIndex]; return ` ${d.n} commande(s) · ${U.eur(d.ca)} · ${pct(d.pct)}`; }, afterLabel: c => ' ' + gName[det[c.dataIndex].g] } } },
+        scales: { x: { beginAtZero: true, ticks: { color: textColor, precision: 0 } }, y: { ticks: { color: textColor } } } }
+    });
+    const mc = document.getElementById('originMonthChart');
+    if (mc) {
+      const ms = agg.months;
+      this._charts.originMonth = new Chart(mc, {
+        type: 'bar',
+        data: { labels: ms.map(m => this._monthKeyLabel(m.key)), datasets: shown.map(([id, l]) => ({ label: l, data: ms.map(m => m[id]), backgroundColor: col[id], stack: 's' })) },
+        options: { maintainAspectRatio: false,
+          plugins: { legend: { position: 'bottom', labels: { color: textColor, boxWidth: 9, boxHeight: 9, padding: 12, font: { size: 11 } } },
+            tooltip: { callbacks: { label: c => c.parsed.y ? ` ${c.dataset.label} : ${c.parsed.y}` : null, footer: items => { const m = ms[items[0].dataIndex]; return 'Total du mois : ' + shown.reduce((a, [id]) => a + m[id], 0) + ' commande(s)'; } } } },
+          scales: { x: { stacked: true, ticks: { color: textColor, maxRotation: 60, font: { size: 10 } } }, y: { stacked: true, beginAtZero: true, ticks: { color: textColor, precision: 0 } } } }
+      });
+    }
+  },
+  _originColors() {
+    const C = U.CHART_COLORS, gris = String(getComputedStyle(document.documentElement).getPropertyValue?.('--gris') || '').trim();
+    return { social: C[6], search: C[1], direct: C[2], site: C[4], mail: C[5], ads: C[0], admin: C[9], unknown: gris || C[10] };
+  },
   _saleChannelLabel(s) {
     return ({ event: 'Événement', online: 'En ligne', direct: 'Directe' })[Ventes._saleKind(s)];
   },
@@ -1510,6 +1686,7 @@ const Stats = {
       </div>
 
       ${this._sourceHTML(src)}
+      ${this._originCardHTML()}
 
       <div class="card mt sensitive">
         <div class="chart-head" style="min-height:0;"><div><h2>⚖️ Entrées et sorties, mois par mois</h2>
@@ -1646,6 +1823,7 @@ const Stats = {
       });
     }
     this._drawSources(src, textColor);
+    this._originPaint(); this.loadOrigins();
     this._drawCoeffTrack(agg, textColor);
   },
 
