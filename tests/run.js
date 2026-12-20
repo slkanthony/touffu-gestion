@@ -1834,6 +1834,37 @@ eq('63j mois par mois : janvier', (m => [m.event, m.direct, m.online])(src.month
 eq('63k depuis le début : pas de comparaison', run(`Stats._sourceAgg('all').prev`), null);
 eq('63l depuis le début : 500 €', run(`Stats._sourceAgg('all').total`), 500);
 
+/* ---------- 64 : origine des commandes du site (2026-12-20) ----------
+   Colonne « Origine » de WooCommerce → canal. 5 commandes payées cette année : Instagram (utm ig) 60, Google organique 40 + 20, Bing (référent) 30,
+   Direct 50 ; + 1 annulée (Google, 999) exclue ; + 1 l'an dernier (Instagram, référent l.instagram.com, 10).
+   Cette année : 5 commandes, 200 € ; moteurs 3/5 = 60 %, réseaux 1/5 = 20 %, direct 20 %. Détail : Google 2, puis Instagram / Bing / Direct 1. */
+eq('64a « Source : ig » → Instagram', run(`Stats._originOf({ type: 'utm', source: 'ig' })`), { g: 'social', name: 'Instagram' });
+eq('64b « Organique : Google »', run(`Stats._originOf({ type: 'organic', source: 'google' })`), { g: 'search', name: 'Google' });
+eq('64c « Référent : Bing.com » → moteur', run(`Stats._originOf({ type: 'referral', source: 'bing.com' })`), { g: 'search', name: 'Bing' });
+eq('64d « Direct »', run(`Stats._originOf({ type: 'typein', source: '(direct)' })`).g, 'direct');
+eq('64e référent Facebook mobile', run(`Stats._originOf({ type: 'referral', source: 'm.facebook.com' })`), { g: 'social', name: 'Facebook' });
+eq('64f autre site', run(`Stats._originOf({ type: 'referral', source: 'chien-magazine.fr' })`), { g: 'site', name: 'Chien-magazine.fr' });
+eq('64g pub Instagram (utm_medium=cpc)', run(`Stats._originOf({ type: 'utm', source: 'instagram', medium: 'cpc' })`), { g: 'ads', name: 'Pub Instagram' });
+eq('64h newsletter', run(`Stats._originOf({ type: 'utm', source: 'newsletter', medium: 'email' })`).g, 'mail');
+eq('64i sans origine → inconnue', [run(`Stats._originOf(null)`).g, run(`Stats._originOf({ type: 'unknown' })`).g], ['unknown', 'unknown']);
+eq('64j commande créée dans l\'admin', run(`Stats._originOf({ type: 'admin' })`).g, 'admin');
+const og = run(`(() => { const y = new Date().getFullYear(), d = yy => new Date(yy, 0, 2, 12).toISOString();
+  const L = [
+    { id: 1, status: 'completed', date: d(y), total: 60, origin: { type: 'utm', source: 'ig' } },
+    { id: 2, status: 'completed', date: d(y), total: 40, origin: { type: 'organic', source: 'google' } },
+    { id: 3, status: 'processing', date: d(y), total: 20, origin: { type: 'organic', source: 'google' } },
+    { id: 4, status: 'on-hold', date: d(y), total: 30, origin: { type: 'referral', source: 'bing.com' } },
+    { id: 5, status: 'completed', date: d(y), total: 50, origin: { type: 'typein', source: '(direct)' } },
+    { id: 6, status: 'cancelled', date: d(y), total: 999, origin: { type: 'organic', source: 'google' } },
+    { id: 7, status: 'completed', date: d(y - 1), total: 10, origin: { type: 'referral', source: 'l.instagram.com' } }];
+  return Stats._originAgg(L, 'year'); })()`);
+eq('64k commandes et CA de l\'année (annulée exclue)', [og.n, og.ca], [5, 200]);
+eq('64l parts : moteurs, réseaux, direct', [og.k.search.pct, og.k.social.pct, og.k.direct.pct], [60, 20, 20]);
+eq('64m CA et panier moyen des moteurs', [og.k.search.ca, og.k.search.avg], [90, 30]);
+eq('64n détail : Google en tête (2 commandes)', [og.detail[0].name, og.detail[0].n], ['Google', 2]);
+eq('64o période précédente : 100 % réseaux', og.prev && og.prev.k.social.pct, 100);
+eq('64p mois par mois : janvier', (m => [m.search, m.social, m.direct])(og.months[0]), [3, 1, 1]);
+
 t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));

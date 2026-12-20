@@ -10,6 +10,7 @@
 // 5) POST { action: "suivi", ref } envoyé PAR L'APPLI (admin) : interroge l'API Boxtal (suivi d'un envoi) et renvoie la réponse brute (2026-12-12).
 // 7) Stock partagé (2026-12-15) : à l'arrivée d'une commande payée (ou à son annulation), si un article partage son stock avec d'autres variantes
 //    (unité + lots sans stock propre dans l'appli, lu dans app_state « stockM »), les autres variantes sont recalculées et posées sur le site — voir partage.ts.
+//    POST { action: "origines", depuis? } envoyé PAR L'APPLI (admin) : n°, date, total et origine (Google, Instagram…) des commandes, pour les statistiques.
 // 6) POST { action: "commande", numero } envoyé PAR L'APPLI (admin) : relit UNE commande du site (par n° de commande) et la renvoie, sans la ranger
 //    dans woo_commandes (sinon elle redeviendrait un panier en attente) — sert à compléter une vente saisie avant l'intégration (2026-12-12).
 // 8) Promotions planifiées (2026-12-15, voir promo.ts) :
@@ -102,6 +103,22 @@ function boxtalOf(list: any): { k: string; v: string }[] {
   return out.slice(0, 12);
 }
 
+// Origine de la commande, posée par l'« Attribution des commandes » de WooCommerce (colonne « Origine » de la liste des commandes) :
+// _wc_order_attribution_source_type (utm | organic | referral | typein | admin | mobile_app | unknown), _utm_source (google, ig, bing.com…),
+// _utm_medium, _utm_campaign, _referrer, _device_type. L'appli range ensuite en canaux (réseaux sociaux, Google…) — Stats._originOf (2026-12-20).
+const ORIGIN_KEYS: Record<string, string> = { source_type: "type", utm_source: "source", utm_medium: "medium", utm_campaign: "campaign", referrer: "referrer", device_type: "device" };
+// deno-lint-ignore no-explicit-any
+function originOf(list: any): Record<string, string> | null {
+  if (!Array.isArray(list)) return null;
+  const o: Record<string, string> = {};
+  for (const m of list) {
+    if (!m || typeof m.key !== "string" || !m.key.startsWith("_wc_order_attribution_")) continue;
+    const k = ORIGIN_KEYS[m.key.slice(22)];
+    if (k && (typeof m.value === "string" || typeof m.value === "number") && String(m.value).trim()) o[k] = String(m.value).trim().slice(0, 300);
+  }
+  return Object.keys(o).length ? o : null;
+}
+
 // On ne garde que ce dont l'appli a besoin (pas de données de paiement).
 // deno-lint-ignore no-explicit-any
 function slim(o: any) {
@@ -119,6 +136,7 @@ function slim(o: any) {
     payment: o.payment_method_title || o.payment_method || "", note: o.customer_note || "",
     meta: metaOf(o.meta_data),   // réponses du questionnaire passées avec la commande
     boxtal: boxtalOf(o.meta_data),   // références d'expédition posées par l'extension Boxtal (2026-12-12)
+    origin: originOf(o.meta_data),   // d'où vient le client (Google, Instagram…), pour les statistiques (2026-12-20)
     billing: addr(o.billing), shipping: addr(o.shipping),
     // deno-lint-ignore no-explicit-any
     shipping_lines: (o.shipping_lines || []).map((s: any) => ({ method: s.method_title || "", total: (Number(s.total) || 0) + (Number(s.total_tax) || 0) })),
@@ -426,6 +444,24 @@ async function suivi(req: Request, ref: unknown) {
   return json({ ok: true, data });
 }
 
+// ---------- Origine des commandes, pour les statistiques (2026-12-20) ----------
+// POST { action: "origines", depuis?: "AAAA-MM-JJTHH:MM:SS" } (admin) : commandes du site (100 par page, 2 000 au plus par appel, des plus anciennes
+// aux plus récentes) avec seulement n°, statut, date, total et origine. complet = false → rappeler avec depuis = date de la dernière reçue.
+async function origines(req: Request, depuis: unknown) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const after = typeof depuis === "string" && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2})?$/.test(depuis) ? depuis : "";
+  const list = await toutes(api, "/orders?orderby=date&order=asc&_fields=id,number,status,date_created_gmt,date_created,total,meta_data" + (after ? "&after=" + encodeURIComponent(after) : ""));
+  if (typeof list === "string") return json({ ok: false, error: list }, 502);
+  // deno-lint-ignore no-explicit-any
+  const orders = list.map((o: any) => ({
+    id: o.id, number: String(o.number || o.id), status: o.status, total: num(o.total),
+    date: o.date_created_gmt ? o.date_created_gmt + "Z" : dateOf(o.date_created), origin: originOf(o.meta_data),
+  }));
+  return json({ ok: true, orders, complet: list.length < 2000 });
+}
+
 // ---------- Promotions planifiées (2026-12-15) ----------
 // Toutes les pages d'une liste WooCommerce (100 par page, 20 pages au plus)
 // deno-lint-ignore no-explicit-any
@@ -679,6 +715,7 @@ Deno.serve(async (req) => {
     if (body.action === "terminer") return await terminer(req, body.id, body.maintenant === true);
     if (["differes", "differes-annuler", "terminer-differes"].includes(body.action)) return await differes(req, body);
     if (body.action === "commande") return await commande(req, body.numero);
+    if (body.action === "origines") return await origines(req, body.depuis);
     if (body.action === "promos-catalogue") return await promosCatalogue(req);
     if (body.action === "promos-envoyer") return await promosEnvoyer(req, body);
     if (typeof body.action === "string" && body.action.startsWith("push-")) return await pushAction(req, body);
