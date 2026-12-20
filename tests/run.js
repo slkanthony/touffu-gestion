@@ -1153,6 +1153,14 @@ async function t44() {
   run(`Store.state.stockM[0].variants[0].mode = 'gram';`);
   eq('44l variante au grammage : dans la colonne sachets', run(`Inventaire._items().filter(r => r.p.id === 'a').map(r => r.loc.id + '=' + r.fmt)`), ['cS=gram']);
   run(`Store.state.stockM[0].variants[0].mode = 'piece'; Store.state.inventory.inventoryLocations = [];`);
+  /* 44m (Antho 2026-12-20) Pré-rempli : colonnes de 6 étages = sachets, le reste = vrac ; une seule fois, un choix fait ensuite est gardé. */
+  const seed = run(`(() => { const s = { settings: {}, inventory: { migrated: 1, inventoryLocations: [{ id: 'x', type: 'column', floors: 6 }, { id: 'y', type: 'column', floors: 2 }, { id: 'z', type: 'box', floors: 1 }, { id: 'w', type: 'column', floors: 6, fmt: 'vrac' }] } }; Store.migrateInventory(s); const a = s.inventory.inventoryLocations.map(l => l.fmt); s.inventory.inventoryLocations[0].fmt = 'vrac'; Store.migrateInventory(s); return [a, s.inventory.inventoryLocations[0].fmt]; })()`);
+  eq('44m pré-rempli une fois, choix existant gardé', seed, [['gram', 'vrac', 'vrac', 'vrac'], 'vrac']);
+  run(`Inventaire.addLoc('column'); Inventaire.setLocFloors(Store.state.inventory.inventoryLocations[0].id, '6');`);
+  eq('44m nouvelle colonne passée à 6 étages : sachets', run(`Store.state.inventory.inventoryLocations[0].fmt`), 'gram');
+  run(`Inventaire.setLocFmt(Store.state.inventory.inventoryLocations[0].id, 'vrac'); Inventaire.setLocFloors(Store.state.inventory.inventoryLocations[0].id, '5'); Inventaire.setLocFloors(Store.state.inventory.inventoryLocations[0].id, '6');`);
+  eq('44m choisi à la main : ne bouge plus avec les étages', run(`Store.state.inventory.inventoryLocations[0].fmt`), 'vrac');
+  run(`Store.state.inventory.inventoryLocations = [];`);
   run(`Store.sb = null; Store.session = null; Inventaire._draft = null; Inventaire._drafts = {};`);
 }
 
