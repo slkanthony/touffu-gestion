@@ -1730,6 +1730,32 @@ run(`WooCmd.toBasket(__oq4)`);
 eq('62g commande sans questions sur le chien : aucun chien ajouté', run(`Store.state.clients[0].dogs.length`), 3);
 }
 
+/* ═══ 63. Sources de revenus (2026-12-20, Antho : « x % vient des événements, x % du direct, x % du site ») ═══
+   Ticket importé de SumUp dont les lignes ne sont que « commande … » = commande d'un client (directe), pas un marché. */
+eq('63a import « commande pour X » = vente directe', run(`Ventes._saleKind({ historical: true, fromImport: true, source: 'event', channel: 'direct', items: [{ name: 'commande Touffu pour Boss du 17.04' }, { name: 'Montant personnalisé' }] })`), 'direct');
+eq('63b import d\'une journée de marché = événement', run(`Ventes._saleKind({ historical: true, fromImport: true, source: 'event', channel: 'direct', items: [{ name: 'Corne de mouton M' }, { name: 'commande Touffu' }, { name: 'SPRATS 100g' }] })`), 'event');
+eq('63c import « Montant personnalisé » seul = événement (inchangé)', run(`Ventes._saleKind({ historical: true, fromImport: true, source: 'event', items: [{ name: 'Montant personnalisé' }] })`), 'event');
+eq('63d import nommé (zoomies) = événement même avec « commande »', run(`Ventes._saleKind({ fromImport: true, source: 'event', eventName: 'zoomies', items: [{ name: 'commande Touffu' }] })`), 'event');
+eq('63e origine choisie à la main : prime', run(`Ventes._saleKind({ historical: true, origin: 'event', items: [{ name: 'commande Touffu' }] })`), 'event');
+/* Répartition : 3 ventes cette année (événement 300, directe 60, site 40) + 1 annulée + 1 l'an dernier (site 100).
+   Cette année : total 400 → 75 % / 15 % / 10 %. Période précédente (année dernière jusqu'à la même date) : site 100 % → part du site −90 pts. */
+run(`(() => { const y = new Date().getFullYear(), d = (yy, m) => new Date(yy, m, 1, 12).getTime(), m0 = 0;
+  Store.state.sales = [
+    { id: 's1', ts: d(y, m0), source: 'event', eventName: 'Marché', total: 300, items: [] },
+    { id: 's2', ts: d(y, m0), source: 'general', channel: 'direct', customerName: 'Lou', total: 60, items: [] },
+    { id: 's3', ts: d(y, m0), channel: 'online', total: 40, items: [] },
+    { id: 's4', ts: d(y, m0), channel: 'online', total: 999, cancelled: true, items: [] },
+    { id: 's5', ts: d(y - 1, m0), channel: 'online', total: 100, items: [] }];
+})()`);
+const src = run(`Stats._sourceAgg('year')`);
+eq('63f total de l\'année (annulée exclue)', src.total, 400);
+eq('63g parts : événements, direct, site', [src.k.event.pct, src.k.direct.pct, src.k.online.pct], [75, 15, 10]);
+eq('63h nombre de ventes et panier moyen du site', [src.k.online.n, src.k.online.avg], [1, 40]);
+eq('63i période précédente : part du site', src.prev && src.prev.k.online.pct, 100);
+eq('63j mois par mois : janvier', (m => [m.event, m.direct, m.online])(src.months.find(m => m.key.endsWith('-01'))), [300, 60, 40]);
+eq('63k depuis le début : pas de comparaison', run(`Stats._sourceAgg('all').prev`), null);
+eq('63l depuis le début : 500 €', run(`Stats._sourceAgg('all').total`), 500);
+
 t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
