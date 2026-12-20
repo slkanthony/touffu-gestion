@@ -1032,16 +1032,43 @@ const Stats = {
     if (m) return { from: new Date(+m[1] - 1, 0, 1).getTime(), to: new Date(+m[1], 0, 1).getTime() - 1, label: 'année ' + (+m[1] - 1) };
     return null;
   },
+  /* Commandes du site lues sur WooCommerce (2026-12-20, Antho : « tu mets 0 sur 2025 alors que tu as accès à WooCommerce ») : une commande payée
+     qui n'est pas déjà une vente de l'appli compte en « Site internet ». Déjà une vente = reliée (wooId / n° de commande), ou une vente non reliée
+     du même montant (à 1 centime) saisie entre la veille et 30 jours après la commande ; si cette vente était rangée en « Vente directe »,
+     elle passe en « Site internet » (c'est la commande du site saisie à la main). Rend { kinds: Map(vente → nature), extra: [{ ts, total }] }. */
+  _wooSales(from, to) {
+    const kinds = new Map(), extra = [];
+    const orders = (this._originState().orders || []).filter(o => this.ORIGIN_PAID.includes(o.status));
+    if (!orders.length) return { kinds, extra };
+    const sales = (Store.state.sales || []).filter(s => !s.cancelled);
+    const linked = new Set(); sales.forEach(s => { if (s.wooId) linked.add('i' + s.wooId); if (s.wooOrder) linked.add('n' + s.wooOrder); });
+    const pool = sales.filter(s => !s.wooId && !s.wooOrder && ['online', 'direct'].includes(Ventes._saleKind(s))).sort((a, b) => a.ts - b.ts);
+    const used = new Set();
+    orders.forEach(o => {
+      const ts = Date.parse(o.date);
+      if (!(ts >= from - 31 * 86400000 && ts <= to)) return;   // une commande de fin de mois précédent peut avoir été saisie dans la période
+      if (linked.has('i' + o.id) || linked.has('n' + o.number)) return;
+      const t = U.num(o.total), s = pool.find(x => !used.has(x) && Math.abs(U.num(x.total) - t) < 0.011 && x.ts >= ts - 86400000 && x.ts <= ts + 30 * 86400000);
+      if (s) { used.add(s); if (Ventes._saleKind(s) === 'direct') kinds.set(s, 'online'); return; }
+      if (ts >= from) extra.push({ ts, total: t });
+    });
+    return { kinds, extra };
+  },
   _sourceSplit(from, to) {
     const k = {}; this.SOURCES.forEach(([id]) => { k[id] = { ca: 0, n: 0, pct: 0, avg: 0 }; });
     const mm = {}; let total = 0, n = 0;
+    const W = this._wooSales(from, to);
+    const add = (ts, kind, v) => {
+      const x = k[kind] || k.direct;
+      x.ca += v; x.n++; total += v; n++;
+      const key = U.monthKey(ts), m = mm[key] || (mm[key] = { key, event: 0, direct: 0, online: 0 });
+      m[k[kind] ? kind : 'direct'] += v;
+    };
     (Store.state.sales || []).forEach(s => {
       if (s.cancelled || !(s.ts >= from && s.ts <= to)) return;
-      const kind = Ventes._saleKind(s), v = U.num(s.total), x = k[kind] || k.direct;
-      x.ca += v; x.n++; total += v; n++;
-      const key = U.monthKey(s.ts), m = mm[key] || (mm[key] = { key, event: 0, direct: 0, online: 0 });
-      m[k[kind] ? kind : 'direct'] += v;
+      add(s.ts, W.kinds.get(s) || Ventes._saleKind(s), U.num(s.total));
     });
+    W.extra.forEach(o => { add(o.ts, 'online', o.total); k.online.woo = (k.online.woo || 0) + 1; });
     Object.values(k).forEach(x => { x.pct = total ? Math.round(x.ca / total * 1000) / 10 : 0; x.avg = x.n ? Math.round(x.ca / x.n * 100) / 100 : 0; });
     return { total: Math.round(total * 100) / 100, n, k, months: Object.values(mm).sort((a, b) => a.key < b.key ? -1 : 1) };
   },
@@ -1072,12 +1099,13 @@ const Stats = {
         <div class="src-pct num">${pct(x.pct)}</div>
         <div class="src-bar" aria-hidden="true"><i style="width:${Math.min(100, x.pct)}%"></i></div>
         <div class="src-meta"><span class="sensitive num">${U.eur(x.ca)}</span> · ${x.n} vente${x.n > 1 ? 's' : ''} · panier moyen <span class="sensitive num">${U.eur(x.avg)}</span></div>
+        ${x.woo ? `<div class="src-meta">dont ${x.woo} commande${x.woo > 1 ? 's' : ''} lue${x.woo > 1 ? 's' : ''} sur WooCommerce (pas saisie${x.woo > 1 ? 's' : ''} dans l'appli)</div>` : ''}
         ${d ? `<div class="src-foot">${d}<span class="muted">vs ${src.prev.label}</span></div>` : ''}
       </div>`;
     };
     return `<div class="card mt src-card">
       <div class="chart-head" style="min-height:0;"><div><h2>${U.icon('target')} D'où vient ton chiffre d'affaires</h2>
-        <p class="muted help mb0">Part de chaque source dans tes ventes de la période. « Vente directe » = commandes de clients en dehors des marchés et du site (retrait, livraison, virement).</p></div></div>
+        <p class="muted help mb0">Part de chaque source dans tes ventes de la période. « Vente directe » = commandes de clients en dehors des marchés et du site (retrait, livraison, virement). « Site internet » compte aussi les commandes payées sur WooCommerce qui ne sont pas des ventes de l'appli (années passées surtout).</p></div></div>
       <div class="src-grid">
         <div class="src-donut"><canvas id="salesSourceChart"></canvas></div>
         <div class="src-tiles">${this.SOURCES.map(tile).join('')}</div>
@@ -1196,7 +1224,11 @@ const Stats = {
       st.orders = [...byId.values()].sort((a, b) => a.date < b.date ? -1 : 1);
       if (st.at) try { localStorage.setItem(this.ORIGIN_CACHE, JSON.stringify({ at: st.at, orders: st.orders })); } catch (e) {}
     } catch (e) { st.err = String(e && e.message || e); }
-    finally { st.busy = false; this._originPaint(); }
+    finally {
+      st.busy = false;
+      // les commandes du site comptent aussi dans « D'où vient ton chiffre d'affaires » : toute la page est redessinée
+      if (st.at && typeof App !== 'undefined' && App.current === 'stats' && this.tab === 'ca' && document.getElementById('origCard')) this.render(); else this._originPaint();
+    }
   },
   _originCardHTML() {
     if (!this._originCan()) return '';

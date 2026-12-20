@@ -1865,6 +1865,28 @@ eq('64n détail : Google en tête (2 commandes)', [og.detail[0].name, og.detail[
 eq('64o période précédente : 100 % réseaux', og.prev && og.prev.k.social.pct, 100);
 eq('64p mois par mois : janvier', (m => [m.search, m.social, m.direct])(og.months[0]), [3, 1, 1]);
 
+/* 64q-t : commandes WooCommerce comptées dans « D'où vient ton CA » (Antho 2026-12-20 : 0 % de site en 2025 alors que le site vendait).
+   Année dernière (janvier) : ventes de l'appli = événement 300 + directe 45 (non reliée) ; commandes du site payées : n° 101 (45 €, même jour → c'est la vente
+   directe, qui passe en site), n° 102 (30 €, aucune vente → ajoutée), n° 103 (20 €, reliée à une vente en ligne de 20 € par wooOrder → déjà comptée),
+   n° 104 (99 €, annulée → ignorée). Total 300 + 45 + 30 + 20 = 395 ; site = 45 + 30 + 20 = 95 → 24,1 % ; 1 commande lue sur WooCommerce. */
+run(`(() => { const y = new Date().getFullYear() - 1, d = day => new Date(y, 0, day, 12).getTime(), iso = day => new Date(d(day)).toISOString();
+  Store.state.sales = [
+    { id: 'a1', ts: d(10), source: 'event', eventName: 'Marché', total: 300, items: [] },
+    { id: 'a2', ts: d(5), source: 'general', channel: 'direct', customerName: 'Léa', total: 45, items: [] },
+    { id: 'a3', ts: d(8), channel: 'online', wooOrder: '103', total: 20, items: [] }];
+  Stats._orig = { at: Date.now(), busy: false, err: '', orders: [
+    { id: 101, number: '101', status: 'completed', date: iso(5), total: 45 },
+    { id: 102, number: '102', status: 'completed', date: iso(6), total: 30 },
+    { id: 103, number: '103', status: 'completed', date: iso(7), total: 20 },
+    { id: 104, number: '104', status: 'cancelled', date: iso(7), total: 99 }] };
+})()`);
+const sw = run(`Stats._sourceAgg('y:' + (new Date().getFullYear() - 1))`);
+eq('64q total avec la commande du site non saisie', sw.total, 395);
+eq('64r site internet : 3 ventes, 95 €', [sw.k.online.n, sw.k.online.ca], [3, 95]);
+eq('64s vente directe reconnue comme commande du site', sw.k.direct.n, 0);
+eq('64t commande lue sur WooCommerce', sw.k.online.woo, 1);
+run(`Stats._orig = null; localStorage.removeItem(Stats.ORIGIN_CACHE);`);
+
 t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
