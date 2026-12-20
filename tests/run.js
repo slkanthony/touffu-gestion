@@ -1129,6 +1129,14 @@ async function t44() {
   eq('44j la liste « À compter » ne montre que le reste', todo(), ['bv:bl']);
   run(`Inventaire._draft.view = 'counted'; Inventaire._saveDraft(); Inventaire._drafts = {}; Inventaire._draft = null; Inventaire._restoreDraft();`);
   eq('44j liste choisie gardée sur l\'appareil', run(`Inventaire._draft.view`), 'counted');
+  /* 44k (Antho 2026-12-20) Filtre Format : sachets (grammage) / vrac et pièces, ligne par ligne. */
+  run(`Store.state.stockM[1].variants[0].mode = 'gram'; Inventaire._draft.filters.fmt = 'gram';`);
+  eq('44k Sachets : seule la variante au grammage', run(`Inventaire._items().map(r => r.key)`), ['bv:bl']);
+  run(`Inventaire._draft.filters.fmt = 'vrac';`);
+  eq('44k Vrac et pièces : le reste', run(`Inventaire._items().map(r => r.key)`), ['av:al']);
+  run(`Inventaire._saveDraft(); Inventaire._drafts = {}; Inventaire._draft = null; Inventaire._restoreDraft();`);
+  eq('44k filtre gardé sur l\'appareil', run(`Inventaire._draft.filters.fmt`), 'vrac');
+  run(`Inventaire._draft.filters.fmt = ''; Store.state.stockM[1].variants[0].mode = 'piece';`);
   run(`Store.sb = null; Store.session = null; Inventaire._draft = null; Inventaire._drafts = {};`);
 }
 

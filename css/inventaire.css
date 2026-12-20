@@ -13,6 +13,9 @@
   display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
   padding: 10px 14px; background: var(--glass-strong);
 }
+/* (2026-12-20) S'efface en descendant, revient dès qu'on remonte (inventaire.js _watchTyping) */
+:root[data-theme] .card.inv-bar { transition: transform .28s var(--ease), opacity .2s var(--ease); }
+:root[data-theme] body.inv-bar-hide:not(.inv-typing) .card.inv-bar { transform: translateY(calc(-100% - var(--inv-top, 100px))); opacity: 0; pointer-events: none; }
 .inv-prog { flex: 1 1 220px; min-width: 180px; }
 .inv-prog-txt { font-size: .9rem; margin-bottom: 5px; }
 .inv-prog-bar { height: 8px; border-radius: 999px; background: var(--well); overflow: hidden; }
@@ -155,7 +158,7 @@
 }
 .inv-next { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  .inv-prog-bar span, :root[data-theme] .inv-chip, .inv-row { transition: none; }
+  .inv-prog-bar span, :root[data-theme] .inv-chip, .inv-row, :root[data-theme] .card.inv-bar { transition: none; }
 }
 
 /* ---------- ＋ Autre lot (2026-12-20) : un n° de lot pas prévu dans ce stock, ajouté pendant le comptage ---------- */

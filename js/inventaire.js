@@ -478,6 +478,11 @@ const Inventaire = {
 
   /* Les 3 listes de l'inventaire (Antho 2026-12-20 : « la liste, on sait que c'est la liste à faire ») :
      todo = à compter · counted = compté, en attente de « Valider » · done = déjà validé dans cette tournée. */
+  /* Format d'une variante (Antho 2026-12-20 : « trier les sachets et le vrac » ; les colonnes de 6 étages = grammages,
+     boîtes et colonnes de 2 = vrac) : 'gram' = sachet au grammage, 'vrac' = tout le reste (vrac, pièces, tailles). */
+  fmtOf(v) { return v && v.mode === 'gram' ? 'gram' : 'vrac'; },
+  _setFmt(v) { this._draft.filters.fmt = v === 'gram' || v === 'vrac' ? v : ''; this._stay.clear(); this._saveDraft(); this.render(); },
+
   viewOf(set, done) { return set ? 'counted' : done ? 'done' : 'todo'; },
 
   /* Une ligne qu'on vient de toucher reste à sa place (clé → liste où elle était) jusqu'à ce que la saisie se calme :
@@ -494,7 +499,7 @@ const Inventaire = {
   _pool() { return this.POOLS[this._draft.type].pool; },
   _stamp() { return this.POOLS[this._draft.type].stamp; },
   _emptyDraft(type) {
-    return { type, view: 'todo', entries: {}, base: {}, touched: new Set(), newLots: {}, filters: { q: '', meats: new Set(), locs: new Set(), zero: false } };
+    return { type, view: 'todo', entries: {}, base: {}, touched: new Set(), newLots: {}, filters: { q: '', meats: new Set(), locs: new Set(), fmt: '', zero: false } };
   },
 
   _rounds() {
@@ -708,6 +713,7 @@ const Inventaire = {
       if (locOf && !opts.noLoc && f.locs.size && !f.locs.has(loc ? loc.id : '_nc')) return;
       (p.variants || []).forEach(v => {
         if (v.virtual && Stock.isVirtual(p, v)) return;   // lot sans stock propre : compté via sa variante principale
+        if (!opts.noFmt && f.fmt && this.fmtOf(v) !== f.fmt) return;
         const lots = (v.lots || []).concat(Object.values(d.newLots || {}).filter(n => n.vId === v.id).map(n => n.lot));
         const last = (v.lots || [])[(v.lots || []).length - 1];
         lots.forEach(l => {
@@ -826,6 +832,16 @@ const Inventaire = {
     const sync = () => { const a = document.activeElement; document.body.classList.toggle('inv-typing', !!(a && a.classList && a.classList.contains('inv-qty'))); };
     document.addEventListener('focusin', sync);
     document.addEventListener('focusout', () => { setTimeout(sync, 0); if (this._stay.size) this._scheduleSettle(); });
+    /* (Antho 2026-12-20) La barre collée (progression, Valider, 3 listes) s'efface quand on descend et revient dès qu'on remonte un peu :
+       plus besoin de remonter toute la page pour passer d'une liste à l'autre. Jamais cachée pendant la saisie (bouton « Suivant »). */
+    let lastY = window.scrollY || 0;
+    window.addEventListener('scroll', () => {
+      const y = window.scrollY || 0, dy = y - lastY;
+      if (Math.abs(dy) < 8) return;
+      const hide = dy > 0 && y > 260 && typeof App !== 'undefined' && App.current === 'inventaire' && !document.body.classList.contains('inv-typing');
+      document.body.classList.toggle('inv-bar-hide', hide);
+      lastY = y;
+    }, { passive: true });
   },
   _nextFromFocus() {
     const a = document.activeElement;
@@ -838,6 +854,8 @@ const Inventaire = {
     const d = this._draft, f = d.filters;
     // Compteurs par viande / emplacement : sur tout le stock choisi (sans ce filtre-là)
     const base = this._items({ all: true, noMeat: true, noLoc: true });
+    const fmts = { gram: { done: 0, total: 0 }, vrac: { done: 0, total: 0 } };
+    this._items({ noFmt: true }).forEach(r => { const m = fmts[this.fmtOf(r.v)]; m.total++; if (r.done || r.set) m.done++; });
     const meats = new Map();
     base.forEach(r => { const m = meats.get(r.meat) || { done: 0, total: 0 }; m.total++; if (r.done || r.set) m.done++; meats.set(r.meat, m); });
     const chip = (on, js, label, c) => `<button type="button" class="inv-chip${on ? ' on' : ''}${c && c.total && c.done === c.total ? ' full' : ''}" onclick="${js}" aria-pressed="${on}">
@@ -852,10 +870,12 @@ const Inventaire = {
       locChips = [...locs.entries()].sort(([a], [b]) => (a === '_nc' ? 1e9 : order.indexOf(a)) - (b === '_nc' ? 1e9 : order.indexOf(b)))
         .map(([k, c]) => chip(f.locs.has(k), `Inventaire._toggleLoc('${U.esc(k)}')`, U.esc(c.name), c)).join('');
     }
+    const fmtChips = fmts.gram.total && fmts.vrac.total ? `<div class="inv-chips"><span class="inv-lbl">Format</span>${chip(!f.fmt, "Inventaire._setFmt('')", 'Tous')}${chip(f.fmt === 'gram', "Inventaire._setFmt('gram')", 'Sachets', fmts.gram)}${chip(f.fmt === 'vrac', "Inventaire._setFmt('vrac')", 'Vrac et pièces', fmts.vrac)}</div>` : '';
     return `<div class="card inv-filters">
       <input id="inv-search" type="search" placeholder="Rechercher un produit…" value="${U.esc(f.q)}" autocomplete="off"
         oninput="Inventaire._setQ(this.value)">
       ${locChips ? `<div class="inv-chips"><span class="inv-lbl">Emplacement</span>${chip(!f.locs.size, 'Inventaire._clearLocs()', 'Tous')}${locChips}</div>` : ''}
+      ${fmtChips}
       <div class="inv-chips"><span class="inv-lbl">Viande</span>${chip(!f.meats.size, 'Inventaire._clearMeats()', 'Toutes')}${meatChips}</div>
       <div class="inv-chips">
         <label class="inv-check"><input type="checkbox" ${f.zero ? 'checked' : ''} onchange="Inventaire._setFlag('zero',this.checked)"> Montrer aussi les lots à 0 ici</label>
@@ -1072,7 +1092,7 @@ const Inventaire = {
     try {
       const pack = d => d ? {
         type: d.type, view: d.view || 'todo', entries: d.entries, base: d.base, touched: [...d.touched], newLots: d.newLots || {},
-        filters: { q: d.filters.q || '', meats: [...d.filters.meats], locs: [...d.filters.locs], zero: !!d.filters.zero }
+        filters: { q: d.filters.q || '', meats: [...d.filters.meats], locs: [...d.filters.locs], fmt: d.filters.fmt || '', zero: !!d.filters.zero }
       } : null;
       localStorage.setItem('touffu_inv_draft', JSON.stringify({
         v: 2, open: !!this._isOpen, cur: this._draft ? this._draft.type : null,
@@ -1091,7 +1111,7 @@ const Inventaire = {
         if (!d) return null;
         const f = d.filters || {};
         return { type, view: ['todo', 'counted', 'done'].includes(d.view) ? d.view : 'todo', entries: d.entries || {}, base: d.base || {}, touched: new Set(d.touched || []), newLots: d.newLots || {},
-          filters: { q: f.q || '', meats: new Set(f.meats || []), locs: new Set(f.locs || []), zero: !!f.zero } };
+          filters: { q: f.q || '', meats: new Set(f.meats || []), locs: new Set(f.locs || []), fmt: ['gram', 'vrac'].includes(f.fmt) ? f.fmt : '', zero: !!f.zero } };
       };
       let cur, open;
       if (j.v === 2) {
