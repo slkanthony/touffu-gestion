@@ -58,7 +58,7 @@ const Inventaire = {
         <button class="btn btn-ghost btn-sm" onclick="Inventaire.addLoc('column')">${U.icon('plus',{size:.9})} Colonne</button>
         <button class="btn btn-ghost btn-sm" onclick="Inventaire.addLoc('box')">${U.icon('plus',{size:.9})} Boîte</button>
       </div>
-      <p class="muted help" style="margin-top:8px;">Ces emplacements servent dans l'inventaire rapide du stock événement. Chaque étage d'une colonne correspond à un tiroir ou compartiment physique.</p>
+      <p class="muted help" style="margin-top:8px;">Ces emplacements servent dans l'inventaire rapide du stock événement. Chaque étage d'une colonne correspond à un tiroir ou compartiment physique. Le menu « Format » dit si l'emplacement range des sachets ou du vrac : l'inventaire classe ses produits dans ce format (filtre Sachets / Vrac et pièces) ; en « auto », c'est la variante qui décide.</p>
     </div>`;
   },
 
@@ -116,6 +116,11 @@ const Inventaire = {
         <select style="flex:0 0 auto;width:110px;" onchange="Inventaire.setLocType('${lid}',this.value)">
           <option value="column" ${loc.type==='column'?'selected':''}>Colonne</option>
           <option value="box" ${loc.type==='box'?'selected':''}>Boîte</option>
+        </select>
+        <select style="flex:0 0 auto;width:150px;" onchange="Inventaire.setLocFmt('${lid}',this.value)" title="Format rangé ici : l'inventaire classe chaque ligne de cet emplacement dans ce format (filtre Sachets / Vrac et pièces)">
+          <option value="" ${!loc.fmt?'selected':''}>Format : auto</option>
+          <option value="gram" ${loc.fmt==='gram'?'selected':''}>Sachets</option>
+          <option value="vrac" ${loc.fmt==='vrac'?'selected':''}>Vrac et pièces</option>
         </select>
         ${isCol ? `<div class="frow" style="gap:4px;align-items:center;flex-shrink:0;">
           <span class="muted" style="white-space:nowrap;font-size:.88em;">Étages :</span>
@@ -396,6 +401,16 @@ const Inventaire = {
     Params.render();
   },
 
+  /* Format de l'emplacement (Antho 2026-12-20 : « choisir si c'est une colonne vrac ou une colonne sachet, c'est plus sûr ») :
+     '' = auto (d'après la variante), 'gram' = sachets, 'vrac' = vrac et pièces. */
+  setLocFmt(id, fmt) {
+    const loc = (Store.state.inventory.inventoryLocations || []).find(l => l.id === id);
+    if (!loc) return;
+    if (fmt === 'gram' || fmt === 'vrac') loc.fmt = fmt; else delete loc.fmt;
+    Store.save('inventory');
+    Params.render();
+  },
+
   setLocFloors(id, n) {
     const loc = (Store.state.inventory.inventoryLocations || []).find(l => l.id === id);
     if (!loc) return;
@@ -481,6 +496,15 @@ const Inventaire = {
   /* Format d'une variante (Antho 2026-12-20 : « trier les sachets et le vrac » ; les colonnes de 6 étages = grammages,
      boîtes et colonnes de 2 = vrac) : 'gram' = sachet au grammage, 'vrac' = tout le reste (vrac, pièces, tailles). */
   fmtOf(v) { return v && v.mode === 'gram' ? 'gram' : 'vrac'; },
+  /* Format d'une ligne : celui de son emplacement quand il est choisi dans Paramètres → Emplacements, sinon celui de la variante. */
+  rowFmt(v, loc) { return loc && (loc.fmt === 'gram' || loc.fmt === 'vrac') ? loc.fmt : this.fmtOf(v); },
+  /* Emplacement d'une variante parmi ceux du produit : celui du même format (un produit peut être en colonne sachets ET en colonne vrac),
+     sinon un emplacement sans format choisi, sinon le premier. */
+  _locForVar(list, v) {
+    if (!list || !list.length) return null;
+    const f = this.fmtOf(v);
+    return list.find(l => l.fmt === f) || list.find(l => !l.fmt) || list[0];
+  },
   _setFmt(v) { this._draft.filters.fmt = v === 'gram' || v === 'vrac' ? v : ''; this._stay.clear(); this._saveDraft(); this.render(); },
 
   viewOf(set, done) { return set ? 'counted' : done ? 'done' : 'todo'; },
@@ -686,13 +710,16 @@ const Inventaire = {
     const box = document.getElementById('al_sug'); if (box) box.innerHTML = '';
   },
 
-  /* Emplacements du stock événement : produit → { id, name, floor } (premier emplacement où il est rangé) */
+  /* Emplacements du stock événement : produit → [{ id, name, floor, fmt }] (dans l'ordre des emplacements, un par emplacement) */
   _locOf() {
     const map = new Map();
     (Store.state.inventory.inventoryLocations || []).forEach(loc => {
       (loc.slots || loc.products || []).forEach((s, idx) => {
         (Array.isArray(s) ? s : (s ? [s] : [])).forEach(pid => {
-          if (!map.has(pid)) map.set(pid, { id: loc.id, name: loc.name || '(sans nom)', floor: loc.type === 'column' ? idx + 1 : 0 });
+          const list = map.get(pid) || [];
+          if (list.some(x => x.id === loc.id)) return;
+          list.push({ id: loc.id, name: loc.name || '(sans nom)', floor: loc.type === 'column' ? idx + 1 : 0, fmt: loc.fmt || '' });
+          map.set(pid, list);
         });
       });
     });
@@ -709,11 +736,13 @@ const Inventaire = {
       const meat = p.meatType || 'Autre';
       if (!opts.noMeat && f.meats.size && !f.meats.has(meat)) return;
       if (f.q && f.q.trim() && !U.has(p.name, f.q)) return;
-      const loc = locOf ? (locOf.get(p.id) || null) : null;
-      if (locOf && !opts.noLoc && f.locs.size && !f.locs.has(loc ? loc.id : '_nc')) return;
+      const pLocs = locOf ? (locOf.get(p.id) || []) : null;
       (p.variants || []).forEach(v => {
         if (v.virtual && Stock.isVirtual(p, v)) return;   // lot sans stock propre : compté via sa variante principale
-        if (!opts.noFmt && f.fmt && this.fmtOf(v) !== f.fmt) return;
+        const loc = pLocs ? this._locForVar(pLocs, v) : null;
+        if (locOf && !opts.noLoc && f.locs.size && !f.locs.has(loc ? loc.id : '_nc')) return;
+        const fmt = this.rowFmt(v, loc);
+        if (!opts.noFmt && f.fmt && fmt !== f.fmt) return;
         const lots = (v.lots || []).concat(Object.values(d.newLots || {}).filter(n => n.vId === v.id).map(n => n.lot));
         const last = (v.lots || [])[(v.lots || []).length - 1];
         lots.forEach(l => {
@@ -724,7 +753,7 @@ const Inventaire = {
           if (cur <= 0 && !set && !(f.zero && (other > 0 || l === last))) return;
           const done = U.num(l[stampK]) >= start;
           if (opts.view && (this._stay.get(key) || this.viewOf(set, done)) !== opts.view) return;   // opts.view = une des 3 listes (affichage)
-          out.push({ key, p, v, l, cur, meat, loc, set, done, at: U.num(l[stampK]) });
+          out.push({ key, p, v, l, cur, meat, loc, fmt, set, done, at: U.num(l[stampK]) });
         });
       });
     });
@@ -855,7 +884,7 @@ const Inventaire = {
     // Compteurs par viande / emplacement : sur tout le stock choisi (sans ce filtre-là)
     const base = this._items({ all: true, noMeat: true, noLoc: true });
     const fmts = { gram: { done: 0, total: 0 }, vrac: { done: 0, total: 0 } };
-    this._items({ noFmt: true }).forEach(r => { const m = fmts[this.fmtOf(r.v)]; m.total++; if (r.done || r.set) m.done++; });
+    this._items({ noFmt: true }).forEach(r => { const m = fmts[r.fmt]; m.total++; if (r.done || r.set) m.done++; });
     const meats = new Map();
     base.forEach(r => { const m = meats.get(r.meat) || { done: 0, total: 0 }; m.total++; if (r.done || r.set) m.done++; meats.set(r.meat, m); });
     const chip = (on, js, label, c) => `<button type="button" class="inv-chip${on ? ' on' : ''}${c && c.total && c.done === c.total ? ' full' : ''}" onclick="${js}" aria-pressed="${on}">

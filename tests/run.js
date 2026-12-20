@@ -1137,6 +1137,22 @@ async function t44() {
   run(`Inventaire._saveDraft(); Inventaire._drafts = {}; Inventaire._draft = null; Inventaire._restoreDraft();`);
   eq('44k filtre gardé sur l\'appareil', run(`Inventaire._draft.filters.fmt`), 'vrac');
   run(`Inventaire._draft.filters.fmt = ''; Store.state.stockM[1].variants[0].mode = 'piece';`);
+  /* 44l (Antho 2026-12-20) Format choisi par emplacement dans Paramètres : « colonne vrac » ou « colonne sachet », plus sûr que la variante. */
+  run(`Inventaire.switchPool('event'); Inventaire._draft.filters.meats = new Set(); Inventaire._draft.view = ''; Params.render = function () {};
+    Store.state.stockM.forEach(p => p.variants[0].lots[0].qtyEvent = 3);
+    Store.state.inventory.inventoryLocations = [{ id: 'cS', name: 'Sachets', type: 'column', floors: 1, meatTypes: [], slots: [['a']] }, { id: 'cV', name: 'Vrac', type: 'column', floors: 1, meatTypes: [], slots: [['b']] }];`);
+  const fmts = () => run(`Inventaire._items().filter(r => ['al', 'bl'].includes(r.l.id)).map(r => r.key + '=' + r.fmt)`);
+  eq('44l sans format choisi : d\'après la variante (pièce)', fmts(), ['av:al=vrac', 'bv:bl=vrac']);
+  run(`Inventaire.setLocFmt('cS', 'gram'); Inventaire.setLocFmt('cV', 'vrac');`);
+  eq('44l colonne Sachets : ses lignes sont des sachets, même variante à la pièce', fmts(), ['av:al=gram', 'bv:bl=vrac']);
+  run(`Inventaire._draft.filters.fmt = 'gram';`);
+  eq('44l filtre Sachets : seulement la colonne sachets', run(`Inventaire._items().map(r => r.loc.id)`), ['cS']);
+  run(`Inventaire._draft.filters.fmt = ''; Inventaire.setLocFmt('cS', ''); Store.state.inventory.inventoryLocations[1].slots = [['b', 'a']]; Inventaire.setLocFmt('cS', 'gram'); Store.state.stockM[0].variants[0].mode = 'piece';`);
+  eq('44l format enregistré / effacé', run(`Store.state.inventory.inventoryLocations.map(l => l.fmt || '')`), ['gram', 'vrac']);
+  eq('44l produit dans les deux colonnes : variante à la pièce rangée dans la colonne vrac', run(`Inventaire._items().filter(r => r.p.id === 'a').map(r => r.loc.id + '=' + r.fmt)`), ['cV=vrac']);
+  run(`Store.state.stockM[0].variants[0].mode = 'gram';`);
+  eq('44l variante au grammage : dans la colonne sachets', run(`Inventaire._items().filter(r => r.p.id === 'a').map(r => r.loc.id + '=' + r.fmt)`), ['cS=gram']);
+  run(`Store.state.stockM[0].variants[0].mode = 'piece'; Store.state.inventory.inventoryLocations = [];`);
   run(`Store.sb = null; Store.session = null; Inventaire._draft = null; Inventaire._drafts = {};`);
 }
 
