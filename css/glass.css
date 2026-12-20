@@ -687,7 +687,6 @@ button.badge.woo-link:hover, button.badge.woo-link:focus-visible { transform: tr
 .src-donut { position: relative; height: 240px; }
 .src-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .src-tile { padding: 14px 16px; border-radius: var(--radius); background: var(--glass-soft); border: 1px solid var(--glass-border); display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.src-tile.weak { border-color: rgba(185, 122, 36, .45); }
 .src-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .src-ico { width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; background: color-mix(in srgb, var(--sc) 22%, transparent); color: var(--sc); }
 .src-ico svg { width: 18px; height: 18px; }
