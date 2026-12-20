@@ -113,9 +113,6 @@
 .inv-chg .inv-delta { position: static; background: none; min-width: 40px; text-align: right; font-size: .9rem; }
 
 /* ---------- Historique ---------- */
-.inv-hist { margin-top: 10px; padding: 0; }
-.inv-hist summary { padding: 12px 14px; font-weight: 700; }
-.inv-hist-body { padding: 0 14px 10px; }
 .inv-hist-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: .86rem; }
 .inv-hist-what { flex: 1; min-width: 120px; }
 
@@ -171,3 +168,25 @@
 }
 .inv-lotpick:has(input:checked) { border-color: var(--caramel); }
 .inv-lotpick input { flex: 0 0 auto; margin: 0; }
+
+/* ---------- Historique : onglets Mises à jour du site / Inventaires (2026-12-20) ---------- */
+.inv-hist { margin-top: 10px; }
+.inv-hist-head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.inv-hist-head h2 { margin: 0; }
+.inv-hist .inv-hist-body { padding: 0; }
+.inv-site-status { background: var(--well); border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 8px; font-size: .9rem; }
+.inv-site-status p { margin: 0 0 6px; line-height: 1.5; }
+.inv-site-status p:last-child { margin-bottom: 0; }
+.inv-site-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.inv-site-state.ok { color: var(--ok); font-weight: 600; }
+.inv-site-state.warn { color: var(--warn); font-weight: 600; }
+.inv-push { display: block; padding: 0; }
+.inv-push > summary { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 6px 0; cursor: pointer; }
+.inv-push-list { margin: 0 0 8px; padding-left: 20px; font-size: .84rem; line-height: 1.6; }
+.inv-hist-empty, .inv-hist-note { margin: 6px 0 0; font-size: .84rem; }
+.inv-site-pill { margin-top: 6px; cursor: pointer; border: 1px solid var(--glass-border); min-height: 32px; display: inline-flex; align-items: center; gap: 6px; }
+.inv-site-pill.warn { color: var(--warn); border-color: var(--warn); }
+@media (max-width: 860px) {
+  .inv-hist-head .seg { flex-basis: 100%; }
+  .inv-site-acts > * { flex: 1 1 100%; min-height: 44px; }
+}

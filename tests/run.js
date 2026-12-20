@@ -1077,6 +1077,20 @@ async function t44() {
   eq('44f action stock avec les SKU comptés', run(`__sent.items.map(i => i.sku)`), ['ORE-1', 'ORE-3']);
   eq('44f stock envoyé = après inventaire', run(`__sent.items[0].stock`), 5);
   eq('44f la trachée attend toujours son envoi', run(`Store.state.inventory.inventoryWoo`), ['TRA-1']);
+  /* 44f2 (Antho 2026-12-20) Historique des mises à jour du site : chaque envoi est noté (source, résultat) ; l'inventaire n'est « envoyé » qu'une fois tous ses SKU partis. */
+  eq('44f2 envoi noté dans l\'historique du site', run(`(e => [e.src, e.sent, e.updated, e.notFound, e.err, e.up, e.nf])(Woo.pushLog()[0])`), ['inventaire', 2, 1, 1, '', ['ORE-1'], ['ORE-3']]);
+  eq('44f2 dernière mise à jour réussie = cet envoi', run(`Woo.lastSitePush().src`), 'inventaire');
+  eq('44f2 1er inventaire (porc) envoyé, 2e (trachée) pas encore', run(`Store.state.inventory.inventoryHistory.map(h => [!!h.siteAt, !!h.siteWait])`), [[false, true], [true, false]]);
+  run(`Store.sb = { functions: { invoke: async () => ({ data: { ok: true, updated: [], unchanged: ['TRA-1'], notFound: [], errors: [] } }) } };`);
+  run(`__askI = U.ask; U.ask = async () => true;`);
+  await run(`Woo.forceProduct('b')`);
+  run(`U.ask = __askI;`);
+  eq('44f2 un autre envoi (bouton globe) vide aussi la liste de l\'inventaire', [run(`Store.state.inventory.inventoryWoo`), run(`Store.state.inventory.inventoryHistory[0].siteAt > 0`)], [[], true]);
+  eq('44f2 source du bouton globe notée', run(`Woo.pushLog()[0].src`), 'produit');
+  run(`Store.sb = { functions: { invoke: async () => ({ data: null, error: { message: 'relais injoignable' } }) } };`);
+  await run(`Woo.pushStock(['TRA-1'], { src: 'force' })`);
+  eq('44f2 échec noté, la dernière mise à jour réussie ne change pas', [run(`Woo.pushLog()[0].err`), run(`Woo.lastSitePush().src`)], ['relais injoignable', 'produit']);
+  eq('44f2 temps relatif', [run(`Inventaire.ago(1000, 1000 + 5 * 60000)`), run(`Inventaire.ago(Date.now() - 1000)`)], ['il y a 5 min', 'à l\'instant']);
   /* 44g Stock événement : nouvelle tournée indépendante, aucune ligne comptée. */
   run(`Store.state.stockM[1].variants[0].lots[0].qtyEvent = 3; Inventaire.switchPool('event');`);
   eq('44g stock événement : tournée à part', run(`Inventaire.progress(Inventaire._items())`), { done: 0, total: 1 });
