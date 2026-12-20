@@ -19,7 +19,7 @@ const Stats = {
   detail: null,      // drill-down affiché sous les graphiques
   _charts: {},
   tab: 'ca',          // 'ca' (revenus & dépenses) | 'sales' (ventes) | 'price' (coeff/marges) | 'events' | 'pack'
-  salesPeriod: 'all', // 'year' | 'm3' | 'm6' | 'y:AAAA' | 'all' (onglets Ventes et Revenus & dépenses)
+  salesPeriod: 'year', // par défaut : cette année (Antho 2026-12-20) · 'year' | 'm3' | 'm6' | 'y:AAAA' | 'all' (onglets Ventes et Revenus & dépenses)
   salesKind: 'all',   // 'all' | 'mast' | 'acc' — filtre de l'onglet Ventes ; l'onglet Revenus & dépenses est toujours global
   salesMetric: 'qty', // 'qty' | 'ca' — onglet Ventes : afficher les quantités ou le chiffre d'affaires
   moneyView: 'cash',  // 'cash' (argent réel) | 'result' (bénéfice) — graphique entrées / sorties
@@ -1067,8 +1067,8 @@ const Stats = {
         const diff = Math.round((x.pct - p.pct) * 10) / 10;
         d = Math.abs(diff) < 0.5 ? `<span class="delta src-flat">= stable</span>` : `<span class="delta ${diff > 0 ? 'up' : 'down'}">${diff > 0 ? '↗ +' : '↘ −'}${String(Math.abs(diff)).replace('.', ',')} pts</span>`;
       }
-      return `<div class="src-tile${id === weak ? ' weak' : ''}" style="--sc:${col[id]}">
-        <div class="src-top"><span class="src-ico">${U.icon(ico)}</span><span class="src-name">${label}</span>${id === weak ? '<span class="badge warn">à développer</span>' : ''}</div>
+      return `<div class="src-tile" style="--sc:${col[id]}">
+        <div class="src-top"><span class="src-ico">${U.icon(ico)}</span><span class="src-name">${label}</span></div>
         <div class="src-pct num">${pct(x.pct)}</div>
         <div class="src-bar" aria-hidden="true"><i style="width:${Math.min(100, x.pct)}%"></i></div>
         <div class="src-meta"><span class="sensitive num">${U.eur(x.ca)}</span> · ${x.n} vente${x.n > 1 ? 's' : ''} · panier moyen <span class="sensitive num">${U.eur(x.avg)}</span></div>
