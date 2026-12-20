@@ -288,6 +288,7 @@ const Store = {
   },
   /* (2026-12-10) Emplacements, tournées d'inventaire et SKU à renvoyer au site quittent `settings` (que l'équipe ne peut pas enregistrer) pour la clé
      `inventory`. UNE fois (drapeau `migrated`) : on recopie ce qui existe ; ensuite settings n'est plus lu pour ces champs. `_invMig` = à enregistrer après chargement. */
+  defaultLocFmt(l) { return l && l.type === 'column' && (parseInt(l.floors) || 1) >= 6 ? 'gram' : 'vrac'; },
   INVENTORY_FIELDS: ['inventoryLocations', 'inventoryRounds', 'inventoryWoo', 'inventoryHistory', 'wooStockPending'],
   migrateInventory(s) {
     const I = s.inventory || (s.inventory = {}), S = s.settings || {};
@@ -301,6 +302,12 @@ const Store = {
       this._invMig = any || this._invMig || false;
     }
     if (!Array.isArray(I.inventoryLocations)) I.inventoryLocations = [];
+    /* (2026-12-20, Antho) Format des emplacements pré-rempli UNE fois : colonnes de 6 étages = sachets, tout le reste = vrac et pièces. */
+    if (!I.fmtSeeded) {
+      I.inventoryLocations.forEach(l => { if (!l.fmt) l.fmt = this.defaultLocFmt(l); });
+      I.fmtSeeded = 1;
+      if (I.inventoryLocations.length) this._invMig = true;
+    }
     if (!I.inventoryRounds || typeof I.inventoryRounds !== 'object' || Array.isArray(I.inventoryRounds)) I.inventoryRounds = {};
     if (!Array.isArray(I.inventoryWoo)) I.inventoryWoo = [];
     if (!Array.isArray(I.inventoryHistory)) I.inventoryHistory = [];

@@ -342,7 +342,7 @@ const Inventaire = {
     const slots  = type === 'column'
       ? Array.from({ length: floors }, () => [])
       : Array(floors).fill(null);
-    S.inventoryLocations.push({ id: 'loc_' + Date.now(), name: '', type, floors, meatTypes: [], slots });
+    S.inventoryLocations.push({ id: 'loc_' + Date.now(), name: '', type, floors, meatTypes: [], slots, fmt: Store.defaultLocFmt({ type, floors }) });
     Store.save('inventory');
     Params.render();
   },
@@ -387,6 +387,7 @@ const Inventaire = {
     if (!loc) return;
     loc.type = type;
     if (type === 'box') {
+      if (!loc.fmtSet) loc.fmt = 'vrac';
       loc.floors = 1;
       const first = (loc.slots || []).flat().find(Boolean) || null;
       loc.slots  = [first];
@@ -396,6 +397,7 @@ const Inventaire = {
       loc.slots = loc.slots.map(s => Array.isArray(s) ? s : (s ? [s] : []));
       while (loc.slots.length < floors) loc.slots.push([]);
       if (!loc.meatTypes) loc.meatTypes = [];
+      if (!loc.fmtSet) loc.fmt = Store.defaultLocFmt(loc);
     }
     Store.save('inventory');
     Params.render();
@@ -407,6 +409,7 @@ const Inventaire = {
     const loc = (Store.state.inventory.inventoryLocations || []).find(l => l.id === id);
     if (!loc) return;
     if (fmt === 'gram' || fmt === 'vrac') loc.fmt = fmt; else delete loc.fmt;
+    loc.fmtSet = 1;   // choisi à la main : ne suit plus le nombre d'étages
     Store.save('inventory');
     Params.render();
   },
@@ -419,6 +422,7 @@ const Inventaire = {
     while (loc.slots.length < newFloors) loc.slots.push(loc.type === 'column' ? [] : null);
     if (loc.slots.length > newFloors) loc.slots = loc.slots.slice(0, newFloors);
     loc.floors = newFloors;
+    if (!loc.fmtSet) loc.fmt = Store.defaultLocFmt(loc);   // pas choisi à la main : 6 étages = sachets, sinon vrac
     Store.save('inventory');
     Params.render();
   },
