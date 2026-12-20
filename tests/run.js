@@ -1108,6 +1108,27 @@ async function t44() {
   const nk2 = run(`Inventaire.addLotEntry('a', 'av', null, { lotNumber: 'X9', dluo: '' }, '1')`);
   run(`Inventaire.setQty('${nk2}', '')`);
   eq('44i quantité effacée : le nouveau lot est abandonné', [run(`Object.keys(Inventaire._draft.newLots).length`), run(`Inventaire._draft.touched.size`)], [0, 0]);
+  /* 44j (Antho 2026-12-20) Bouton vert « = » : un 2e toucher annule ; 3 listes À compter / Comptés, à valider / Validés ;
+     une ligne touchée reste à sa place tant que la saisie n'est pas calmée (pas de ligne qui saute sous le doigt). */
+  run(`Inventaire.switchPool('general'); Inventaire._draft.filters.meats = new Set(); Inventaire._newRound(Date.now() + 1000); Inventaire._draft.view = 'todo';`);
+  const todo = () => run(`Inventaire._items({ view: 'todo' }).map(r => r.key)`);
+  eq('44j au départ : tout est à compter', todo(), ['av:al', 'bv:bl']);
+  run(`Inventaire.confirmQty('av:al', true, true)`);
+  eq('44j « = » : quantité de l\'appli saisie', run(`[Inventaire._draft.entries['av:al'], Inventaire._isSame('av:al')]`), [5, true]);
+  eq('44j juste après le toucher : la ligne reste dans « À compter »', todo(), ['av:al', 'bv:bl']);
+  run(`Inventaire.confirmQty('av:al', true, true)`);
+  eq('44j 2e toucher sur « = » : annulé, plus rien de saisi', run(`[Inventaire._draft.touched.has('av:al'), Inventaire._isSame('av:al')]`), [false, false]);
+  run(`Inventaire.setQty('av:al', '4')`);
+  run(`Inventaire.confirmQty('av:al', true, true)`);
+  eq('44j quantité tapée différente puis « = » : remplacée par celle de l\'appli (pas annulée)', run(`Inventaire._draft.entries['av:al']`), 5);
+  run(`Inventaire._stay.clear()`);   // la saisie s'est calmée
+  eq('44j ensuite : la ligne comptée quitte « À compter »', todo(), ['bv:bl']);
+  eq('44j elle est dans « Comptés, à valider »', run(`Inventaire._items({ view: 'counted' }).map(r => r.key)`), ['av:al']);
+  run(`Inventaire.commit(); Store.state.stockM[1].variants[0].lots[0].lastInvG = 0; Inventaire._rounds().qtyGeneral.start = Store.state.stockM[0].variants[0].lots[0].lastInvG;`);   // tournée commencée juste avant cette validation
+  eq('44j après « Valider » : dans « Validés », plus rien en attente', [run(`Inventaire._items({ view: 'done' }).map(r => r.key)`), run(`Inventaire._items({ view: 'counted' }).length`)], [['av:al'], 0]);
+  eq('44j la liste « À compter » ne montre que le reste', todo(), ['bv:bl']);
+  run(`Inventaire._draft.view = 'counted'; Inventaire._saveDraft(); Inventaire._drafts = {}; Inventaire._draft = null; Inventaire._restoreDraft();`);
+  eq('44j liste choisie gardée sur l\'appareil', run(`Inventaire._draft.view`), 'counted');
   run(`Store.sb = null; Store.session = null; Inventaire._draft = null; Inventaire._drafts = {};`);
 }
 

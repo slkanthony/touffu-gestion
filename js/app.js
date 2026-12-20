@@ -3,6 +3,7 @@ const App = {
   views: [
     { id: 'dashboard', ico: '🏠', label: 'Tableau de bord', group: '' },
     { id: 'stock', ico: '📦', label: 'Stock', group: 'Stock & ventes' },
+    { id: 'inventaire', ico: 'clipboard-check', label: 'Inventaire', group: 'Stock & ventes', noViewer: true },   // page à part dans la barre (Antho 2026-12-20 : « mon équipe ne l'a pas vu » dans Stock) — inventaire.js
     { id: 'ventes', ico: '🛒', label: 'Ventes', group: 'Stock & ventes' },
     { id: 'accueil', ico: '📅', label: 'Agenda', group: 'Agenda', hidden: true },   // Agenda / Caisse s'ouvrent depuis le Tableau de bord, PAS depuis la barre du haut (Antho 2026-12-09)
 
@@ -28,7 +29,7 @@ const App = {
     { id: 'partages', ico: 'link', label: 'Partager', group: 'Agenda', hidden: true }
   ],
   renderers: {
-    dashboard: () => App.renderDashboard(), repertoire: () => Repertoire.render(), ventes: () => Ventes.render(), stock: () => Stock.render(),
+    dashboard: () => App.renderDashboard(), repertoire: () => Repertoire.render(), ventes: () => Ventes.render(), stock: () => Stock.render(), inventaire: () => Inventaire.open(),
     paniers: () => Paniers.render(), equipe: () => Equipe.render(), achats: () => Achats.render(), reception: () => Achats.renderReception(), compta: () => Compta.render(),
     catalogue: () => Catalogue.render(), accessoires: () => Accessoires.render(),
     calc: () => Calc.render(),
@@ -260,7 +261,7 @@ const App = {
       const b = document.createElement('a');
       b.className = 'nav-item'; b.dataset.view = v.id; b.title = v.label;
       b.href = '#/' + v.id;
-      b.innerHTML = `<span class="ico">${v.ico}</span><span class="lbl">${v.label}</span>`;
+      b.innerHTML = `<span class="ico">${/^[a-z0-9-]+$/.test(v.ico) ? U.icon(v.ico) : v.ico}</span><span class="lbl">${v.label}</span>`;
       b.onclick = (e) => this.navClick(e, v.id);
       navWrap.appendChild(b);
     });
@@ -719,7 +720,7 @@ const App = {
         <h2>${U.icon('hand')} Raccourcis</h2>
         <div class="team-go-grid">
           ${go("Stock.tab='mastication';App.go('stock')", 'package', 'Stock', 'lots, transferts box ⇄ événement')}
-          ${go("App.go('stock');setTimeout(()=>Inventaire.open(),0)", 'clipboard-list', 'Inventaire', 'compter en plusieurs fois', invN)}
+          ${go("App.go('inventaire')", 'clipboard-list', 'Inventaire', 'compter en plusieurs fois', invN)}
           ${go("Equipe.go('taches')", 'notebook-pen', 'Tâches', 'ma to-do et celle de l’équipe', todoN)}
           ${go("App.go('reception')", 'package', 'Réception', 'commandes à recevoir')}
           ${go("App.go('params')", 'settings', 'Emplacements', 'ranger le stock événement')}

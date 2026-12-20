@@ -30,6 +30,8 @@ MAP = {
  "📱": (["smartphone"], ""), "🖥": (["monitor"], ""), "🔕": (["bell-off"], ""), "📨": (["send"], ""), "🛎": (["bell-ring"], ""),   # notifications (2026-12-15)
  "🔠": (["case-upper"], ""), "🛟": (["life-buoy"], ""), "🏭": (["factory"], ""), "➖": (["minus"], ""), "🎚": (["sliders-horizontal"], ""), "✋": (["hand"], ""),
 }
+# icônes utilisées par leur nom seulement (sans emoji) : onglet Inventaire de la barre du haut (2026-12-20)
+EXTRA = ["clipboard-check"]
 cache, icons, table, missing = {}, {}, {}, []
 def fetch(name):
     if name in cache: return cache[name]
@@ -48,6 +50,9 @@ for emo, (cands, tone) in MAP.items():
             icons[n] = cache[n]; table[emo] = [n, tone]; break
     else:
         missing.append(emo + " " + "/".join(cands))
+for n in EXTRA:
+    if fetch(n): icons[n] = cache[n]
+    else: missing.append(n)
 js = ("/* ═══════════ Icônes de l'appli (audit 2026-11-16, design D1) ═══════════\n"
       "   Jeu unique : Lucide v%s (licence ISC, https://lucide.dev), copié ici en version figée — rien n'est chargé depuis Internet.\n"
       "   FICHIER GÉNÉRÉ : ne pas modifier à la main. `ICONS` = dessin de chaque icône (contenu du <svg>, trait 24 × 24) ;\n"

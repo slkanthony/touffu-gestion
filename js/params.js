@@ -492,7 +492,7 @@ const Params = {
       <div class="card">
         <h2>${U.icon('clipboard-list',{size:1})} Inventaire</h2>
         <p class="muted help">Compte le box ou le stock événement, par type de viande ou par emplacement, en plusieurs fois.</p>
-        <button class="btn-cta" onclick="App.go('stock');setTimeout(()=>Inventaire.open(),0)">Ouvrir l'inventaire</button>
+        <button class="btn-cta" onclick="App.go('inventaire')">Ouvrir l'inventaire</button>
       </div>
       ${Store.remote ? `<div class="card">
           <p class="muted mb0">Connecté(e) : <b>${U.esc(Store.session?.user?.email || '')}</b> &middot; Équipe (stock, inventaire, emplacements)</p>
