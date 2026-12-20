@@ -476,6 +476,20 @@ const Inventaire = {
     return out;
   },
 
+  /* Les 3 listes de l'inventaire (Antho 2026-12-20 : « la liste, on sait que c'est la liste à faire ») :
+     todo = à compter · counted = compté, en attente de « Valider » · done = déjà validé dans cette tournée. */
+  /* Format d'une variante (Antho 2026-12-20 : « trier les sachets et le vrac » ; les colonnes de 6 étages = grammages,
+     boîtes et colonnes de 2 = vrac) : 'gram' = sachet au grammage, 'vrac' = tout le reste (vrac, pièces, tailles). */
+  fmtOf(v) { return v && v.mode === 'gram' ? 'gram' : 'vrac'; },
+  _setFmt(v) { this._draft.filters.fmt = v === 'gram' || v === 'vrac' ? v : ''; this._stay.clear(); this._saveDraft(); this.render(); },
+
+  viewOf(set, done) { return set ? 'counted' : done ? 'done' : 'todo'; },
+
+  /* Une ligne qu'on vient de toucher reste à sa place (clé → liste où elle était) jusqu'à ce que la saisie se calme :
+     pas de ligne qui saute sous le doigt pendant qu'on compte. Voir _settle. */
+  _stay: new Map(),
+  SETTLE_MS: 2500,
+
   progress(items) {
     return { done: items.filter(r => r.done || r.set).length, total: items.length };
   },
@@ -485,7 +499,7 @@ const Inventaire = {
   _pool() { return this.POOLS[this._draft.type].pool; },
   _stamp() { return this.POOLS[this._draft.type].stamp; },
   _emptyDraft(type) {
-    return { type, entries: {}, base: {}, touched: new Set(), newLots: {}, filters: { q: '', meats: new Set(), locs: new Set(), todo: false, zero: false } };
+    return { type, view: 'todo', entries: {}, base: {}, touched: new Set(), newLots: {}, filters: { q: '', meats: new Set(), locs: new Set(), fmt: '', zero: false } };
   },
 
   _rounds() {
@@ -513,7 +527,9 @@ const Inventaire = {
 
   /* ───── Ouverture ───── */
 
+  /* Page #/inventaire (onglet « Inventaire » de la barre du haut, 2026-12-20). Ailleurs dans l'appli : App.go('inventaire'). */
   open() {
+    if (typeof App !== 'undefined' && App.current !== 'inventaire' && App.go && typeof location !== 'undefined') return App.go('inventaire');
     if (!this._draft) this._restoreDraft();
     if (!this._draft) {
       let type = 'general';
@@ -538,6 +554,7 @@ const Inventaire = {
 
   switchPool(type) {
     if (this._draft && this._draft.type === type) return;
+    this._stay.clear();
     this.start(type);
   },
 
@@ -683,7 +700,7 @@ const Inventaire = {
   },
 
   /* Toutes les lignes (un lot = une ligne) du stock choisi, filtres de viande / emplacement / recherche appliqués.
-     opts.all = sans le filtre « à compter seulement » (pour les compteurs). */
+     opts.view = seulement la liste « todo » / « counted » / « done » (voir viewOf ; sans = toutes les lignes, pour les compteurs). */
   _items(opts = {}) {
     const d = this._draft, pool = this._pool(), stampK = this._stamp(), start = this._roundStart();
     const f = d.filters, locOf = d.type === 'event' ? this._locOf() : null;
@@ -696,6 +713,7 @@ const Inventaire = {
       if (locOf && !opts.noLoc && f.locs.size && !f.locs.has(loc ? loc.id : '_nc')) return;
       (p.variants || []).forEach(v => {
         if (v.virtual && Stock.isVirtual(p, v)) return;   // lot sans stock propre : compté via sa variante principale
+        if (!opts.noFmt && f.fmt && this.fmtOf(v) !== f.fmt) return;
         const lots = (v.lots || []).concat(Object.values(d.newLots || {}).filter(n => n.vId === v.id).map(n => n.lot));
         const last = (v.lots || [])[(v.lots || []).length - 1];
         lots.forEach(l => {
@@ -705,7 +723,7 @@ const Inventaire = {
           // Lots vides ici : montrés si on le demande (produit retrouvé, mal rangé…) — lot présent dans l'autre stock, ou dernier lot de la variante
           if (cur <= 0 && !set && !(f.zero && (other > 0 || l === last))) return;
           const done = U.num(l[stampK]) >= start;
-          if (!opts.all && f.todo && done && !set) return;
+          if (opts.view && (this._stay.get(key) || this.viewOf(set, done)) !== opts.view) return;   // opts.view = une des 3 listes (affichage)
           out.push({ key, p, v, l, cur, meat, loc, set, done, at: U.num(l[stampK]) });
         });
       });
@@ -716,10 +734,10 @@ const Inventaire = {
   /* ───── Affichage ───── */
 
   render() {
-    if (!this._draft) return Stock.render();
+    if (!this._draft) return this.open();
     const d = this._draft, f = d.filters;
-    const items = this._items();
-    const scope = this._items({ all: true });
+    const items = this._items({ view: d.view || 'todo' });
+    const scope = this._items();
     const prog  = this.progress(scope);
     const pct   = prog.total ? Math.round(prog.done / prog.total * 100) : 0;
     const start = this._roundStart();
@@ -756,8 +774,25 @@ const Inventaire = {
       </section>`;
     }).join('');
 
+    const view = d.view || 'todo';
+    const nView = { todo: 0, counted: 0, done: 0 };
+    scope.forEach(r => { nView[this.viewOf(r.set, r.done)]++; });
+    const tab = (v, ico, label, help) => `<button type="button" class="inv-tab${view === v ? ' on' : ''}" onclick="Inventaire.setView('${v}')" aria-pressed="${view === v}" title="${help}">${U.icon(ico)} <span>${label}</span> <b class="num" id="inv-tab-${v}">${nView[v]}</b></button>`;
+    const tabs = `<div class="inv-tabs" role="group" aria-label="Liste affichée">
+        ${tab('todo', 'clipboard-list', 'À compter', 'Ce qui reste à compter')}
+        ${tab('counted', 'hourglass', 'Comptés, à valider', 'Comptés mais pas encore enregistrés : « Valider » les enregistre')}
+        ${tab('done', 'circle-check', 'Validés', 'Déjà enregistrés dans cette tournée')}
+      </div>`;
+    const sel = f.q || f.meats.size || f.locs.size;
+    const emptyMsg = {
+      todo: !scope.length ? 'Aucune ligne ne correspond à cette sélection.'
+        : nView.counted ? `${U.icon('circle-check', { tone: 'ok' })} Tout est compté${sel ? ' dans cette sélection' : ''}. Il ne reste qu'à valider. <button class="btn-cta btn-sm" onclick="Inventaire.validate()">${U.icon('circle-check')} Valider (${nView.counted})</button>`
+        : `${U.icon('circle-check', { tone: 'ok' })} Tout est compté et validé${sel ? ' dans cette sélection' : ''} pour cette tournée.`,
+      counted: 'Rien en attente : les lignes comptées arrivent ici quelques secondes après la saisie.',
+      done: 'Rien de validé dans cette tournée pour l\'instant.'
+    }[view];
     const empty = !items.length
-      ? `<div class="card empty" style="padding:18px;">${f.todo && scope.length ? U.icon('circle-check', { tone: 'ok' }) + ' Tout est compté dans cette sélection.' : 'Aucune ligne ne correspond à cette sélection.'}${d.type === 'event' && !(Store.state.inventory.inventoryLocations || []).length ? ` <button class="btn btn-ghost btn-sm" onclick="App.go('params')">Ranger les produits : Paramètres → Emplacements</button>` : ''}</div>`
+      ? `<div class="card empty" style="padding:18px;">${emptyMsg}${d.type === 'event' && view === 'todo' && !(Store.state.inventory.inventoryLocations || []).length ? ` <button class="btn btn-ghost btn-sm" onclick="App.go('params')">Ranger les produits : Paramètres → Emplacements</button>` : ''}</div>`
       : '';
 
     App.mount(`
@@ -768,7 +803,7 @@ const Inventaire = {
       </div>
 
       <div class="card inv-bar">
-        <button class="btn btn-ghost btn-sm inv-back" onclick="Inventaire.close()">← Retour au stock</button>
+        <button class="btn btn-ghost btn-sm inv-back" onclick="Inventaire.close()">← Stock</button>
         <div class="inv-prog" title="Lignes comptées dans la tournée commencée le ${startStr}">
           <div class="inv-prog-txt"><b class="num">${prog.done}/${prog.total}</b> compté${prog.done > 1 ? 's' : ''} <span class="muted">· tournée du ${startStr}</span></div>
           <div class="inv-prog-bar"><span style="width:${pct}%"></span></div>
@@ -777,6 +812,7 @@ const Inventaire = {
         <button type="button" class="btn btn-ghost btn-sm inv-next" onpointerdown="event.preventDefault()" onmousedown="event.preventDefault()" onclick="Inventaire._nextFromFocus()" title="Ligne suivante (le pavé numérique du téléphone n'a pas de touche Entrée)">Suivant ↓</button>
         <button id="inv-validate" class="btn-cta btn-sm" onclick="Inventaire.validate()" ${nSet ? '' : 'disabled'}>${U.icon('circle-check')} Valider <span id="inv-nset" class="num">${nSet ? '(' + nSet + ')' : ''}</span></button>
         ${pend && Woo._canPush() ? `<button class="btn btn-ghost btn-sm inv-site" onclick="Inventaire.pushSite()" title="Envoyer au site le stock des produits comptés (et seulement eux)">${U.icon('globe')} Envoyer au site <span class="num">(${pend})</span></button>` : ''}
+        ${tabs}
       </div>
 
       ${this._filtersHTML(scope)}
@@ -795,7 +831,17 @@ const Inventaire = {
     this._typingOn = true;
     const sync = () => { const a = document.activeElement; document.body.classList.toggle('inv-typing', !!(a && a.classList && a.classList.contains('inv-qty'))); };
     document.addEventListener('focusin', sync);
-    document.addEventListener('focusout', () => setTimeout(sync, 0));
+    document.addEventListener('focusout', () => { setTimeout(sync, 0); if (this._stay.size) this._scheduleSettle(); });
+    /* (Antho 2026-12-20) La barre collée (progression, Valider, 3 listes) s'efface quand on descend et revient dès qu'on remonte un peu :
+       plus besoin de remonter toute la page pour passer d'une liste à l'autre. Jamais cachée pendant la saisie (bouton « Suivant »). */
+    let lastY = window.scrollY || 0;
+    window.addEventListener('scroll', () => {
+      const y = window.scrollY || 0, dy = y - lastY;
+      if (Math.abs(dy) < 8) return;
+      const hide = dy > 0 && y > 260 && typeof App !== 'undefined' && App.current === 'inventaire' && !document.body.classList.contains('inv-typing');
+      document.body.classList.toggle('inv-bar-hide', hide);
+      lastY = y;
+    }, { passive: true });
   },
   _nextFromFocus() {
     const a = document.activeElement;
@@ -808,6 +854,8 @@ const Inventaire = {
     const d = this._draft, f = d.filters;
     // Compteurs par viande / emplacement : sur tout le stock choisi (sans ce filtre-là)
     const base = this._items({ all: true, noMeat: true, noLoc: true });
+    const fmts = { gram: { done: 0, total: 0 }, vrac: { done: 0, total: 0 } };
+    this._items({ noFmt: true }).forEach(r => { const m = fmts[this.fmtOf(r.v)]; m.total++; if (r.done || r.set) m.done++; });
     const meats = new Map();
     base.forEach(r => { const m = meats.get(r.meat) || { done: 0, total: 0 }; m.total++; if (r.done || r.set) m.done++; meats.set(r.meat, m); });
     const chip = (on, js, label, c) => `<button type="button" class="inv-chip${on ? ' on' : ''}${c && c.total && c.done === c.total ? ' full' : ''}" onclick="${js}" aria-pressed="${on}">
@@ -822,13 +870,14 @@ const Inventaire = {
       locChips = [...locs.entries()].sort(([a], [b]) => (a === '_nc' ? 1e9 : order.indexOf(a)) - (b === '_nc' ? 1e9 : order.indexOf(b)))
         .map(([k, c]) => chip(f.locs.has(k), `Inventaire._toggleLoc('${U.esc(k)}')`, U.esc(c.name), c)).join('');
     }
+    const fmtChips = fmts.gram.total && fmts.vrac.total ? `<div class="inv-chips"><span class="inv-lbl">Format</span>${chip(!f.fmt, "Inventaire._setFmt('')", 'Tous')}${chip(f.fmt === 'gram', "Inventaire._setFmt('gram')", 'Sachets', fmts.gram)}${chip(f.fmt === 'vrac', "Inventaire._setFmt('vrac')", 'Vrac et pièces', fmts.vrac)}</div>` : '';
     return `<div class="card inv-filters">
       <input id="inv-search" type="search" placeholder="Rechercher un produit…" value="${U.esc(f.q)}" autocomplete="off"
         oninput="Inventaire._setQ(this.value)">
       ${locChips ? `<div class="inv-chips"><span class="inv-lbl">Emplacement</span>${chip(!f.locs.size, 'Inventaire._clearLocs()', 'Tous')}${locChips}</div>` : ''}
+      ${fmtChips}
       <div class="inv-chips"><span class="inv-lbl">Viande</span>${chip(!f.meats.size, 'Inventaire._clearMeats()', 'Toutes')}${meatChips}</div>
       <div class="inv-chips">
-        <label class="inv-check"><input type="checkbox" ${f.todo ? 'checked' : ''} onchange="Inventaire._setFlag('todo',this.checked)"> Seulement ce qui reste à compter</label>
         <label class="inv-check"><input type="checkbox" ${f.zero ? 'checked' : ''} onchange="Inventaire._setFlag('zero',this.checked)"> Montrer aussi les lots à 0 ici</label>
       </div>
     </div>`;
@@ -854,7 +903,7 @@ const Inventaire = {
     ].filter(Boolean).join(' · ');
     const doneStr = r.done && !r.set
       ? `<span class="inv-state ok">${U.icon('circle-check')} compté le ${new Date(r.at).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</span>`
-      : r.set ? '' : '<span class="inv-state">à compter</span>';
+      : r.set ? '<span class="inv-state ok">compté, à valider</span>' : '<span class="inv-state">à compter</span>';
     const val = r.set ? d.entries[k] : '';
     const delta = r.set ? U.num(d.entries[k]) - U.num(d.base[k] !== undefined ? d.base[k] : r.cur) : 0;
     return `<div class="inv-row${r.set ? ' is-set' : ''}${r.done && !r.set ? ' is-done' : ''}" id="${dk}_row">
@@ -863,7 +912,7 @@ const Inventaire = {
         <div class="inv-meta muted">${meta}${meta ? ' · ' : ''}<span id="${dk}_st">${doneStr}</span></div>
       </div>
       <div class="inv-cur"><small>Appli</small><b class="num">${U.qty ? U.qty(r.cur) : r.cur}</b></div>
-      <button type="button" class="inv-same" onclick="Inventaire.confirmQty('${k}')" title="Même quantité que l'appli (${r.cur})" aria-label="Quantité juste : ${r.cur}">${U.icon('circle-check')}<span>=</span></button>
+      <button type="button" id="${dk}_eq" class="inv-same${this._isSame(k) ? ' on' : ''}" onclick="Inventaire.confirmQty('${k}', true, true)" title="Même quantité que l'appli (${r.cur}). Retoucher pour annuler." aria-label="Quantité juste : ${r.cur}" aria-pressed="${this._isSame(k)}">${U.icon('circle-check')}<span>=</span></button>
       <div class="inv-in">
         <input id="${dk}" class="inv-qty num" type="text" inputmode="${r.v.mode === 'vrac' ? 'decimal' : 'numeric'}"${r.v.mode === 'vrac' ? '' : ' pattern="[0-9]*"'} enterkeyhint="next" autocomplete="off" placeholder="compté"
           value="${val}" aria-label="Quantité comptée" onfocus="this.select()"
@@ -922,20 +971,68 @@ const Inventaire = {
     else if (dir > 0) { el.blur(); U.toast('Fin de la liste : « Valider » enregistre ce qui est compté.'); }
   },
 
-  confirmQty(key, keepFocus) {
+  /* Bouton vert « = » (toggle = true) : 1er toucher = quantité juste, 2e toucher = annulé (Antho 2026-12-20, « si c'est un misclick »).
+     Il ne déplace plus le curseur ni la page : avant, la ligne suivante remontait sous le doigt et un 2e toucher la validait par erreur. */
+  confirmQty(key, keepFocus, toggle) {
     if (!this._draft) return;
     const it = this._find(key);
     if (!it) return;
     const cur = U.num(it.l[this._pool()]);
-    const inp = document.getElementById(this._domKey(key));
+    const inp = typeof document !== 'undefined' && document.getElementById ? document.getElementById(this._domKey(key)) : null;
+    if (toggle && this._isSame(key)) {
+      if (inp) inp.value = '';
+      this.setQty(key, '');
+      return;
+    }
     if (inp) inp.value = cur;
     this.setQty(key, String(cur));
     if (!keepFocus && inp) this._focusNext(inp, 1);
+  },
+  /* Ligne confirmée « quantité juste » (saisie = stock de l'appli au moment du comptage) */
+  _isSame(key) {
+    const d = this._draft;
+    return !!(d && d.touched.has(key) && key in d.base && U.num(d.entries[key]) === U.num(d.base[key]));
+  },
+
+  setView(v) {
+    if (!this._draft || !['todo', 'counted', 'done'].includes(v)) return;
+    this._stay.clear(); clearTimeout(this._settleT);
+    this._draft.view = v; this._saveDraft(); this.render();
+    try { const b = document.querySelector('.inv-bar'); if (b && window.scrollY > b.offsetTop) window.scrollTo(0, 0); } catch (e) {}
+  },
+
+  /* Quelques secondes après la dernière saisie (et quand plus aucun champ n'est en cours), les lignes touchées rejoignent leur liste :
+     « À compter » ne garde que ce qui reste à faire. Jamais pendant qu'on tape ni avec une fenêtre ouverte. */
+  _scheduleSettle() {
+    clearTimeout(this._settleT);
+    if (!this._stay.size || typeof setTimeout === 'undefined') return;
+    this._settleT = setTimeout(() => this._settle(), this.SETTLE_MS);
+  },
+  _settle() {
+    if (!this._draft || !this._stay.size) return;
+    if (typeof document === 'undefined' || !document.querySelector) { this._stay.clear(); return; }
+    if (typeof App !== 'undefined' && App.current !== 'inventaire') { this._stay.clear(); return; }
+    const a = document.activeElement;
+    if ((a && a.classList && a.classList.contains('inv-qty')) || (typeof Store !== 'undefined' && Store._modalOpen && Store._modalOpen())) return this._scheduleSettle();
+    const d = this._draft, start = this._roundStart(), stampK = this._stamp(), view = d.view || 'todo';
+    let moving = 0;
+    this._stay.forEach((was, key) => {
+      const it = this._find(key);
+      const now = it ? this.viewOf(d.touched.has(key), U.num(it.l[stampK]) >= start) : null;
+      if (was === view && now !== view) {
+        const row = document.getElementById(this._domKey(key) + '_row');
+        if (row && row.classList) { row.classList.add('is-leaving'); moving++; }
+      }
+    });
+    const go = () => { this._stay.clear(); const y = window.scrollY; this.render(); try { window.scrollTo(0, y); } catch (e) {} };
+    if (moving) setTimeout(go, 260); else go();
   },
 
   setQty(key, val) {
     if (!this._draft) return;
     const d = this._draft, it = this._find(key);
+    if (!this._stay.has(key)) this._stay.set(key, d.view || 'todo');
+    this._scheduleSettle();
     const s = String(val === undefined || val === null ? '' : val).trim().replace(',', '.');
     if (s === '' || isNaN(parseFloat(s))) {
       delete d.entries[key]; delete d.base[key]; d.touched.delete(key);
@@ -957,16 +1054,27 @@ const Inventaire = {
     const set = d.touched.has(key);
     if (row && row.classList) { row.classList.toggle('is-set', set); if (set) row.classList.remove('is-done'); }
     const st = document.getElementById(dk + '_st');
-    if (st) st.innerHTML = set ? `<span class="inv-state ok">saisi, à valider</span>` : '<span class="inv-state">à compter</span>';
+    if (st) st.innerHTML = set ? `<span class="inv-state ok">compté, à valider</span>` : '<span class="inv-state">à compter</span>';
     const dEl = document.getElementById(dk + '_d');
     if (dEl) {
       const delta = set ? U.num(d.entries[key]) - U.num(d.base[key]) : 0;
       dEl.textContent = set && delta ? (delta > 0 ? '+' : '−') + Math.abs(delta) : '';
       dEl.className = 'inv-delta ' + (delta > 0 ? 'up' : delta < 0 ? 'down' : '');
     }
+    this._paintTabs();
+    const eq = document.getElementById(dk + '_eq');
+    if (eq && eq.classList) { const on = this._isSame(key); eq.classList.toggle('on', on); eq.setAttribute('aria-pressed', String(on)); }
     const n = d.touched.size;
     const nEl = document.getElementById('inv-nset'); if (nEl) nEl.textContent = n ? '(' + n + ')' : '';
     const b = document.getElementById('inv-validate'); if (b) b.disabled = !n;
+  },
+
+  /* Compteurs des 3 listes, mis à jour à chaque saisie (la ligne, elle, ne bouge qu'après _settle) */
+  _paintTabs() {
+    if (!document.getElementById('inv-tab-todo')) return;
+    const n = { todo: 0, counted: 0, done: 0 };
+    this._items().forEach(r => { n[this.viewOf(r.set, r.done)]++; });
+    Object.keys(n).forEach(v => { const el = document.getElementById('inv-tab-' + v); if (el) el.textContent = n[v]; });
   },
 
   clearEntries() {
@@ -974,7 +1082,7 @@ const Inventaire = {
     U.confirm(`Effacer les ${n} saisie${n > 1 ? 's' : ''} pas encore validée${n > 1 ? 's' : ''} ? Le stock n'est pas modifié.`, { title: 'Effacer les saisies', okLabel: 'Effacer', danger: true }).then(ok => {
       if (!ok) return;
       const d = this._draft; d.entries = {}; d.base = {}; d.touched = new Set(); d.newLots = {};
-      this._saveDraft(); this.render();
+      this._stay.clear(); this._saveDraft(); this.render();
     });
   },
 
@@ -983,8 +1091,8 @@ const Inventaire = {
   _saveDraft() {
     try {
       const pack = d => d ? {
-        type: d.type, entries: d.entries, base: d.base, touched: [...d.touched], newLots: d.newLots || {},
-        filters: { q: d.filters.q || '', meats: [...d.filters.meats], locs: [...d.filters.locs], todo: !!d.filters.todo, zero: !!d.filters.zero }
+        type: d.type, view: d.view || 'todo', entries: d.entries, base: d.base, touched: [...d.touched], newLots: d.newLots || {},
+        filters: { q: d.filters.q || '', meats: [...d.filters.meats], locs: [...d.filters.locs], fmt: d.filters.fmt || '', zero: !!d.filters.zero }
       } : null;
       localStorage.setItem('touffu_inv_draft', JSON.stringify({
         v: 2, open: !!this._isOpen, cur: this._draft ? this._draft.type : null,
@@ -1002,8 +1110,8 @@ const Inventaire = {
       const unpack = (d, type) => {
         if (!d) return null;
         const f = d.filters || {};
-        return { type, entries: d.entries || {}, base: d.base || {}, touched: new Set(d.touched || []), newLots: d.newLots || {},
-          filters: { q: f.q || '', meats: new Set(f.meats || []), locs: new Set(f.locs || []), todo: !!f.todo, zero: !!f.zero } };
+        return { type, view: ['todo', 'counted', 'done'].includes(d.view) ? d.view : 'todo', entries: d.entries || {}, base: d.base || {}, touched: new Set(d.touched || []), newLots: d.newLots || {},
+          filters: { q: f.q || '', meats: new Set(f.meats || []), locs: new Set(f.locs || []), fmt: ['gram', 'vrac'].includes(f.fmt) ? f.fmt : '', zero: !!f.zero } };
       };
       let cur, open;
       if (j.v === 2) {
@@ -1107,6 +1215,7 @@ const Inventaire = {
     S.inventoryHistory.unshift({ date: now, type: pool, meatTypes: [...new Set(list.map(c => c.p.meatType || 'Autre'))], count: changes, checked: list.length, skus: keep });
     if (S.inventoryHistory.length > 30) S.inventoryHistory.length = 30;
     d.entries = {}; d.base = {}; d.touched = new Set(); d.newLots = {};
+    this._stay.clear(); clearTimeout(this._settleT);
     Store.save('stockM');
     Store.save('inventory');
     Store.log('inventaire', `Inventaire ${pool === 'qtyEvent' ? 'stock événement' : 'box'} — ${list.length} ligne${list.length > 1 ? 's' : ''} comptée${list.length > 1 ? 's' : ''}, ${changes} écart${changes > 1 ? 's' : ''}`, null);
@@ -1145,7 +1254,7 @@ const Inventaire = {
       const gone = new Set([...(data.updated || []), ...(data.unchanged || []), ...(data.notFound || [])].map(s => String(s).toUpperCase()));
       S.inventoryWoo = (S.inventoryWoo || []).filter(s => !gone.has(String(s).toUpperCase()));
       Store.save('inventory');
-      if (this._draft && this._isOpen && typeof App !== 'undefined' && App.current === 'stock') this.render();
+      if (this._draft && this._isOpen && typeof App !== 'undefined' && App.current === 'inventaire') this.render();
     }
     return data;
   },
@@ -1155,7 +1264,8 @@ const Inventaire = {
     this._isOpen = false;
     this._saveDraft();
     this._draft = null;
-    if (n) U.toast(`${n} saisie${n > 1 ? 's' : ''} gardée${n > 1 ? 's' : ''} sur cet appareil : bouton « Inventaire » pour reprendre.`);
-    Stock.render();
+    this._stay.clear(); clearTimeout(this._settleT);
+    if (n) U.toast(`${n} saisie${n > 1 ? 's' : ''} gardée${n > 1 ? 's' : ''} sur cet appareil : onglet « Inventaire » pour reprendre.`);
+    App.go('stock');
   }
 };
