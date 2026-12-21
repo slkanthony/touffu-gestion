@@ -343,7 +343,7 @@ const App = {
   /* Navigation par hash (#/vue ou #/stock/onglet) : le bouton retour du navigateur
      fonctionne (chaque go() pousse une entrée d'historique) et l'URL survit à un F5,
      donc pas besoin de relire localStorage pour retrouver la bonne page/le bon onglet. */
-  stockTabs: ['mastication', 'matieres', 'accessoires', 'conso', 'peremptions', 'faible', 'faible-total', 'faible-event', 'pastilles'],
+  stockTabs: ['mastication', 'matieres', 'accessoires', 'conso', 'peremptions', 'faible', 'faible-total', 'faible-event', 'pastilles', 'mouvements'],
 
   routeFor(id) {
     if (id === 'stock') return `stock/${Stock.tab}`;

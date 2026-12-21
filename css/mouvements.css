@@ -1,0 +1,43 @@
+/* ============================================================
+   MOUVEMENTS DE STOCK (2026-12-21, js/mouvements.js)
+   Mise en page seulement : couleurs, rayons et ombres viennent des variables (DESIGN.md §2 et §4).
+   Les puces d'origine reprennent .inv-chip (css/inventaire.css).
+   ============================================================ */
+.mv-filters { display: grid; gap: 12px; padding: 12px 16px; }
+.mv-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.mv-line .inv-lbl { min-width: 62px; }
+.mv-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+.mv-head h2, .mv-prod h2, .mv-wait h2 { margin: 0; }
+.mv-wait p { margin: 6px 0 8px; }
+.mv-prod { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.mv-day { margin: 18px 0 4px; font-size: .82rem; font-weight: 700; color: var(--gris); }
+
+/* Une ligne = un lot qui a bougé : origine | quoi et pourquoi | quantités */
+.mv-row { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 4px; border-top: 1px solid var(--line); }
+.mv-day + .mv-row { border-top: 0; }
+.mv-ico { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 999px; background: var(--well); color: var(--caramel-2); }
+.mv-ico .ico { width: 18px; height: 18px; }
+:root[data-theme] .mv-name { display: inline; padding: 0; border: 0; background: none; box-shadow: none; color: var(--texte); font: inherit; font-weight: 700; text-align: left; white-space: normal; cursor: pointer; }
+:root[data-theme] .mv-name:hover { color: var(--caramel-2); text-decoration: underline; transform: none; }
+.mv-txt { font-size: .88rem; overflow-wrap: anywhere; }
+.mv-meta { font-size: .78rem; }
+.mv-qs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.mv-q { padding: 4px 12px; border-radius: 999px; background: var(--well); white-space: nowrap; }
+.mv-q small { font-size: .76rem; color: var(--gris); }
+.mv-q.in b { color: var(--ok); }
+.mv-q.out b { color: var(--alerte); }
+.mv-q.miss { border: 1px solid var(--warn); font-size: .85rem; }
+.mv-q.miss b { color: var(--warn); }
+:root[data-theme="dark"] .mv-q.in b { color: color-mix(in srgb, var(--ok) 55%, var(--texte)); }
+:root[data-theme="dark"] .mv-q.out b { color: color-mix(in srgb, var(--alerte) 60%, var(--texte)); }
+
+@media (max-width: 860px) {
+  .mv-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+  .mv-chips > * { flex: 0 0 auto; }
+  :root[data-theme] .mv-chips .inv-chip { min-height: 44px; }
+  .mv-chips .inv-lbl { min-width: 0; }
+}
+@media (max-width: 560px) {
+  .mv-row { grid-template-columns: 38px minmax(0, 1fr); align-items: start; gap: 6px 10px; }
+  .mv-qs { grid-column: 2; justify-content: flex-start; }
+}

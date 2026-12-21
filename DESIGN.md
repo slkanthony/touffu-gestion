@@ -301,6 +301,12 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Clavier : Entrée = ligne suivante (champ vide + Entrée = quantité juste), Maj+Entrée = précédente ; pavé numérique sur téléphone (`inputmode="numeric"`, `decimal` pour le vrac).
 - **Téléphone** (2026-12-10) : Appli 58 px · « = » 58 px · champ compté sur tout le reste, 56 px de haut, chiffres en 1,6 rem. Texte d'intro masqué, puces de filtre sur une ligne qui défile. Pendant la saisie, la barre collée remplace « Retour au stock » par **« Suivant ↓ »** (le pavé numérique n'a pas de touche Entrée).
 
+### Mouvements de stock (`js/mouvements.js`, `css/mouvements.css`, 2026-12-21)
+- Onglet **« Mouvements »** de Stock (`#/stock/mouvements`, icône `clock`) ; le bouton `clock` d'un produit ouvre l'historique de ce seul produit. Caché au profil visite (noms de clients).
+- Filtres : mêmes champs que Stock (recherche, viande, variantes) + catégorie, période en `.seg`, **origine en puces `.inv-chip`** avec compteur (une ligne qui défile sur téléphone).
+- Une ligne `.mv-row` = un lot qui a bougé : pastille d'icône de l'origine | produit, raison, heure · qui · lot | quantités en pilules `.mv-q` (« Box −3 → 17 », vert = entrée, rouge = sortie). Lignes groupées par jour.
+- **Vendu mais pas déduit** : pilule `.mv-q.miss` à contour orange, avec le mot (« 2 non déduits », « 1 à déduire »), jamais la couleur seule.
+
 ### Stock sur téléphone : variante repliée (`js/stock.js` `variantRow`, `css/style.css` ≤ 700 px, 2026-12-10)
 - Une variante = une ligne courte : ▸ + **nom** (toucher le nom ouvre ses **lots**) + résumé `total · gén · évén` + petite pilule **« Infos ▾ »** (`.vc-det`).
 - SKU, stocks, minimums, prix d'achat / de vente, nombre de lots et actions de la variante sont **repliés par défaut** et n'apparaissent qu'avec « Infos » (classe `v-det-open`) ; le choix est mémorisé par variante. Ordinateur : tableau inchangé.
