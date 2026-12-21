@@ -832,7 +832,7 @@ const Inventaire = {
     App.mount(`
       <div class="view-title inv-title">
         <div><h1>${U.icon('clipboard-list')} Inventaire</h1>
-          <p class="muted">Compte une partie, valide, reviens plus tard pour la suite. Le stock reste utilisable pendant ce temps.</p></div>
+          <p class="muted">Compte une partie, valide, reviens plus tard pour la suite. Le stock reste utilisable pendant ce temps.</p>${this._sitePillHTML()}</div>
         ${U.seg(['general', 'event'].map(t => ({ l: U.icon(this.POOLS[t].icon) + ' ' + this.POOLS[t].short, on: d.type === t, js: `Inventaire.switchPool('${t}')` })), { label: 'Stock à compter' })}
       </div>
 
@@ -956,23 +956,110 @@ const Inventaire = {
     </div>`;
   },
 
+  /* ───── Historique (2026-12-20, Antho) : deux onglets, « Mises à jour du site » (chaque envoi de stock à WooCommerce fait par l'appli,
+     Woo.pushLog) et « Inventaires » (validations). En tête : la dernière mise à jour du site et si le dernier inventaire y est parti,
+     pour décider d'envoyer / forcer maintenant ou pas. ───── */
+  _histTab: 'site',
+  setHistTab(t) { this._histTab = t === 'inv' ? 'inv' : 'site'; this.render(); },
+  goHist() {
+    this._histTab = 'site'; this.render();
+    const el = document.getElementById('invHist'); if (el && el.scrollIntoView) try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {}
+  },
+  /* « à l'instant », « il y a 12 min », « il y a 3 h », « hier à 18:02 », « il y a 4 jours », puis la date */
+  ago(ts, now = Date.now()) {
+    const d = new Date(ts), min = Math.floor((now - ts) / 60000);
+    const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    if (min < 1) return 'à l\'instant';
+    if (min < 60) return `il y a ${min} min`;
+    const day = x => { const y = new Date(x); y.setHours(0, 0, 0, 0); return y.getTime(); };
+    const days = Math.round((day(now) - day(ts)) / 86400000);
+    if (days === 0) return `il y a ${Math.floor(min / 60)} h`;
+    if (days === 1) return `hier à ${hm}`;
+    if (days < 7) return `il y a ${days} jours`;
+    return 'le ' + d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  },
+  _dateStr(ts) {
+    const d = new Date(ts);
+    return d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  },
+  /* État résumé pour la pastille du titre et l'en-tête de l'historique */
+  siteStatus() {
+    const last = Woo.lastSitePush(), lastInv = (Store.state.inventory.inventoryHistory || [])[0] || null;
+    const pend = (Store.state.inventory.inventoryWoo || []).length;
+    return { last, lastInv, pend, invWaiting: !!(lastInv && lastInv.siteWait) };
+  },
+  _sitePillHTML() {
+    const st = this.siteStatus();
+    if (!st.last && !st.lastInv) return '';
+    const warn = st.pend > 0;
+    return `<button type="button" class="badge inv-site-pill${warn ? ' warn' : ''}" onclick="Inventaire.goHist()" title="Voir l'historique des mises à jour du site">
+      ${U.icon('globe')} ${st.last ? 'Site mis à jour ' + this.ago(st.last.at) : 'Site jamais mis à jour depuis l\'appli'}${warn ? ` · <span class="num">${st.pend}</span> compté${st.pend > 1 ? 's' : ''} à envoyer` : ''}</button>`;
+  },
   _historyHTML() {
-    const hist = (Store.state.inventory.inventoryHistory || []).slice(0, 20);
-    if (!hist.length) return '';
-    const rows = hist.map(h => {
-      const d  = new Date(h.date);
-      const ds = d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' à ' + d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      return `<div class="inv-hist-row">
-        <span class="num"><b>${ds}</b></span>
-        <span class="badge">${h.type === 'qtyEvent' ? 'Stock événement' : 'Box'}</span>
-        <span class="inv-hist-what">${U.esc((h.meatTypes || []).join(', '))}</span>
-        <span class="muted num">${h.checked !== undefined ? h.checked + ' compté' + (h.checked > 1 ? 's' : '') + ' · ' : ''}${h.count} écart${h.count > 1 ? 's' : ''}</span>
-      </div>`;
-    }).join('');
-    return `<details class="fold card inv-hist" ${this._secOpen['_hist'] ? 'open' : ''} ontoggle="Inventaire._secOpen['_hist']=this.open">
-      <summary>${U.icon('files')} Historique des inventaires</summary>
-      <div class="inv-hist-body">${rows}</div>
-    </details>`;
+    const st = this.siteStatus(), can = Woo._canPush(), tab = this._histTab;
+    const lastLine = st.last
+      ? `Dernière mise à jour du site : <b>${this.ago(st.last.at)}</b> <span class="muted">(${this._dateStr(st.last.at)} · ${U.esc(Woo.PUSH_SRC[st.last.src] || st.last.src)} · <span class="num">${st.last.updated}</span> stock${st.last.updated > 1 ? 's' : ''} modifié${st.last.updated > 1 ? 's' : ''})</span>`
+      : 'Aucune mise à jour du site enregistrée depuis l\'appli.';
+    const inv = st.lastInv;
+    const invLine = !inv ? '' : `Dernier inventaire validé : <b>${this.ago(inv.date)}</b> <span class="muted">(${inv.type === 'qtyEvent' ? 'stock événement' : 'box'}${(inv.meatTypes || []).length ? ' · ' + U.esc(inv.meatTypes.join(', ')) : ''})</span> ·
+      ${inv.siteWait ? `<span class="inv-site-state warn">${U.icon('triangle-alert')} pas encore envoyé au site</span>`
+        : inv.siteAt ? `<span class="inv-site-state ok">${U.icon('circle-check')} envoyé au site ${this.ago(inv.siteAt)}</span>`
+        : (inv.skus || []).length ? '<span class="muted">envoi non suivi (avant l\'historique)</span>' : '<span class="muted">rien à envoyer</span>'}`;
+    const acts = can ? `<div class="inv-site-acts">
+        ${st.pend ? `<button class="btn-cta btn-sm" onclick="Inventaire.pushSite()">${U.icon('globe')} Envoyer les produits comptés <span class="num">(${st.pend})</span></button>` : ''}
+        <button class="btn btn-ghost btn-sm" onclick="Woo.forceAll()" title="Renvoie au site le stock de tous les produits avec SKU (choix de la catégorie dans Synchro → Site)">${U.icon('refresh-cw')} Forcer tout le stock · ${U.esc(Woo.FORCE_CATS[Woo.forceCat()])}</button>
+      </div>` : '';
+
+    let list = '';
+    if (tab === 'site') {
+      const log = Woo.pushLog();
+      if (!log.length) list = '<p class="muted inv-hist-empty">Aucun envoi enregistré pour l\'instant : le prochain envoi de stock au site (inventaire, vente, bouton globe, Forcer) apparaîtra ici.</p>';
+      else {
+        const names = new Map(Woo.lines().map(l => [String(l.sku).toUpperCase(), l.name]));
+        const rows = log.map(e => {
+          const by = e.by ? (typeof Team !== 'undefined' ? Team.name(e.by) : e.by) : '';
+          const what = e.err
+            ? `<span class="inv-site-state warn">${U.icon('triangle-alert')} échec : ${U.esc(e.err)}</span>`
+            : `<span class="num">${e.sent}</span> envoyé${e.sent > 1 ? 's' : ''} · <b class="num">${e.updated}</b> modifié${e.updated > 1 ? 's' : ''}${e.unchanged ? ` · <span class="num">${e.unchanged}</span> déjà juste${e.unchanged > 1 ? 's' : ''}` : ''}${e.notFound ? ` · <span class="inv-site-state warn"><span class="num">${e.notFound}</span> introuvable${e.notFound > 1 ? 's' : ''}</span>` : ''}${e.errors ? ` · <span class="inv-site-state warn"><span class="num">${e.errors}</span> refusé${e.errors > 1 ? 's' : ''}</span>` : ''}`;
+          const head = `<span class="num"><b>${this._dateStr(e.at)}</b></span>
+            <span class="badge">${U.esc(Woo.PUSH_SRC[e.src] || e.src)}${e.cat && Woo.FORCE_CATS[e.cat] ? ' · ' + U.esc(Woo.FORCE_CATS[e.cat]) : ''}</span>
+            ${by ? `<span class="muted">${U.esc(by)}</span>` : ''}
+            <span class="inv-hist-what muted">${what}</span>`;
+          const det = [...(e.up || []).map(k => `<li>${U.esc(names.get(String(k).toUpperCase()) || k)} <span class="muted">(${U.esc(k)})</span></li>`),
+            ...(e.nf || []).map(k => `<li class="inv-site-state warn">${U.esc(k)} : introuvable sur le site</li>`)];
+          return det.length
+            ? `<details class="inv-hist-row inv-push"><summary>${head}</summary><ul class="inv-push-list">${det.join('')}${e.updated > (e.up || []).length ? '<li class="muted">…</li>' : ''}</ul></details>`
+            : `<div class="inv-hist-row">${head}</div>`;
+        });
+        list = U.fold('invPushLog', rows.length, rows.join(''), { unit: 'envois' });
+      }
+    } else {
+      const hist = (Store.state.inventory.inventoryHistory || []).slice(0, 30);
+      if (!hist.length) list = '<p class="muted inv-hist-empty">Aucun inventaire validé pour l\'instant.</p>';
+      else {
+        const rows = hist.map(h => `<div class="inv-hist-row">
+          <span class="num"><b>${this._dateStr(h.date)}</b></span>
+          <span class="badge">${h.type === 'qtyEvent' ? 'Stock événement' : 'Box'}</span>
+          <span class="inv-hist-what">${U.esc((h.meatTypes || []).join(', '))}</span>
+          <span class="muted num">${h.checked !== undefined ? h.checked + ' compté' + (h.checked > 1 ? 's' : '') + ' · ' : ''}${h.count} écart${h.count > 1 ? 's' : ''}</span>
+          ${h.siteWait ? `<span class="inv-site-state warn">${U.icon('globe')} pas encore sur le site</span>` : h.siteAt ? `<span class="inv-site-state ok">${U.icon('globe')} site ${this.ago(h.siteAt)}</span>` : ''}
+        </div>`);
+        list = U.fold('invHistList', rows.length, rows.join(''), { unit: 'inventaires' });
+      }
+    }
+    return `<section class="card inv-hist" id="invHist">
+      <header class="inv-hist-head">
+        <h2>${U.icon('clock')} Historique</h2>
+        ${U.seg([{ l: U.icon('globe') + ' Mises à jour du site', on: tab === 'site', js: "Inventaire.setHistTab('site')" }, { l: U.icon('clipboard-list') + ' Inventaires', on: tab === 'inv', js: "Inventaire.setHistTab('inv')" }], { sm: true, label: 'Historique affiché' })}
+      </header>
+      <div class="inv-site-status">
+        <p>${U.icon('globe')} ${lastLine}</p>
+        ${invLine ? `<p>${U.icon('clipboard-list')} ${invLine}</p>` : ''}
+        ${acts}
+      </div>
+      <div class="inv-hist-body">${list}</div>
+      ${tab === 'site' ? '<p class="muted inv-hist-note">Seuls les envois faits par l\'appli sont notés. Une commande passée sur le site baisse son stock toute seule, sans passer par ici.</p>' : ''}
+    </section>`;
   },
 
   /* ───── Filtres ───── */
@@ -1246,7 +1333,7 @@ const Inventaire = {
     const keep = skus.filter(s => sendable.has(s));
     S.inventoryWoo = [...new Set([...(S.inventoryWoo || []), ...keep])];
     if (!S.inventoryHistory) S.inventoryHistory = [];
-    S.inventoryHistory.unshift({ date: now, type: pool, meatTypes: [...new Set(list.map(c => c.p.meatType || 'Autre'))], count: changes, checked: list.length, skus: keep });
+    S.inventoryHistory.unshift(Object.assign({ date: now, type: pool, meatTypes: [...new Set(list.map(c => c.p.meatType || 'Autre'))], count: changes, checked: list.length, skus: keep }, keep.length ? { siteWait: true } : {}));
     if (S.inventoryHistory.length > 30) S.inventoryHistory.length = 30;
     d.entries = {}; d.base = {}; d.touched = new Set(); d.newLots = {};
     this._stay.clear(); clearTimeout(this._settleT);
@@ -1323,7 +1410,7 @@ const Inventaire = {
     const sendable = new Set(Woo.stockItems(want).map(i => String(i.sku).toUpperCase()));
     if (want.some(k => !sendable.has(k))) { S.inventoryWoo = (S.inventoryWoo || []).filter(s => sendable.has(String(s).toUpperCase())); Store.save('inventory'); }
     if (!sendable.size) { if (this._draft && this._isOpen && App.current === 'inventaire') this.render(); return null; }
-    const data = await Woo.pushStock(want);
+    const data = await Woo.pushStock(want, { src: 'inventaire' });
     if (data) {
       // reçus, déjà justes, ou inconnus du site (ils ne passeraient jamais) : on les retire de la liste
       const gone = new Set([...(data.updated || []), ...(data.unchanged || []), ...(data.notFound || [])].map(s => String(s).toUpperCase()));

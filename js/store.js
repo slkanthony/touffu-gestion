@@ -79,7 +79,8 @@ const Store = {
         inventoryRounds: {},    // tournée en cours par stock : { general: { start }, event: { start } }
         inventoryWoo: [],       // SKU comptés à l'inventaire, pas encore envoyés au site
         inventoryHistory: [],   // 30 derniers inventaires validés
-        wooStockPending: []     // SKU vendus en direct, à resynchroniser sur le site WooCommerce
+        wooStockPending: [],    // SKU vendus en direct, à resynchroniser sur le site WooCommerce
+        wooPushLog: []          // historique des envois de stock au site (80 derniers) : {at, src, by, sent, updated, unchanged, notFound, errors, err, up?, nf?} — voir Woo._logPush
       },
       catalogM: [],    // produits mastication (tarification) — voir pricing.js
       stockM: [],      // stock mastication : {id, catalogId, name, meatType, variants:[{id,label,mode,value,priceTTC,lots:[{id,lotNumber,dluo,qtyGeneral,qtyEvent,costUnit}]}]}
@@ -312,6 +313,7 @@ const Store = {
     if (!Array.isArray(I.inventoryWoo)) I.inventoryWoo = [];
     if (!Array.isArray(I.inventoryHistory)) I.inventoryHistory = [];
     if (!Array.isArray(I.wooStockPending)) I.wooStockPending = [];
+    if (!Array.isArray(I.wooPushLog)) I.wooPushLog = [];
   },
   /* Après chargement : enregistre la recopie (une fois) ; l'admin retire aussi les anciens champs de settings. */
   _afterInventoryMigration() {

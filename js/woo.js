@@ -236,7 +236,7 @@ const Woo = {
       const list = items.map(i => `<li><b>${U.esc(names.get(i.sku.toUpperCase()) || i.sku)}</b> <span class="muted">(${U.esc(i.sku)})</span> → <b>${i.stock}</b> en stock sur le site</li>`).join('');
       const ok = await U.ask({ title: '🌐 Déduire aussi sur le site ?', okLabel: 'Oui, mettre le site à jour', cancelLabel: 'Pas maintenant',
         html: `<p style="margin:0 0 8px;">Cette vente a retiré du stock dans l'appli. Le site WooCommerce reçoit le nouveau stock (avec les variantes qui partagent le même stock) :</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">« Pas maintenant » : les produits restent dans Synchro → « à mettre à jour sur le site ».</p>` });
-      if (ok) this.pushStock(want);
+      if (ok) this.pushStock(want, { src: 'vente' });
     };
     this._askT = setTimeout(tryAsk, 900);
   },
@@ -326,7 +326,7 @@ const Woo = {
     const ok = await U.ask({ title: 'Mettre le site à jour', okLabel: `Envoyer ${items.length > 1 ? 'ces ' + items.length + ' stocks' : 'ce stock'}`, cancelLabel: 'Annuler',
       html: `<p style="margin:0 0 8px;">Le site WooCommerce reçoit le stock actuel de l'appli pour <b>${U.esc(p.name)}</b> :</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">Les lots sans stock propre sont calculés sur le stock commun. Les commandes du site pas encore validées sont déjà retirées. Les prix ne sont pas touchés.</p>` });
     if (!ok) return null;
-    const r = await this.pushStock(items.map(i => i.sku));
+    const r = await this.pushStock(items.map(i => i.sku), { src: 'produit' });
     if (r && r.notFound.length) setTimeout(() => this.openNotFound(), 300);   // la liste s'ouvre tout de suite, avec la raison et les corrections
     return r;
   },
@@ -355,7 +355,7 @@ const Woo = {
         <ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;"><li>Stock compté : <b>box + stock événement</b>.</li>${res ? `<li>Les articles des commandes du site pas encore validées sont retirés (${res} SKU concerné${res > 1 ? 's' : ''}).</li>` : ''}<li>Les produits exclus du site ne sont pas envoyés.</li><li>Les prix, descriptions et images ne sont pas touchés.</li></ul>
         <p class="muted" style="margin:0;font-size:.85rem;">Un produit du site sans SKU dans l'appli garde son stock actuel.</p>` });
     if (!ok) return null;
-    const r = await this.pushStock(items.map(i => i.sku));
+    const r = await this.pushStock(items.map(i => i.sku), { src: 'force', cat });
     if (r && r.notFound.length) setTimeout(() => this.openNotFound(), 300);   // la liste s'ouvre tout de suite, avec la raison et les corrections
     return r;
   },
@@ -386,6 +386,7 @@ const Woo = {
       // Seuls les SKU envoyés ET pris en compte quittent la liste (une vente faite pendant l'envoi reste dedans)
       if ((S.wooStockPending || []).some(s => done.has(s.toUpperCase()))) { S.wooStockPending = S.wooStockPending.filter(s => !done.has(s.toUpperCase())); Store.save('inventory'); }
       this._saveLastPush({ at: Date.now(), ...data, err: '' });
+      this._logPush(opts, items.length, data, '');
       const pb = [];
       if (data.notFound.length) pb.push(`${data.notFound.length} SKU introuvable${data.notFound.length > 1 ? 's' : ''} sur le site${opts.retry ? '' : ' : détail et corrections dans Synchro → Site'}`);
       if (data.errors.length) pb.push(`${data.errors.length} refusé${data.errors.length > 1 ? 's' : ''} (${data.errors.slice(0, 2).map(e => e.sku + ' : ' + e.error).join(' ; ')})`);
@@ -393,13 +394,52 @@ const Woo = {
       return data;
     } catch (e) {
       this._saveLastPush({ at: Date.now(), err: String(e.message || e) });
+      this._logPush(opts, items.length, null, this.lastPush.err);
       U.toast('Stock non envoyé au site : ' + this.lastPush.err + (opts.auto ? ' — les produits restent dans la liste « à mettre à jour ».' : ''), true);
       return null;
     } finally {
       this._pushing = false;
       if (App.current === 'woo') this.render();
+      else if (App.current === 'inventaire' && typeof Inventaire !== 'undefined' && Inventaire._draft && Inventaire._isOpen) Inventaire.render();
       if (this._pushAgain) { this._pushAgain = false; this._autoPush(); }
     }
+  },
+  /* ───── HISTORIQUE DES MISES À JOUR DU SITE (Antho 2026-12-20 : « savoir quand on a mis le site à jour pour la dernière fois,
+     pour savoir si je force une mise à jour maintenant avec le dernier inventaire ») ─────
+     Chaque envoi de stock fait PAR L'APPLI (inventaire, vente, bouton globe, Forcer, Synchro, automatique) est noté dans
+     inventory.wooPushLog (partagé entre appareils, 80 derniers). Ce que le site fait tout seul (commande du site, relais Supabase) n'y est pas.
+     Un SKU reçu (ou inconnu du site : il ne passerait jamais) quitte aussi la liste « comptés à l'inventaire, pas encore envoyés » ;
+     un inventaire validé dont tous les SKU sont partis est marqué « envoyé au site » (siteAt). */
+  PUSH_SRC: { inventaire: 'Inventaire', vente: 'Après une vente', ajout: 'Stock ajouté', produit: 'Bouton globe (un produit)', force: 'Forcer tout le stock', synchro: 'Synchro → Site', auto: 'Automatique', reessai: 'Réessai des SKU introuvables' },
+  PUSH_LOG_MAX: 80,
+  pushLog() { const S = Store.state.inventory || {}; return Array.isArray(S.wooPushLog) ? S.wooPushLog : []; },
+  lastSitePush() { return this.pushLog().find(e => !e.err && (e.updated + e.unchanged) > 0) || null; },
+  _logPush(opts, sent, data, err) {
+    const S = Store.state.inventory; if (!S) return null;
+    if (!Array.isArray(S.wooPushLog)) S.wooPushLog = [];
+    const now = Date.now();
+    let by = '';
+    try { by = typeof Team !== 'undefined' ? Team.meId() : ''; } catch (e) {}
+    if (!by) by = (Store.session && Store.session.user && Store.session.user.email) || '';
+    const src = opts.src || (opts.auto ? 'auto' : 'synchro');
+    const e = { at: now, src, by, sent,
+      updated: data ? data.updated.length : 0, unchanged: data ? data.unchanged.length : 0,
+      notFound: data ? data.notFound.length : 0, errors: data ? data.errors.length : 0, err: err || '' };
+    if (opts.cat) e.cat = opts.cat;
+    if (data) {
+      e.up = data.updated.slice(0, 60);
+      if (data.notFound.length) e.nf = data.notFound.slice(0, 30);
+      const gone = new Set([...data.updated, ...data.unchanged, ...data.notFound].map(s => String(s).toUpperCase()));
+      S.inventoryWoo = (S.inventoryWoo || []).filter(s => !gone.has(String(s).toUpperCase()));
+      const left = new Set(S.inventoryWoo.map(s => String(s).toUpperCase()));
+      (S.inventoryHistory || []).forEach(h => {
+        if (h.siteWait && !(h.skus || []).some(s => left.has(String(s).toUpperCase()))) { h.siteAt = now; delete h.siteWait; }
+      });
+    }
+    S.wooPushLog.unshift(e);
+    if (S.wooPushLog.length > this.PUSH_LOG_MAX) S.wooPushLog.length = this.PUSH_LOG_MAX;
+    Store.save('inventory');
+    return e;
   },
   pushPending(opts) {
     const pending = Store.state.inventory.wooStockPending || [];
@@ -413,7 +453,7 @@ const Woo = {
     const skus = chosen.filter(l => l.stock !== null).map(l => l.sku);
     if (!skus.length) { U.toast('Aucun produit avec stock à envoyer.', true); return; }
     if (!await U.confirm(`Mettre à jour le stock de ${skus.length} produit${skus.length > 1 ? 's' : ''} directement sur le site ? Les prix, descriptions et images ne sont pas touchés.`, { title: 'Envoyer le stock au site', okLabel: 'Envoyer' })) return;
-    return this.pushStock(skus);
+    return this.pushStock(skus, { src: 'synchro' });
   },
   /* Après un ajout de stock (étiquettes faites → stock) : même flux que trackSale mais le message reflète une entrée. */
   trackStockIn(skus) {
@@ -440,7 +480,7 @@ const Woo = {
         const list = items.map(i => `<li><b>${U.esc(names.get(i.sku.toUpperCase()) || i.sku)}</b> <span class="muted">(${U.esc(i.sku)})</span> → <b>${i.stock}</b> en stock sur le site</li>`).join('');
         const ok = await U.ask({ title: '🌐 Mettre aussi le site à jour ?', okLabel: 'Oui, mettre le site à jour', cancelLabel: 'Pas maintenant',
           html: `<p style="margin:0 0 8px;">Du stock vient d'être ajouté dans l'appli. Le site WooCommerce reçoit le nouveau stock (avec les variantes qui partagent le même stock) :</p><ul style="margin:0 0 8px;padding-left:20px;line-height:1.6;">${list}</ul><p class="muted" style="margin:0;font-size:.85rem;">« Pas maintenant » : les produits restent dans Synchro → « à mettre à jour sur le site ».</p>` });
-        if (ok) this.pushStock(want);
+        if (ok) this.pushStock(want, { src: 'ajout' });
       };
       this._askInT = setTimeout(tryAsk, 900);
     }
@@ -665,7 +705,7 @@ const Woo = {
   async _nfRetry() {
     const p = this.lastPushInfo() || {}, skus = (p.notFound || []).filter(k => !this._isExcluded(k));
     if (!skus.length) return;
-    const r = await this.pushStock(skus, { retry: true });
+    const r = await this.pushStock(skus, { retry: true, src: 'reessai' });
     if (!r) return;
     const still = new Set(r.notFound.map(k => String(k).toUpperCase()));
     this._saveLastPush(Object.assign({}, p, { notFound: (p.notFound || []).filter(k => still.has(String(k).toUpperCase()) || this._isExcluded(k)), updated: (p.updated || []).concat(r.updated), unchanged: (p.unchanged || []).concat(r.unchanged), errors: r.errors, at: Date.now() }));
