@@ -190,3 +190,7 @@
   .inv-hist-head .seg { flex-basis: 100%; }
   .inv-site-acts > * { flex: 1 1 100%; min-height: 44px; }
 }
+
+/* ---------- Listing avant « Envoyer au site » (2026-12-20) ---------- */
+.inv-chg .inv-sku { display: block; font-size: .78rem; }
+.inv-chg .inv-pack { margin-left: 4px; vertical-align: 1px; }
