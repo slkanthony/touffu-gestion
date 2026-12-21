@@ -905,14 +905,32 @@ const WooCmd = {
     setTimeout(tryAsk, 400);
   },
 
-  /* Commande du site en livraison validée → proposer d'ouvrir la centrale d'expéditions Boxtal (onglet « À traiter ») pour faire l'envoi (Antho 2026-12-15).
-     Ouvert dans un nouvel onglet, depuis le clic sur le bouton (sinon le navigateur bloque la fenêtre). Adresse modifiable : settings.boxtalUrl. */
+  /* Toute vente en livraison validée → proposer d'ouvrir la centrale d'expéditions Boxtal (onglet « À traiter ») pour faire l'envoi.
+     2026-12-15 : commandes du site ; 2026-12-21 (Antho) : TOUTE livraison, quelle que soit l'origine (directe, site, panier, devis…) :
+     une livraison implique un envoi Boxtal. Ouvert dans un nouvel onglet, depuis le clic sur le bouton (sinon le navigateur bloque la fenêtre).
+     Adresse modifiable : settings.boxtalUrl. */
   BOXTAL_URL: 'https://shipping.boxtal.com/fr/fr/centrale-expeditions/a-traiter',
   boxtalUrl() { return String(((Store.state && Store.state.settings) || {}).boxtalUrl || '').trim() || this.BOXTAL_URL; },
-  async askBoxtal(number) {
+  /* Ce qui est expédié, pour le texte de la question : n° de commande du site, sinon le client, sinon « cette vente ». */
+  boxtalWhat(number, name) {
+    if (String(number || '').trim()) return `la commande <b>n° ${U.esc(String(number).trim())}</b>`;
+    if (String(name || '').trim()) return `la vente de <b>${U.esc(String(name).trim())}</b>`;
+    return 'cette vente';
+  },
+  /* Vente en livraison hors commande du site : la question attend qu'aucune autre fenêtre ne soit ouverte (stock du site, alertes de stock…). */
+  queueBoxtal(number, name) {
+    const tryAsk = () => {
+      if (document.getElementById('askBg') || document.getElementById('modalBg')) { setTimeout(tryAsk, 700); return; }
+      this.askBoxtal(number, name);
+    };
+    setTimeout(tryAsk, 1200);
+  },
+  async askBoxtal(number, name) {
     const ok = await U.ask({ title: '📦 Faire l\'envoi sur Boxtal ?', okLabel: 'Ouvrir Boxtal', cancelLabel: 'Plus tard',
-      html: `<p style="margin:0 0 8px;">Ouvrir la centrale d'expéditions Boxtal (commandes <b>à traiter</b>) pour expédier la commande <b>n° ${U.esc(number)}</b> ?</p><p class="muted" style="margin:0;font-size:.85rem;">Boxtal s'ouvre dans un nouvel onglet ; l'appli reste ouverte ici.</p>` });
-    if (!ok) return;
+      html: `<p style="margin:0 0 8px;">Ouvrir la centrale d'expéditions Boxtal (envois <b>à traiter</b>) pour expédier ${this.boxtalWhat(number, name)} ?</p><p class="muted" style="margin:0;font-size:.85rem;">Boxtal s'ouvre dans un nouvel onglet ; l'appli reste ouverte ici. Plus tard : bouton « Boxtal » dans la fiche de la vente.</p>` });
+    if (ok) this.openBoxtal();
+  },
+  openBoxtal() {
     const w = window.open(this.boxtalUrl(), '_blank');   // pas « noopener » : il ferait renvoyer null même quand l'onglet s'ouvre
     if (w) { try { w.opener = null; } catch (e) { /* rien */ } } else U.toast('Le navigateur a bloqué l\'ouverture de Boxtal : autorise les fenêtres pour l\'appli, ou ouvre ' + this.boxtalUrl(), true);
   },

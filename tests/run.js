@@ -1901,6 +1901,26 @@ eq('64s vente directe reconnue comme commande du site', sw.k.direct.n, 0);
 eq('64t commande lue sur WooCommerce', sw.k.online.woo, 1);
 run(`Stats._orig = null; localStorage.removeItem(Stats.ORIGIN_CACHE);`);
 
+/* ---------- 65 : Boxtal proposé pour TOUTE vente en livraison (2026-12-21) ---------- */
+eq('65a texte : commande du site', run(`WooCmd.boxtalWhat('115324', 'Lucie')`), 'la commande <b>n° 115324</b>');
+eq('65b texte : client', run(`WooCmd.boxtalWhat('', 'Lucie')`), 'la vente de <b>Lucie</b>');
+eq('65c texte : ni n° ni client', run(`WooCmd.boxtalWhat('', '')`), 'cette vente');
+const b65 = run(`(() => {
+  const calls = [], q0 = WooCmd.queueBoxtal, c0 = WooCmd.askComplete, r0 = Ventes.render, t0 = U.toast;
+  Ventes.render = () => {}; U.toast = () => {};
+  const sales0 = Store.state.sales, cons0 = Store.state.consumables;
+  WooCmd.queueBoxtal = (n, c) => calls.push(['boxtal', n || '', c || '']); WooCmd.askComplete = (id, n, l) => calls.push(['complete', n, l]);
+  Store.state.sales = []; Store.state.consumables = [{ id: 'c65', name: 'Bandana', unit: 'pc', qty: 10, cost: 1 }];
+  const sell = (delivery, name, woo) => { Ventes.cart = [{ key: 'C|c65', kind: 'C', pId: 'c65', vId: '', lotId: '', lotLabel: '', name: 'Bandana', label: 'PCS', sku: '', price: 5, qty: 1 }];
+    Ventes.customerName = name; Ventes.thanksOn = false; Ventes._woo = woo || null; Ventes._finalizeSale(woo ? 'online' : 'direct', woo ? 'stripe' : 'cash', delivery); };
+  sell('livraison', 'Lucie');                       // vente directe en livraison → Boxtal
+  sell('clickcollect', 'Paul');                     // remise en main propre → rien
+  sell('livraison', 'Léa', { id: 9, number: '115400', ship: 5.9, delivery: 'livraison' });   // commande du site → passe par « Terminée ? » (qui enchaîne Boxtal)
+  WooCmd.queueBoxtal = q0; WooCmd.askComplete = c0; Ventes.render = r0; U.toast = t0; Store.state.sales = sales0; Store.state.consumables = cons0;
+  return calls;
+})()`);
+eq('65d direct en livraison → Boxtal ; click & collect → rien ; site → question « Terminée » puis Boxtal', b65, [['boxtal', '', 'Lucie'], ['complete', '115400', true]]);
+
 t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
