@@ -1929,6 +1929,44 @@ const b65 = run(`(() => {
 })()`);
 eq('65d direct en livraison → Boxtal ; click & collect → rien ; site → question « Terminée » puis Boxtal', b65, [['boxtal', '', 'Lucie'], ['complete', '115400', true]]);
 
+/* ---------- 66 : « Cadeau » sur une ligne du ticket en cours (Antho 2026-12-21 : produit offert à date courte) ----------
+   Stock : Sabot, lot de 10 pièces à 1 € HT, soit 1,20 € de coût réel (TVA 20 % non récupérée). Ticket : 2 sabots offerts (prix fiche 2,50 €) + 1 sabot payé 4 € + 1 « lot de 2 » offert (4,50 € le lot), réduction 10 %.
+   CA = 4 × 0,9 = 3,60 € ; pièces sorties = 2 + 1 + 2 = 5 → reste 5 ; coût des cadeaux = 2 × 1,20 = 2,40 € chacun. Prix d'origine gardé (après réduction, à la pièce) :
+   2,50 × 0,9 = 2,25 ; 4,50 × 0,9 / 2 = 2,025. Vente en ligne : seul le cadeau est proposé à la mise à jour du site (le site a déjà déduit ce qu'il a vendu). */
+const g66 = run(`(() => {
+  const r0 = Ventes.render, t0 = U.toast, tr0 = Woo.trackSale, sales0 = Store.state.sales, st0 = Store.state.stockM, tracked = [];
+  Ventes.render = () => {}; U.toast = () => {}; Woo.trackSale = its => tracked.push(its.map(i => i.sku));
+  Store.state.sales = [];
+  Store.state.stockM = [{ id: 'p66', name: 'Sabot', variants: [{ id: 'v66', mode: 'piece', value: 1, costUnit: 1, lots: [{ id: 'l66', lotNumber: 'L1', dluo: '2027-01-10', qtyGeneral: 10, qtyEvent: 0, costUnit: 1 }] }] }];
+  const L = (o) => ({ key: 'M|p66|v66', kind: 'M', pId: 'p66', vId: 'v66', lotId: 'l66', lotLabel: 'L1', name: 'Sabot', label: '1 pièce', sku: 'SABOT', price: 2.5, qty: 1, ...o });
+  Ventes.source = 'general'; Ventes.customerName = ''; Ventes.thanksOn = false; Ventes._woo = null;
+  Ventes.cart = [L({ qty: 2 }), L({ price: 4, sku: 'PAYE' }), L({ price: 4.5, vLots: 2, sku: 'LOT2' })];
+  const out = {};
+  Ventes.toggleCartGift(0); Ventes.toggleCartGift(2);
+  out.on = [Ventes.cart[0].price, Ventes.cart[0].free, Ventes.cart[0].origPrice];
+  Ventes.toggleCartGift(0); out.off = [Ventes.cart[0].price, !!Ventes.cart[0].free, 'origPrice' in Ventes.cart[0]];
+  Ventes.toggleCartGift(0); Ventes.setCartPrice(0, '3'); out.typed = [Ventes.cart[0].price, !!Ventes.cart[0].free];
+  Ventes.setCartPrice(0, '2.5'); Ventes.toggleCartGift(0);
+  Ventes.discOn = true; Ventes.discPct = 10;
+  Ventes._finalizeSale('online', 'stripe', 'clickcollect');
+  const s = Store.state.sales[0];
+  out.total = s.total; out.disc = s.discountAmount; out.left = Store.state.stockM[0].variants[0].lots[0].qtyGeneral;
+  out.items = s.items.map(i => [i.qty, Math.round(i.price * 100) / 100, i.cost, !!i.free, i.free ? Math.round(i.origPrice * 1000) / 1000 : null]);
+  out.tracked = tracked; out.fact = Facture._lines(s).map(l => l.det.includes('Offert'));
+  Ventes.toggleItemFree(s.id, 0, false); out.back = Math.round(s.items[0].price * 100) / 100;
+  Ventes.render = r0; U.toast = t0; Woo.trackSale = tr0; Store.state.sales = sales0; Store.state.stockM = st0; Ventes.discPct = 10;
+  return out;
+})()`);
+eq('66a cadeau : prix à 0, prix d\'origine gardé', g66.on, [0, true, 2.5]);
+eq('66b re-clic : prix rétabli', g66.off, [2.5, false, false]);
+eq('66c prix tapé sur un cadeau : ce n\'est plus un cadeau', g66.typed, [3, false]);
+eq('66d total : cadeaux à 0, réduction sur le reste', [g66.total, g66.disc], [3.6, 0.4]);
+eq('66e stock déduit, cadeaux compris', g66.left, 5);
+eq('66f lignes de la vente : quantité, prix, coût, offert, prix d\'origine', g66.items, [[2, 0, 2.4, true, 2.25], [1, 3.6, 1.2, false, null], [2, 0, 2.4, true, 2.025]]);
+eq('66g commande en ligne : seuls les cadeaux partent vers la mise à jour du site', g66.tracked, [['SABOT', 'LOT2']]);
+eq('66h facture : « Offert » sur les lignes offertes', g66.fact, [true, false, true]);
+eq('66i vente passée : décocher « Offert » rend le prix', g66.back, 2.25);
+
 t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));

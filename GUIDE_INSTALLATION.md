@@ -72,6 +72,7 @@ Le plus simple : **Netlify**.
 
 - **Tableau de bord** — valeur du stock, alertes DLUO, stock bas, CA et frais CB sur 30 jours.
 - **Ventes marché** — grille tactile → panier → **CB (SumUp)** ou **Espèces**. Le stock **événement** (ou général) se décrémente, en sortant d'abord les lots à la DLUO la plus proche. Chaque vente est annulable.
+- **Cadeau** — dans le ticket en cours, le bouton **Cadeau** sous le prix d'une ligne offre le produit : prix à 0 €, stock déduit, coût de revient compté dans la marge. Re-cliquer remet le prix.
 - **Stock** — Mastication (vrac → conditionnements, lots, DLUO, transferts général ⇄ événement, **conditionnement**) et Consommables (cartons, encre, étiquettes…).
 - **Achats** — commandes fournisseurs : une saisie alimente le **coût de revient réel** (frais de port répartis), l'**historique de prix** et l'entrée en stock via *Réceptionner*. Bouton *Recommander* pour dupliquer une commande.
 - **Prix mastication** — ton calculateur : variantes (poids / lots / tailles), coefficient, marge et **profit net**.
