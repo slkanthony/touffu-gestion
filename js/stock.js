@@ -49,11 +49,14 @@ const Stock = {
           ['accessoires', '🐕', 'Accessoires (' + Store.state.catalogA.length + ')'],
           ['conso', '📦', 'Consommables (' + Store.state.consumables.length + ')'],
           ['peremptions', '⏳', 'Péremptions'],
-          ['faible', '📉', 'Faible stock']
+          ['faible', '📉', 'Faible stock'],
+          ...(window.App && App.isViewer ? [] : [['mouvements', U.icon('clock'), 'Mouvements']])
         ].map(([id, ico, label]) => ({ l: `${ico} ${label}`, on: this.tab === id, href: `#/stock/${id}`, js: `if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&event.button!==1){event.preventDefault();Stock.tab='${id}';Stock.render();}` })), { full: true, scroll: true, label: 'Stock' })}
       </div>
       <div id="stockBody"></div>`);
+    if (this.tab === 'mouvements' && window.App && App.isViewer) this.tab = 'mastication';   // noms de clients : pas pour le profil visite
     if (this.tab === 'mastication') this.renderM();
+    else if (this.tab === 'mouvements') Moves.render();
     else if (this.tab === 'conso') this.renderConso();
     else if (this.tab === 'matieres') this.renderMatieres();
     else if (this.tab === 'accessoires') this.renderAccessoires();
@@ -761,6 +764,7 @@ const Stock = {
           <button class="btn-icon" title="Dupliquer le produit (mêmes formats, sans stock ni SKU) — pour créer un autre produit à partir de celui-ci" onclick="event.preventDefault();event.stopPropagation();Stock.dupProduct('${p.id}')">📑</button>
           </span><span class="act-row">
           <button class="btn-ghost btn-sm" title="Modifier le produit" onclick="event.preventDefault();event.stopPropagation();Stock.editProduct('${p.id}')">Modifier</button>
+          ${window.App && App.isViewer ? '' : `<button class="btn-icon" title="Historique des mouvements de ce produit" aria-label="Historique des mouvements" onclick="event.preventDefault();event.stopPropagation();Moves.product('${p.id}')">${U.icon('clock')}</button>`}
           <button class="btn-icon" title="Supprimer le produit" onclick="event.preventDefault();event.stopPropagation();Stock.delProduct('${p.id}')">🗑️</button>
         </span></span>
       </summary>

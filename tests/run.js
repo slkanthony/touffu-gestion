@@ -28,7 +28,7 @@ const sandbox = {
 sandbox.document.readyState = 'complete';
 sandbox.window = sandbox; sandbox.globalThis = sandbox;
 const ctx = vm.createContext(sandbox);
-const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe', 'promos', 'push'];
+const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'mouvements', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe', 'promos', 'push'];
 FILES.forEach(f => { const p = path.join(root, 'js', f + '.js'); vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: 'js/' + f + '.js' }); });
 const run = code => vm.runInContext(code, ctx);
 run(`Store.__save = Store.save;`);   // le vrai enregistrement, remis en place pour les cas « deux appareils »
@@ -103,6 +103,60 @@ eq('0h le champ affiche le nom du stock', run(`Todo._prodName({ productId: 'sp' 
 eq('0i copie d’une tâche', run(`Todo._copy({ id: 't1', ts: 1, by: 'a@x.fr', title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', status: 'done', doneAt: 5, doneBy: 'b@x.fr', upd: 5, updBy: 'b@x.fr' })`),
   { title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', status: 'todo' });
 eq('0g prénom deviné depuis l’adresse', run(`Team.guessName('clemence.dupont@exemple.fr')`), 'Clemence');
+
+/* ══════════ 66. HISTORIQUE DES MOUVEMENTS DE STOCK (mouvements.js, Antho 2026-12-21) ══════════
+   Oreille 100G, lot A : box 20, événement 5 ; lot B : box 4. Chaque action doit laisser une ligne juste (quantité, reste, origine). */
+reset();
+run(`Store.state.stockM = [{ id: 'mp', name: 'Oreille', meatType: 'Boeuf', variants: [{ id: 'mv', mode: 'gram', value: 100, sku: 'ORE-100', costUnit: 1, lots: [
+    { id: 'mA', lotNumber: 'A1', dluo: '2027-03-01', qtyGeneral: 20, qtyEvent: 5 }, { id: 'mB', lotNumber: 'B1', dluo: '2027-06-01', qtyGeneral: 4, qtyEvent: 0 }] }] }];
+  localStorage.removeItem(Moves.LS); Moves._pend = []; Moves._seen = new Map(); Moves._last = null; Moves.rebase();
+  __m = () => Moves.take().map(r => [r.lot, r.dg, r.de, r.ag, r.ae, r.reste, r.src]);
+  __sale = (s, lines, src) => { const x = Object.assign({ id: U.uid(), ts: Date.now(), items: [], total: 0, undoOps: [] }, s); Ventes._deductSale(x, lines, src); Store.state.sales.unshift(x); Store.log('vente', 'Sortie 12,50 € — 3× Oreille', { type: 'sale', data: { saleId: x.id } }); return x; };
+  __l = q => [{ kind: 'M', pId: 'mp', vId: 'mv', name: 'Oreille', label: '100G', qty: q, price: 1 }];
+  __A = () => Store.state.stockM[0].variants[0].lots[0];`);
+eq('66a rien n\'a bougé : rien de noté', run(`Store.log('stock', 'Produit modifié'); __m()`), []);
+/* Commande du site, 3 pièces dans la box : 20 − 3 = 17 ; reste variante 17 + 5 + 4 = 26 */
+run(`__s1 = __sale({ channel: 'online', source: 'general', wooOrder: '115400', customerName: 'Léa' }, __l(3), 'general')`);
+eq('66b commande du site : −3 box, lot A', run(`Moves._pend.map(r => [r.txt, r.sale_id === __s1.id, r.viande, r.variante, r.sku])`), [['Commande du site n° 115400 · Léa', true, 'Boeuf', run(`Pricing.labelVariant(Store.state.stockM[0].variants[0])`), 'ORE-100']]);
+eq('66b quantités et reste', run(`__m()`), [['A1', -3, 0, 17, 5, 26, 'site']]);
+/* Événement, 7 pièces : 5 du stock événement, puis 2 de la box → une seule ligne pour le lot */
+run(`__sale({ channel: 'direct', source: 'event', eventName: 'Marché de Noël' }, __l(7), 'event')`);
+eq('66c événement : −2 box, −5 événement', run(`__m()`), [['A1', -2, -5, 15, 0, 19, 'evenement']]);
+/* Transfert 6 box → événement */
+run(`__A().qtyGeneral -= 6; __A().qtyEvent += 6; Store.log('transfert', 'Transfert 6', { type: 'lotTransfer', data: { pId: 'mp', vId: 'mv', lId: 'mA', n: 6, dir: 'ge' } });`);
+eq('66d transfert : −6 box, +6 événement, total inchangé', run(`__m()`), [['A1', -6, 6, 9, 6, 19, 'transfert']]);
+/* Inventaire : lot A compté 8 (au lieu de 9), lot B vidé puis retiré */
+run(`__A().qtyGeneral = 8; Store.state.stockM[0].variants[0].lots.pop(); Store.log('inventaire', 'Inventaire box', null);`);
+eq('66e inventaire : écart −1, lot B retiré −4', run(`__m()`), [['A1', -1, 0, 8, 6, 14, 'inventaire'], ['B1', -4, 0, 0, 0, 14, 'inventaire']]);
+/* Annulation de la commande du site : +3 */
+run(`__s1.undoOps.forEach(o => Ventes.applyUndoOp(o)); __s1.cancelled = true; Store.log('vente', 'Sortie annulée — 12,50 € du 21/12/26');`);
+eq('66f annulation, sans montant dans le texte', run(`Moves._pend.map(r => r.txt)`), ['Sortie annulée du 21/12/26']);
+eq('66f stock remis : +3', run(`__m()`), [['A1', 3, 0, 11, 6, 17, 'annulation']]);
+eq('66g ventes déjà notées par le suivi : pas relues une 2e fois', run(`Moves.past().length`), 0);
+/* Données reçues d'un autre appareil : la photo suit, rien n'est noté ici */
+run(`__A().qtyGeneral = 50; Moves.rebase(); Store.log('stock', 'x');`);
+eq('66h autre appareil : rien de noté', run(`__m()`), []);
+/* Mouvement enregistré sans entrée de journal : noté quand même */
+run(`Moves._last = null; __A().qtyGeneral = 48; Moves.onSave(['stockM']);`);
+eq('66i sans journal : correction −2', run(`__m()`), [['A1', -2, 0, 48, 6, 54, 'correction']]);
+
+/* Avant le suivi : vente de 4 dont 1 manquante, transfert et correction relus ; article « à traiter » signalé non déduit */
+run(`Store.state.sales = [
+    { id: 'o1', ts: 1000, channel: 'online', wooOrder: '9', items: [{ kind: 'M', pId: 'mp', vId: 'mv', name: 'Oreille', qty: 4, missing: 1 }], undoOps: [{ kind: 'M', pId: 'mp', vId: 'mv', lId: 'mA', field: 'qtyGeneral', qty: 2, lotMeta: { lotNumber: 'A1' } }, { kind: 'M', pId: 'mp', vId: 'mv', lId: 'mA', field: 'qtyEvent', qty: 1, lotMeta: { lotNumber: 'A1' } }] },
+    { id: 'o2', ts: 900, source: 'event', fromImport: true, eventName: 'Foire', items: [{ kind: 'M', pId: 'mp', vId: 'mv', name: 'Oreille', qty: 2, deducted: false, todo: 'open' }], undoOps: [] },
+    { id: 'o3', ts: 800, historical: true, items: [{ kind: 'M', pId: 'mp', vId: 'mv', qty: 9, missing: 9 }], undoOps: [] }];
+  Store.state.journal = [{ id: 'j1', ts: 700, action: 'transfert', label: 'T', undo: { type: 'lotTransfer', data: { pId: 'mp', vId: 'mv', lId: 'mA', n: 5, dir: 'eg' } } },
+    { id: 'j2', ts: 600, action: 'ajustement', label: 'Oreille / 100G lot A1 : gén. 1 010 → 1 002,5', undo: { type: 'setQty', data: { pId: 'mp', vId: 'mv', lId: 'mA', field: 'qtyGeneral', before: 1010 } } },
+    { id: 'j3', ts: 650, mv: 1, action: 'transfert', label: 'déjà suivi', undo: { type: 'lotTransfer', data: { pId: 'mp', vId: 'mv', lId: 'mA', n: 5, dir: 'eg' } } }];`);
+eq('66j passé relu', run(`Moves.past().sort((a, b) => b.ts - a.ts || (a.miss || 0) - (b.miss || 0)).map(r => [r.src, r.dg, r.de, r.miss || 0])`),
+  [['site', -2, -1, 0], ['site', 0, 0, 1], ['evenement', 0, 0, 2], ['transfert', 5, -5, 0], ['correction', -7.5, 0, 0]]);
+/* Filtres : viande, grammage, origine par la recherche, période */
+run(`Moves.f.per = 'all'; __n = o => { const f = Object.assign({}, Moves.f); Object.assign(Moves.f, o); const n = Moves.filtered().length; Moves.f = f; return n; };`);
+eq('66k filtres : tout, boeuf, porc, autre grammage, n° de commande, lot, 7 jours', run(`[__n({}), __n({ meat: 'Boeuf' }), __n({ meat: 'Porc' }), __n({ variants: ['250G'] }), __n({ q: '9' }), __n({ q: 'A1' }), __n({ per: '7' })]`), [5, 5, 0, 0, 2, 3, 0]);
+run(`Store.state.baskets = [{ id: 'b', ts: 1, name: 'Zoé', woo: { id: 7, number: '7' }, items: [{ kind: 'M', pId: 'mp', vId: 'mv', qty: 2 }] }, { id: 'c', woo: { id: 8, cancelled: true }, items: [{ kind: 'M', pId: 'mp', vId: 'mv', qty: 2 }] }, { id: 'd', items: [{ kind: 'M', pId: 'mp', vId: 'mv', qty: 2 }] }];`);
+eq('66l commandes du site en attente : seulement les vraies', run(`Moves.waiting().map(r => [r.nom, r.q, r.txt])`), [['Oreille', 2, 'Commande du site n° 7 · Zoé']]);
+/* Enregistrement : accepté → gardé ; refusé (droits) → oublié ; pas encore parti → en attente */
+eq('66m rangement', run(`(() => { Moves._pend = []; localStorage.removeItem(Moves.LS); Moves.done([{ id: '1', kind: 'M' }, { id: '2', kind: 'A' }, { id: '3', kind: 'C' }], ['stockM'], ['catalogA']); const r = [Moves.box().map(x => x.id), Moves._pend.map(x => x.id)]; Moves._pend = []; localStorage.removeItem(Moves.LS); Moves._base = null; return r; })()`), [['1'], ['3']]);
 
 /* ══════════ 1. PRIX D'UNE VARIANTE (mastication) ══════════ */
 /* Achat 10 € HT/kg, TVA d'achat 10 %, non assujetti → coût réel 11 €/kg. Variante 100 g + sachet 0,10 + étiquette 0,05.
@@ -749,10 +803,11 @@ eq('39i note de rentabilité', run(`[1.4, 2, 5, 12].map(k => Math.round(Paniers.
 /* ══════════ 6. DEUX APPAREILS : numéros de version, rien n'est écrasé ══════════ */
 /* Fausse base qui applique les mêmes règles que la fonction SQL app_state_put_many (voir supabase_versions_2026-11-16.sql). */
 function fakeDb() {
-  const rows = {}, log = { selects: [], puts: [] };
+  const rows = {}, log = { selects: [], puts: [] }; let moves = null;   // moves : table des mouvements de stock (null = pas encore créée)
   const put = (k, data) => { rows[k] = { data: JSON.parse(JSON.stringify(data)), rev: rows[k] ? rows[k].rev + 1 : 1 }; return rows[k].rev; };
   const sb = {
-    from() {
+    from(t) {
+      if (t === 'stock_mouvements') return { async upsert(l) { if (!moves) return { error: { code: 'PGRST205' } }; l.forEach(r => { if (!moves.some(x => x.id === r.id)) moves.push(r); }); return { error: null }; } };
       return {
         async upsert(row) { log.puts.push('direct:' + row.key); put(row.key, row.data); return { error: null }; },
         select(cols) {
@@ -775,7 +830,7 @@ function fakeDb() {
       return { data: { ok: true, revs, denied: [] }, error: null };
     }
   };
-  return { rows, log, sb, put };
+  return { rows, log, sb, put, moves: () => moves, createMoves() { moves = []; } };
 }
 async function twoDevices() {
   reset();
@@ -807,6 +862,7 @@ async function twoDevices() {
   eq('6d … vente écrite', db.rows.sales.data.length, 1);
   eq('6d … numéro du stock avancé', run(`Store._rev.stockM`), 3);
   eq('6d … rien en attente', run(`Store._dirty.size`), 0);
+  eq('6d … mouvement −1 gardé une fois le stock écrit', run(`Moves.box().map(r => [r.dg, r.ag])`), [[-1, 6]]);
 
   /* CONFLIT : pendant ce temps, l'autre appareil a enregistré une vente (v2). Ici on vend aussi (v3, stock 6 → 5) sans avoir rechargé.
      Avant : la liste des ventes d'ici écrasait v2. Maintenant : RIEN n'est écrit (ni la vente, ni le stock), l'écran reprend la version à jour. */
@@ -818,7 +874,13 @@ async function twoDevices() {
   eq('6e conflit : l\'écran reprend les ventes à jour', run(`Store.state.sales.map(x => x.id)`), ['v1', 'v2']);
   eq('6e conflit : l\'écran reprend le stock à jour', run(`Store.state.stockM[0].variants[0].lots[0].qtyGeneral`), 6);
   eq('6e conflit : message affiché', sandbox.__alerts.length, 1);
+  eq('6e conflit : aucun faux mouvement noté', run(`[Moves.box().length, Moves._pend.length]`), [1, 0]);
   eq('6e conflit : rien en attente', run(`Store._dirty.size`), 0);
+
+  /* Mouvements : table pas encore créée → gardés sur l'appareil ; dès qu'elle existe, ils partent (une seule fois). */
+  eq('6e table des mouvements absente : signalé', run(`Moves.noTable`), true);
+  db.createMoves(); await run(`Moves.send()`); await run(`Moves.send()`);
+  eq('6e table créée : le mouvement en attente est parti', [db.moves().map(r => [r.dg, r.ag, typeof r.ts]), run(`Moves.box().length`)], [[[-1, 6, 'string']], 0]);
 
   /* Après le rechargement, refaire l'action fonctionne. */
   run(`Store.state.stockM[0].variants[0].lots[0].qtyGeneral = 5; Store.state.sales.push({ id: 'v3', ts: 3, items: [] }); Store.save('stockM', 'sales');`);

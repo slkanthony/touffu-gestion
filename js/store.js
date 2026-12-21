@@ -142,6 +142,7 @@ const Store = {
       }
     }
     this.state = this.merge(parsed);
+    this._mvRebase();
     setTimeout(() => { try { this._afterInventoryMigration(); } catch (e) { console.error(e); } }, 0);
   },
 
@@ -224,6 +225,7 @@ const Store = {
     if (role === 'team') delete obj.bank;   // soldes bancaires : admin seulement (la base ne bloque la lecture qu'après le SQL de supabase_schema.sql)
     if (isViewer) { delete obj.baskets; delete obj.purchases; delete obj.receptions; delete obj.bank; }   // paniers en attente = noms de clientes ; achats = comptabilité : jamais pour un visiteur
     this.state = this.merge(obj);
+    this._mvRebase();
     if ((full || gotJournal) && this._unvault(this.state.journal, this._vault) && !this._vaultMig) { this._vaultMig = true; setTimeout(() => this.save('journal'), 0); }   // une fois : sort du journal les copies d'achats / de banque déjà enregistrées
     if (this.isAdmin() && typeof Visite !== 'undefined' && this.state.meta.viewerVer !== Visite.VER) setTimeout(() => { try { Visite.publishAll(); } catch (e) { console.error(e); } }, 1500);   // copie nettoyée du compte visite : première publication (ou règles changées)
     if (!isViewer && role !== 'team') setTimeout(() => { try { if (typeof Achats !== 'undefined') Achats.syncReceptions(); } catch (e) { console.error(e); } }, 0);   // admin : reprend ce que l'équipe a coché / saisi et met la copie sans prix à jour
@@ -549,6 +551,7 @@ const Store = {
       if (this._dirty.has(k) || this._flushing) { this._pendingReload = true; return; }   // changements en attente ici : rechargement après
       this.state[k] = it.data; this._rev[k] = it.rev; changed = true;
     });
+    if (changed) this._mvRebase();
     // Réaffichage SANS enregistrement : ce que l'affichage recalcule (prix recopiés…) a déjà été enregistré par l'autre onglet — sinon les onglets se relancent sans fin
     if (changed) { clearTimeout(this._adoptT); this._adoptT = setTimeout(() => { if (this._modalOpen()) return; this._quiet = true; try { window.App?.rerender?.(); } finally { this._quiet = false; } }, 60); }
   },
@@ -608,6 +611,9 @@ const Store = {
     }, 1200);
   },
 
+  /* Mouvements de stock (mouvements.js) : données venues d'ailleurs → nouvelle photo des quantités, rien n'est noté. */
+  _mvRebase() { if (typeof Moves !== 'undefined') try { Moves.rebase(); } catch (e) { console.error(e); } },
+
   /* ---------- sauvegarde ---------- */
   /* Domaines qu'un compte « équipe » a le droit d'enregistrer (stock + journal). */
   TEAM_DOMAINS: ['stockM', 'materials', 'consumables', 'journal', 'meta', 'clients', 'baskets', 'receptions', 'team', 'todos', 'labels', 'inventory'],   // inventory (2026-12-10) : règle RLS dans supabase_equipe_inventaire_2026-12-10.sql
@@ -632,6 +638,7 @@ const Store = {
     }
     if (domains.includes('purchases') && window.App && !window.App.isTeam && !window.App.isViewer) setTimeout(() => { try { if (typeof Achats !== 'undefined') Achats.syncReceptions(); } catch (e) { console.error(e); } }, 0);   // toute modification d'achat : la copie « Réception » de l'équipe suit
     domains.forEach(d => this._dirty.add(d));
+    if (typeof Moves !== 'undefined') Moves.onSave(domains);   // historique des mouvements de stock
     if (this.remote && this._dirty.has('journal') && this.isAdmin()) this._dirty.add('journalAdmin');
     if (this.remote && this.isAdmin() && typeof Visite !== 'undefined') Visite.keysFor(domains).forEach(k => this._dirty.add(k));   // la copie nettoyée du compte visite suit chaque enregistrement (voir visite.js)   // le coffre part avec le journal (voir _wire)
     this._saveSeq++;
@@ -648,6 +655,7 @@ const Store = {
     if (this._flushing) { clearTimeout(this._saveT); this._saveT = setTimeout(() => this.flush(), 300); return; }
     const rank = k => k === 'journalAdmin' ? 0 : (typeof Visite !== 'undefined' && Visite.isKey(k)) ? 2 : 1;   // 1 = vraie donnée ; 0 et 2 = copies calculées (coffre du journal, copie « visite »)
     const dirty = [...this._dirty].sort((a, b) => rank(a) - rank(b)); this._dirty.clear();
+    const mv = typeof Moves !== 'undefined' ? Moves.take() : [];   // mouvements de stock de cet enregistrement : gardés seulement s'il est accepté
     if (this.remote) {
       this._flushing = true;
       /* UN SEUL envoi pour toutes les clés, « tout ou rien » (2026-11-16, fonction SQL app_state_put_many) : chaque vraie donnée part avec le numéro de
@@ -693,6 +701,7 @@ const Store = {
         // Faux conflit : la base contient exactement ce que CET onglet a envoyé en dernier (réponse perdue / numéro pas à jour) → on renvoie, sans alerte
         this._selfRetry = (this._selfRetry || 0) + 1;
         items.forEach(it => this._dirty.add(it.key));
+        if (mv.length) Moves.giveBack(mv);
         clearTimeout(this._saveT); this._saveT = setTimeout(() => this.flush(), 50);
         return;
       }
@@ -700,6 +709,7 @@ const Store = {
       this._selfRetry = 0;
       try { if (typeof Visite !== 'undefined') Visite.afterFlush(sent, wireErr); } catch (e) { console.error(e); }
       retry.forEach(d => this._dirty.add(d));
+      if (mv.length) Moves.done(mv, sent, denied);
       if (retry.length) { this._netRetry = (this._netRetry || 0) + 1; if (this._netRetry <= 5) { clearTimeout(this._saveT); this._saveT = setTimeout(() => this.flush(), 3000 * this._netRetry); } } else this._netRetry = 0;
       if (!retry.length) this._justSynced = Date.now();
       this._tellTabs(sent.filter(k => rank(k) === 1));   // les autres onglets reprennent cette version tout de suite
@@ -709,6 +719,7 @@ const Store = {
       }
     } else {
       localStorage.setItem('touffu_state', JSON.stringify(this.state));
+      if (mv.length) Moves.done(mv, dirty);
       this.updateSyncBadge('✓ enregistré (local)');
     }
   },
@@ -758,6 +769,7 @@ const Store = {
     if (action !== 'annulation' && action !== 'refaire' && typeof Params !== 'undefined') Params._redo = [];   // une nouvelle action vide la pile « refaire »
     const entry = { id: U.uid(), ts: Date.now(), action, label, undo: undo || null, user: this.session?.user?.email || '' };
     this.state.journal.unshift(entry);
+    if (typeof Moves !== 'undefined') try { Moves.onLog(entry); } catch (e) { console.error(e); }   // ce qui vient de bouger dans le stock est noté avec cette raison
     if (this.state.journal.length > 600) this.state.journal.length = 600;
     this.save('journal');
     return entry;
