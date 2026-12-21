@@ -498,7 +498,7 @@ const Ventes = {
     const { lots, shortest } = this._shortestLot(c);
     if (!lots.length) return '<span class="warn-txt">aucun lot en stock</span>';
     const lab = l => (l.lotNumber || 'sans n°') + (l.dluo ? ' · ' + U.frDate(l.dluo) : ' · sans DLUO') + ' · dispo ' + U.qty(this.lotQtyS(l, c.src)) + (l === shortest ? ' · ⭐ DLUO la plus courte' : '');
-    return `<select onchange="Ventes.setCartLot(${i},this.value)" style="min-width:220px;"><option value="">⚠ Choisir le lot…</option>${lots.map(l => `<option value="${l.id}" ${c.lotId === l.id ? 'selected' : ''}>${U.esc(lab(l))}</option>`).join('')}</select>`;
+    return `<select onchange="Ventes.setCartLot(${i},this.value)" style="min-width:min(220px,100%);max-width:100%;"><option value="">⚠ Choisir le lot…</option>${lots.map(l => `<option value="${l.id}" ${c.lotId === l.id ? 'selected' : ''}>${U.esc(lab(l))}</option>`).join('')}</select>`;
   },
   setCartLot(i, lotId) {
     const c = this.cart[i]; if (!c) return;
@@ -517,6 +517,20 @@ const Ventes = {
     } else apply();
   },
 
+  /* Cadeau (Antho 2026-12-21 : produit à date courte offert) : la ligne passe à 0 €, le stock est déduit comme une vente et le coût reste compté.
+     Mêmes champs que « Offert » sur une vente passée (free / origPrice, voir toggleItemFree). */
+  toggleCartGift(i) {
+    const c = this.cart[i]; if (!c || c.kind === 'C') return;
+    if (c.free) { c.price = U.num(c.origPrice); delete c.free; delete c.origPrice; }
+    else { c.origPrice = U.num(c.price); c.price = 0; c.free = true; }
+    this.render();
+  },
+  setCartPrice(i, val) {
+    const c = this.cart[i]; if (!c) return;
+    c.price = U.num(val);
+    if (c.free && c.price > 0) { delete c.free; delete c.origPrice; }
+    this.render();
+  },
   _balApplied(total) {   // > 0 : avoir déduit ; < 0 : dette réglée (ajoutée au ticket)
     const b = Clients.balanceOf(this.customerName);
     if (!this.balOn || !b) return 0;
@@ -536,9 +550,9 @@ const Ventes = {
         <tbody>${this.cart.map((c, i) => `<tr>
           <td class="col-name"><b>${U.esc(c.name)}</b> <span class="muted">${U.esc(c.label)}</span>${c.det && c.det.length ? `<div class="muted" style="font-size:.8rem;">${c.det.map(U.esc).join(' · ')}</div>` : ''}${c.kind === 'C' ? this._consoDimsTxt(c.pId) + ' <span class="badge info">conso</span>' : ''}${c.src && c.src !== this.source ? ` <span class="badge warn" title="Cette ligne sera déduite d'un autre stock que le reste du ticket">stock ${c.src === 'event' ? 'événement' : 'général'}</span>` : ''}${U.num(c.vLots) >= 2 ? ` <span class="badge info">lot de ${c.vLots} · ${U.qty(c.qty * c.vLots)} pièces</span>` : ''}</td>
           ${(() => { const lp = this._lotParts(c.lotLabel); return `<td>${c.needLot ? this._lotPicker(c, i) : (lp.lots ? lp.lots : '—')}</td><td>${lp.dluos || '—'}</td>`; })()}
-          <td class="num"><input type="number" step="0.01" value="${c.price.toFixed(2)}" style="width:80px;" onchange="Ventes.cart[${i}].price=U.num(this.value);Ventes.render()"></td>
+          <td class="num"><input type="number" step="0.01" value="${c.price.toFixed(2)}" style="width:80px;" onchange="Ventes.setCartPrice(${i},this.value)">${c.kind === 'C' ? '' : `<div class="tk-gift"><button type="button" class="badge woo-link ${c.free ? 'ok' : 'info'}" aria-pressed="${!!c.free}" title="${c.free ? 'Cliquer pour remettre le prix' : 'Offrir ce produit : prix à 0 €, le stock est quand même déduit'}" onclick="Ventes.toggleCartGift(${i})">🎁 ${c.free ? 'Offert' : 'Cadeau'}</button></div>`}</td>
           <td class="num"><input type="number" step="1" min="1" value="${c.qty}" style="width:74px;" onchange="Ventes.cart[${i}].qty=Math.max(1,Math.round(U.num(this.value)));Ventes.render()"></td>
-          <td class="num"><b>${U.eur(c.price * c.qty)}</b></td>
+          <td class="num"><b>${U.eur(c.price * c.qty)}</b>${c.free && U.num(c.origPrice) > 0 ? `<br><s class="muted" title="Valeur du cadeau">${U.eur(c.origPrice * c.qty)}</s>` : ''}</td>
           <td><button class="btn-icon" onclick="Ventes.cart.splice(${i},1);Ventes.render()">🗑️</button></td></tr>`).join('')}</tbody>
         <tfoot>${this.discOn ? `<tr><th colspan="5">Sous-total</th><th class="num">${U.eur(gross)}</th><th></th></tr><tr><th colspan="5">Réduction (${U.qty(pct)} %)</th><th class="num">− ${U.eur(disc)}</th><th></th></tr>` : ''}<tr><th colspan="5">Total</th><th class="num">${U.eur(total)}</th><th></th></tr>${ba ? `<tr><th colspan="5">${ba > 0 ? 'Avoir déduit' : 'Solde à régler'}</th><th class="num">${ba > 0 ? '−' : '+'} ${U.eur(Math.abs(ba))}</th><th></th></tr><tr><th colspan="5">À payer</th><th class="num">${U.eur(total - ba)}</th><th></th></tr>` : ''}</tfoot></table></div>
       <div class="fg mt" style="max-width:420px;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" ${this.discOn ? 'checked' : ''} onchange="Ventes.discOn=this.checked;Ventes.render()"> 🏷️ Réduction sur la commande (client partenaire…)</label>
@@ -611,7 +625,7 @@ const Ventes = {
     const sale = { id: U.uid(), ts: Date.now(), source: this.source, channel, payment, delivery, customerName: (this.customerName || '').trim(), ...(this._devisNo ? { devisNo: this._devisNo } : {}), ...(this._basketId ? { fromBasket: true, origin: channel === 'online' ? 'online' : 'direct' } : {}), ...(this._pro ? { pro: true } : {}), items: [], total: 0, cancelled: false, undoOps: [] };
     // Réduction : appliquée sur le prix de chaque article (les stats et le CA restent justes)
     const pct = this.discOn ? Math.min(100, Math.max(0, U.num(this.discPct))) : 0;
-    let lines = pct > 0 ? this.cart.map(c => c.kind === 'C' ? c : { ...c, price: U.num(c.price) * (1 - pct / 100) }) : this.cart;
+    let lines = pct > 0 ? this.cart.map(c => c.kind === 'C' ? c : { ...c, price: U.num(c.price) * (1 - pct / 100), ...(c.free ? { origPrice: U.num(c.origPrice) * (1 - pct / 100) } : {}) }) : this.cart;
     // Carte de remerciement (case cochée par défaut) : 1 carte = 1 ligne consommable, coût compté même si le stock est à 0 (alerte pour recommander)
     const thanks = this.thanksOn ? this._thanksConso() : null;
     if (thanks && !lines.some(c => c.kind === 'C' && c.pId === thanks.id)) lines = lines.concat([{ key: 'C|' + thanks.id, kind: 'C', pId: thanks.id, vId: '', lotId: '', lotLabel: '', name: thanks.name, label: (!thanks.unit || thanks.unit === 'pc') ? 'PCS' : thanks.unit, sku: '', price: 0, qty: 1 }]);
@@ -636,7 +650,9 @@ const Ventes = {
     Store.state.sales.unshift(sale);
     const entry = Store.log('vente', `Sortie ${U.eur(sale.total)} — ${sale.items.map(i => U.qty(i.qty) + '× ' + i.name).join(', ')}`, { type: 'sale', data: { saleId: sale.id } });
     Store.save('sales', 'stockM', 'catalogA', 'consumables');
-    if (channel !== 'online' && typeof Woo !== 'undefined') Woo.trackSale(sale.items);
+    // Vente en ligne : le site a déjà déduit ce qu'il a vendu, mais pas les cadeaux ajoutés ici
+    const toSync = channel !== 'online' ? sale.items : sale.items.filter(i => i.free);
+    if (toSync.length && typeof Woo !== 'undefined') Woo.trackSale(toSync);
     this.cart = [];
     this.customerName = '';
     this.discOn = false; this.discCode = ''; this._discFor = ''; this._discAuto = false; this.balOn = true; this._devisNo = ''; this._pro = false; this.thanksOn = true;
@@ -675,7 +691,7 @@ const Ventes = {
       let lineCost = 0;
       if (c.kind === 'M' && U.num(c.vLots) >= 2) {
         // Vente manuelle d'une variante « lot » sans stock propre : qty = nb de lots → pièces.
-        c = { ...c, pack: U.num(c.vLots), packs: U.num(c.qty), qty: U.num(c.qty) * U.num(c.vLots), price: U.num(c.price) / U.num(c.vLots) };
+        c = { ...c, pack: U.num(c.vLots), packs: U.num(c.qty), qty: U.num(c.qty) * U.num(c.vLots), price: U.num(c.price) / U.num(c.vLots), ...(c.free ? { origPrice: U.num(c.origPrice) / U.num(c.vLots) } : {}) };
       }
       if (c.kind === 'M') {
         const p = Store.state.stockM.find(x => x.id === c.pId);
@@ -720,7 +736,7 @@ const Ventes = {
           if (c.qty - take > 0) shortfalls.push({ name: c.name, label: c.label, sold: c.qty, missing: c.qty - take, src: source });
         }
       }
-      sale.items.push({ kind: c.kind, pId: c.pId, vId: c.vId, name: c.name, label: c.label, sku: c.sku, lotLabel: c.lotLabel, qty: c.qty, price: c.price, cost: lineCost, ...(c.det && c.det.length ? { det: c.det } : {}), ...(c.auto ? { auto: c.auto } : {}), ...(missing > 0 ? { missing } : {}), ...(fromGen > 0 ? { fromGeneral: fromGen } : {}), ...(U.num(c.pack) >= 2 ? { pack: U.num(c.pack), packs: U.num(c.packs) } : {}) });
+      sale.items.push({ kind: c.kind, pId: c.pId, vId: c.vId, name: c.name, label: c.label, sku: c.sku, lotLabel: c.lotLabel, qty: c.qty, price: c.price, cost: lineCost, ...(c.free ? { free: true, origPrice: U.num(c.origPrice) } : {}), ...(c.det && c.det.length ? { det: c.det } : {}), ...(c.auto ? { auto: c.auto } : {}), ...(missing > 0 ? { missing } : {}), ...(fromGen > 0 ? { fromGeneral: fromGen } : {}), ...(U.num(c.pack) >= 2 ? { pack: U.num(c.pack), packs: U.num(c.packs) } : {}) });
       sale.total += c.price * c.qty;
     }
     touched.forEach(v => { v.lots = v.lots.filter(l => U.num(l.qtyGeneral) > 0 || U.num(l.qtyEvent) > 0); });
@@ -954,7 +970,7 @@ const Ventes = {
     const snap = Store.snapshot('sales', s);
     const f = (1 - nw / 100) / (1 - old / 100);
     const gross = s.items.reduce((a, i) => a + (i.kind === 'C' ? 0 : U.num(i.price) * U.num(i.qty)), 0) / (1 - old / 100);
-    s.items.forEach(i => { if (i.kind !== 'C') i.price = U.num(i.price) * f; });
+    s.items.forEach(i => { if (i.kind !== 'C') { i.price = U.num(i.price) * f; if (i.free) i.origPrice = U.num(i.origPrice) * f; } });
     s.total = Math.round(s.items.reduce((a, i) => a + U.num(i.price) * U.num(i.qty), 0) * 100) / 100;
     if (nw > 0) { s.discountPct = nw; s.discountAmount = Math.round((gross - s.total) * 100) / 100; }
     else { delete s.discountPct; delete s.discountAmount; }
@@ -1488,7 +1504,7 @@ const Ventes = {
           ${this._isRealEvent(s) ? field('Frais en espèces', `<input type="checkbox" ${s.eventFeeCash ? 'checked' : ''} title="Coché : stand, repas et déplacement payés en liquide (ne sortent pas de la banque)" onchange="Ventes.setEventFeeCash('${s.id}',this.checked)">`) : ''}
         </div></td></tr>`;
       const items = s.items.map((i, ix) => `<tr class="sale-open hist-item ${s.cancelled ? 'dim' : ''}">
-        <td class="col-name hi-name" style="text-align:left;"><b>${U.esc(i.name)}</b>${i.kind === 'C' ? this._consoDimsTxt(i.pId) : ''}${U.num(i.pack) >= 2 ? ` <span class="badge info">${U.qty(i.packs)} lot${i.packs > 1 ? 's' : ''} de ${i.pack}</span>` : ''}</td>
+        <td class="col-name hi-name" style="text-align:left;"><b>${U.esc(i.name)}</b>${i.kind === 'C' ? this._consoDimsTxt(i.pId) : ''}${U.num(i.pack) >= 2 ? ` <span class="badge info">${U.qty(i.packs)} lot${i.packs > 1 ? 's' : ''} de ${i.pack}</span>` : ''}${i.free ? ' <span class="badge ok">🎁 Offert</span>' : ''}</td>
         <td class="hi-var" data-l="Variante">${i.label ? U.esc(i.label) : '—'}</td>
         <td class="hi-sku" data-l="SKU">${i.sku ? `<span class="tag">${U.esc(i.sku)}</span>` : '—'}</td>
         <td class="hi-lot" data-l="Lot / DLUO">${i.todo === 'open' ? `<span class="badge warn">🧩 à traiter</span>` : i.deducted === false ? `<span class="badge info">${i.todo === 'caOnly' ? '💶 CA seul' : '✔ fait à la main'}</span>` : i.lotLabel ? `<span class="tag">${U.esc(i.lotLabel)}</span>` : '—'}</td>

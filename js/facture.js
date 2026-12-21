@@ -24,7 +24,7 @@ const Facture = {
   _lines(s) {
     const L = (s.items || []).filter(i => !i.auto && !(i.kind === 'C' && !U.num(i.price)) && U.num(i.qty) > 0).map(i => {
       const pk = U.num(i.pack) >= 2 ? U.num(i.pack) : 0;
-      return { name: i.name, label: pk ? ('Lot de ' + pk + (i.label ? ' · ' + i.label : '')) : (i.kind === 'A' ? '' : (i.label || '')), det: i.det || [], qty: pk ? (U.num(i.packs) || U.num(i.qty) / pk) : U.num(i.qty), price: pk ? U.num(i.price) * pk : U.num(i.price) };
+      return { name: i.name, label: pk ? ('Lot de ' + pk + (i.label ? ' · ' + i.label : '')) : (i.kind === 'A' ? '' : (i.label || '')), det: (i.det || []).concat(i.free ? ['Offert'] : []), qty: pk ? (U.num(i.packs) || U.num(i.qty) / pk) : U.num(i.qty), price: pk ? U.num(i.price) * pk : U.num(i.price) };
     });
     if (s.delivery === 'livraison' && s.shippingChargedToCustomer && U.num(s.shippingFeeCollected) > 0) L.push({ name: 'Frais de livraison', label: '', det: [], qty: 1, price: U.num(s.shippingFeeCollected) });
     if (U.num(s.balanceApplied) < 0) L.push({ name: 'Solde antérieur réglé', label: '', det: [], qty: 1, price: -U.num(s.balanceApplied) });
