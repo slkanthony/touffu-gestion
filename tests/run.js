@@ -1852,6 +1852,31 @@ async function t61() {
 /* ══════════ 62. PANIER SUR MESURE : RÉPONSES DU QUESTIONNAIRE → FICHE DU CHIEN (2026-12-17) ══════════
    À l'arrivée d'une commande du site, les réponses (race, date de naissance, poids, allergies, destruction, poils…) remplissent
    les cases VIDES du chien du client (jamais écrasées). Chien choisi : même nom, sinon même race, sinon le seul chien, sinon un nouveau chien. */
+/* ---------- 67 : suivi Boxtal d'une commande, lu par le site (2026-12-22) ---------- */
+async function t67() {
+  sandbox.__env = [{ ref: '78976718', colis: [{ ref: '78976718', url: 'https://suivi.test/78976718', etapes: [
+    { date: '2026-12-21T00:00:00', label: 'Envoi préparé' }, { date: '2026-12-22T19:18:53', label: 'Expédié vers <Agence>' }, { date: '2026-12-22T08:45:41', label: 'Envoi expédié' }] }] }];
+  const n = run(`WooCmd.trackNorm(__env)`);
+  eq('67a étapes de la plus récente à la plus ancienne', n.envois[0].colis[0].events.map(e => e.label), ['Expédié vers <Agence>', 'Envoi expédié', 'Envoi préparé']);
+  eq('67a statut = dernière étape', n.status, 'Expédié vers <Agence>');
+  eq('67b réponse vide ou inattendue', [run(`WooCmd.trackNorm(null).envois.length`), run(`WooCmd.trackNorm([{ ref: 1 }]).envois[0].colis.length`)], [0, 0]);
+  eq('67b lien non web refusé', run(`WooCmd.trackNorm([{ colis: [{ ref: 'x', url: 'javascript:alert(1)' }] }]).envois[0].colis[0].url`), '');
+  const r = await run(`(async () => {
+    const i0 = WooCmd._invoke, calls = []; WooCmd._trk = {};
+    WooCmd._invoke = async b => { calls.push(b); return b.id === '2' ? { ok: false, error: 'panne' } : { ok: true, envois: b.id === '3' ? [] : __env }; };
+    await Promise.all([WooCmd.track('1'), WooCmd.track('1')]); await WooCmd.track('1');
+    const once = calls.length; await WooCmd.track('1', true); const forced = calls.length;
+    await WooCmd.track('2'); await WooCmd.track('3');
+    const out = { body: calls[0], once, forced, card: WooCmd.trackCard('1'), err: WooCmd.trackCard('2'), none: WooCmd.trackChip('3') };
+    WooCmd._invoke = i0; WooCmd._trk = {}; return out;
+  })()`);
+  eq('67c demande par n° de commande', r.body, { action: 'suivi-commande', id: '1' });
+  eq('67c une seule lecture tant que le suivi est récent ; « Actualiser » relit', [r.once, r.forced], [1, 2]);
+  eq('67d fiche : lien du colis, texte échappé', [r.card.includes('href="https://suivi.test/78976718"'), r.card.includes('&lt;Agence&gt;'), r.card.includes('<Agence>')], [true, true, false]);
+  eq('67d panne affichée avec sa raison', r.err.includes('panne'), true);
+  eq('67d commande pas encore expédiée', r.none.includes('pas encore'), true);
+  eq('67e vente sans commande du site : référence à la main', run(`Ventes._trackId({ delivery: 'livraison' })`), '');
+}
 async function t62() {
 reset();
 run(`Store.state.clients = [{ id: 'c1', name: 'Paul Durand', phone: '', email: 'paul@exemple.test', note: '', dogs: [{ id: 'd1', name: 'Odin', breed: '', breeds: [], birth: '', gabarit: '', chew: '', meats: {}, allergies: 'poulet', health: '', food: '', hair: '', odor: '', fat: '', note: '' }] }];`);
@@ -2029,7 +2054,7 @@ eq('66g commande en ligne : seuls les cadeaux partent vers la mise à jour du si
 eq('66h facture : « Offert » sur les lignes offertes', g66.fact, [true, false, true]);
 eq('66i vente passée : décocher « Offert » rend le prix', g66.back, 2.25);
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => {
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => t67()).catch(e => { ko++; fails.push('✗ 67 suivi Boxtal du site : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

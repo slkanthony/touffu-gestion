@@ -143,9 +143,12 @@ Avec la clé *Lecture/Écriture* de l'étape 3, l'appli envoie le **stock** au s
 - Les **prix** ne passent pas par là : ils restent dans l'export CSV, pour que tu les vérifies avant import.
 - **Tout renvoyer d'un coup (2026-12-16)** : Synchro → Site → **« Forcer la mise à jour du stock »** envoie le stock de l'appli pour *tous* les produits et variantes qui ont un SKU, comme un export CSV suivi d'un import sur WooCommerce. À faire après un événement ou un inventaire. Stock compté : box + événement, moins les commandes du site pas encore validées ; produits exclus du site ignorés ; prix jamais touchés. Un produit du site sans SKU dans l'appli garde son stock.
 
-### Suivi Boxtal dans la fiche vente (2026-12-12)
-- Dans une vente livrée (Historique → ouvrir), champ **Suivi Boxtal** : la référence d'envoi est reprise toute seule des champs Boxtal de la commande du site quand il y en a, sinon tu la saisis. Bouton **📦 Suivi** : statut, référence du colis et étapes datées.
-- Prérequis : créer une application **API v3** sur developer.boxtal.com, puis dans Supabase → Edge Functions → Secrets ajouter `BOXTAL_KEY` et `BOXTAL_SECRET`, et **redéployer `woo-commandes`**. Les commandes déjà reçues n'ont pas les champs Boxtal : « Rattraper » les relit.
+### Suivi Boxtal des commandes du site (2026-12-22)
+- Le suivi affiché dans WooCommerce (« Boxtal - Suivi d'expédition ») apparaît aussi dans l'appli : **fiche vente** livrée et reliée à une commande du site (dernière étape affichée toute seule, bouton **Suivi** pour tout voir) et **détail d'une commande du site** (page Paniers). Expédition, lien du colis et étapes datées. Relu au bout de 10 minutes, ou tout de suite avec **Actualiser**.
+- **Aucune clé API Boxtal à créer.** L'extension Boxtal n'enregistre pas le suivi dans la commande : elle le demande à Boxtal à chaque affichage. Un petit fichier posé sur le site fait la même demande et la transmet à l'appli.
+- Prérequis, une seule fois : 1) copier `site/touffu-suivi-boxtal.php` dans `wp-content/mu-plugins/` du site (Hostinger → Gestionnaire de fichiers) ; 2) **redéployer `woo-commandes`** dans Supabase.
+- « Suivi indisponible » : passe la souris dessus (ou ouvre **Suivi**) pour lire la raison. Une mise à jour de l'extension Boxtal peut la provoquer ; le reste de l'appli n'est pas touché.
+- **Vente livrée sans commande du site** : pas de suivi automatique (Boxtal ne la relie à aucune commande). La référence se saisit à la main, et sa lecture demande une application **API v3** (developer.boxtal.com) avec `BOXTAL_KEY` et `BOXTAL_SECRET` dans les secrets Supabase.
 
 ### N° de commande saisi dans une vente → synchro de la commande (2026-12-12)
 - Pour une vente saisie à la main (souvent avant l'intégration), tape le n° dans **Commande du site** puis Entrée (ou clique ailleurs) : l'appli relit la commande sur le site et complète la vente : **client** (s'il est vide) et sa fiche (adresse, téléphone, email vides), **port payé par le client** (vente en livraison), **référence Boxtal** et **code promo** s'ils sont vides. Articles et total ne bougent pas. Bouton **🔄** à côté du lien pour relire plus tard.

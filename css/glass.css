@@ -681,8 +681,11 @@ button.badge.woo-link:hover, button.badge.woo-link:focus-visible { transform: tr
 .bx-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .bx-list { list-style: none; margin: 10px 0 0; padding: 0 0 0 4px; border-left: 2px solid var(--glass-border); }
 .bx-ev { position: relative; display: flex; gap: 10px; padding: 0 0 12px 14px; }
-.bx-dot { position: absolute; left: -7px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--glass-border); }
+.bx-dot { position: absolute; left: -11px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--glass-border); }
 .bx-ev.now .bx-dot { background: var(--ok); box-shadow: 0 0 0 4px rgba(74,124,89,.25); }
+.bx-again { margin-left: auto; }
+.bx-ship { margin-top: 10px; line-height: 1.7; }
+.bx-when { font-size: .78rem; text-align: left; }
 
 /* ═══ Statistiques → « D'où vient ton chiffre d'affaires » (2026-12-20) : anneau + une tuile par source (événements, vente directe,
    site internet), conseil, part mois par mois. --sc = couleur de la source (U.CHART_COLORS, même teinte que l'anneau). ═══ */
