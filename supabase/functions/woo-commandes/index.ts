@@ -8,6 +8,8 @@
 // 3) POST { action: "stock", items: [{ sku, stock }] } envoyé PAR L'APPLI (admin ou équipe) :
 //    retrouve chaque produit / variation du site par son UGS (SKU) et met son stock à jour (gestion du stock activée).
 // 5) POST { action: "suivi", ref } envoyé PAR L'APPLI (admin) : interroge l'API Boxtal (suivi d'un envoi) et renvoie la réponse brute (2026-12-12).
+//    POST { action: "suivi-commande", id } envoyé PAR L'APPLI (admin) : suivi Boxtal d'une commande du site, demandé au site lui-même, où l'extension
+//    Boxtal est déjà reliée (site/touffu-suivi-boxtal.php) : pas de clé API Boxtal à créer (2026-12-22).
 // 7) Stock partagé (2026-12-15) : à l'arrivée d'une commande payée (ou à son annulation), si un article partage son stock avec d'autres variantes
 //    (unité + lots sans stock propre dans l'appli, lu dans app_state « stockM »), les autres variantes sont recalculées et posées sur le site — voir partage.ts.
 //    POST { action: "origines", depuis? } envoyé PAR L'APPLI (admin) : n°, date, total et origine (Google, Instagram…) des commandes, pour les statistiques.
@@ -444,6 +446,22 @@ async function suivi(req: Request, ref: unknown) {
   return json({ ok: true, data });
 }
 
+// Suivi Boxtal d'une commande du site (2026-12-22). L'extension Boxtal ne range pas le suivi dans la commande (meta_data ne contient que le point
+// relais) : elle le lit chez Boxtal à chaque affichage. Le site le renvoie par la route wc-touffu/v1/suivi/{id}, avec la clé WooCommerce habituelle.
+async function suiviCommande(req: Request, idBrut: unknown) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const id = String(idBrut ?? "").trim();
+  if (!/^\d{1,12}$/.test(id)) return json({ ok: false, error: "numéro de commande invalide" }, 400);
+  const r = await fetch(`${api.base.replace(/\/wc\/v3$/, "/wc-touffu/v1")}/suivi/${id}`, { headers: { Authorization: api.auth } });
+  // deno-lint-ignore no-explicit-any
+  const d: any = await r.json().catch(() => null);
+  if (r.ok && d?.ok) return json({ ok: true, envois: Array.isArray(d.envois) ? d.envois : [] });
+  if (d?.code === "rest_no_route") return json({ ok: false, error: "le fichier touffu-suivi-boxtal.php n'est pas installé sur le site" }, 501);
+  return json({ ok: false, error: String(d?.message || `le site a répondu ${r.status}`).slice(0, 200) }, 502);
+}
+
 // ---------- Origine des commandes, pour les statistiques (2026-12-20) ----------
 // POST { action: "origines", depuis?: "AAAA-MM-JJTHH:MM:SS" } (admin) : commandes du site (100 par page, 2 000 au plus par appel, des plus anciennes
 // aux plus récentes) avec seulement n°, statut, date, total et origine. complet = false → rappeler avec depuis = date de la dernière reçue.
@@ -712,6 +730,7 @@ Deno.serve(async (req) => {
     if (body.action === "rattraper") return await rattraper(req, Number(body.jours) || 30);
     if (body.action === "stock") return await envoyerStock(req, body.items);
     if (body.action === "suivi") return await suivi(req, body.ref);
+    if (body.action === "suivi-commande") return await suiviCommande(req, body.id);
     if (body.action === "terminer") return await terminer(req, body.id, body.maintenant === true);
     if (["differes", "differes-annuler", "terminer-differes"].includes(body.action)) return await differes(req, body);
     if (body.action === "commande") return await commande(req, body.numero);

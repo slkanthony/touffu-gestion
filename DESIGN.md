@@ -228,6 +228,9 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Liste des rendez-vous du jour à côté (ou dessous sur téléphone) en lignes avec icône en pastille ronde, titre en gras, méta en gris.
 - La sous-navigation de l'Agenda utilise `.seg` (voir §5).
 
+### Suivi de colis
+- `WooCmd.trackCard(id)` dans un `[data-bx-card]` : dernière étape en badge, référence et lien du colis, puis frise verticale (`.bx-list`, étape en cours en vert). Version une ligne : `WooCmd.trackChip(id)` dans un `[data-bx-chip]`.
+
 ### Caisse / Calculette
 - Mêmes cartes, mêmes boutons, mêmes champs que le reste de l'appli : la Caisse ne doit pas avoir son propre style.
 - Grands boutons tactiles (≥ 48px de haut), total bien visible en gros chiffres, bouton de validation caramel pleine largeur.

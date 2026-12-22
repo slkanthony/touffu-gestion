@@ -593,6 +593,8 @@ const WooCmd = {
       return `<tr${qa ? ' class="woo-hasq"' : ''}><td class="num"><b>${U.qty(l.qty)}×</b></td><td>${nameCell}</td><td class="muted">${l.sku ? U.esc(l.sku) : '—'}</td><td>${status(l, i)}</td><td class="num" style="white-space:nowrap;">${U.eur(l.total)}</td></tr>${qa}`; }).join('');
     const addrTxt = [a.name, a.company, a.l1, a.l2, [a.postcode, a.city].filter(Boolean).join(' '), a.country && a.country !== 'FR' ? a.country : ''].filter(Boolean).map(U.esc).join('<br>');
     const todo = this.pendingPaniers(rec).length;
+    const follow = this._can() && rec.mode !== 'clickcollect' && !w.cancelled && /^\d+$/.test(String(w.id));   // suivi Boxtal (2026-12-22)
+    if (follow) this.trackSoon(w.id);
     const body = `
       <div class="frow" style="gap:16px;flex-wrap:wrap;align-items:flex-start;">
         <div style="flex:1;min-width:220px;">
@@ -611,6 +613,7 @@ const WooCmd = {
           <div class="mt">${this.linkBtn(w.id)}</div>
         </div>
       </div>
+      ${follow ? `<div class="bx-card mt" data-bx-card="${w.id}">${this.trackCard(w.id)}</div>` : ''}
       <div class="table-wrap mt"><table><thead><tr><th class="num">Qté</th><th>Produit</th><th>SKU</th><th></th><th class="num">Total</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">Aucun article transmis</td></tr>'}</tbody></table></div>
       <div style="text-align:right;margin-top:8px;line-height:1.7;">
         ${(() => {
@@ -626,6 +629,69 @@ const WooCmd = {
       ${w.cancelled ? `<p class="warn-txt mt mb0">⚠️ Commande ${w.cancelled === 'refunded' ? 'remboursée' : 'annulée'} sur le site.</p>` : ''}`;
     U.modal({ title: '🛍️ Commande du site n° ' + U.esc(w.number || ''), body, wide: true, okLabel: '🛒 Envoyer en vente', hideOk: !!w.cancelled || App.isTeam,
       onOk: () => { U.closeModal(); setTimeout(() => Paniers.sendToSale(rec.id), 50); } });
+  },
+
+  /* ---------- Suivi Boxtal d'une commande du site (Antho 2026-12-22) ----------
+     Même suivi que l'encadré « Boxtal - Suivi d'expédition » de WooCommerce, sans clé API Boxtal : l'Edge Function (action « suivi-commande »)
+     le demande au site, où l'extension Boxtal est déjà reliée. Gardé 10 min en mémoire. Affichages : [data-bx-chip] (dernière étape, fiche
+     vente) et [data-bx-card] (étapes complètes, fenêtres), remplis par _trackPaint. */
+  TRACK_TTL: 10 * 60000,
+  _trk: {},   // id de commande → { at, t } | { at, err } ; wait = lecture en cours
+  /* Réponse du site → { status, at, envois: [{ ref, colis: [{ ref, url, events: [{ ts, label }] }] }] }, étapes de la plus récente à la plus ancienne */
+  trackNorm(envois) {
+    const arr = x => Array.isArray(x) ? x.filter(Boolean) : [], str = v => String(v == null ? '' : v).trim(), time = e => Date.parse(e.ts) || 0;
+    const out = { status: '', at: 0, envois: arr(envois).map(e => ({ ref: str(e.ref), colis: arr(e.colis).map(c => ({
+      ref: str(c.ref), url: /^https?:\/\//i.test(str(c.url)) ? str(c.url) : '',
+      events: arr(c.etapes).map(x => ({ ts: str(x.date), label: str(x.label) })).filter(x => x.label).sort((a, b) => time(b) - time(a))
+    })) })) };
+    out.envois.forEach(e => e.colis.forEach(c => { const l = c.events[0]; if (l && (!out.status || time(l) > out.at)) { out.status = l.label; out.at = time(l); } }));
+    return out;
+  },
+  _trackDate(ts) { const t = Date.parse(ts); return Number.isNaN(t) ? ts : U.frDateTime(t); },
+  async track(id, force) {
+    const c = this._trk[id];
+    if (c && c.wait) return c.wait;
+    if (c && !force && Date.now() - c.at < this.TRACK_TTL) return c;
+    const wait = (async () => {
+      let r; try { r = await this._invoke({ action: 'suivi-commande', id }); } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
+      this._trk[id] = r && r.ok ? { at: Date.now(), t: this.trackNorm(r.envois) } : { at: Date.now(), err: (r && r.error) || 'réponse vide' };
+      this._trackPaint(id);
+      return this._trk[id];
+    })();
+    this._trk[id] = { at: 0, wait };
+    this._trackPaint(id);
+    return wait;
+  },
+  /* Lecture lancée par l'affichage d'une fiche : une commande après l'autre (« tout déplier » n'envoie pas 25 demandes d'un coup au site) */
+  trackSoon(id) {
+    const c = this._trk[id];
+    if (!this._can() || (c && (c.wait || c.queued || Date.now() - c.at < this.TRACK_TTL))) return;
+    this._trk[id] = { at: 0, queued: true };
+    this._trkQ = (this._trkQ || Promise.resolve()).then(() => this.track(id)).catch(e => console.warn('WooCmd.track', e));
+  },
+  trackChip(id) {
+    const c = this._trk[id];
+    if (!c || (!c.t && !c.err)) return '<span class="muted">Lecture du suivi…</span>';
+    if (c.err) return `<span class="badge warn" title="${U.esc(c.err)}">suivi indisponible</span>`;
+    if (!c.t.envois.length) return '<span class="muted">pas encore d\'envoi</span>';
+    return `<span class="badge info">${U.esc(c.t.status || 'envoi créé')}</span>${c.t.at ? ` <span class="muted">${U.esc(U.frDateTime(c.t.at))}</span>` : ''}`;
+  },
+  trackCard(id) {
+    const c = this._trk[id];
+    const again = `<button type="button" class="btn-ghost btn-sm bx-again" onclick="WooCmd.track('${U.esc(id)}',true)" title="Relire le suivi chez Boxtal">${U.icon('refresh-cw')} Actualiser</button>`;
+    const head = (h, btn) => `<div class="bx-head"><b>${U.icon('package')} Suivi Boxtal</b>${h}${btn ? again : ''}</div>`;
+    if (!c || (!c.t && !c.err)) return head('<span class="muted">Lecture du suivi…</span>');
+    if (c.err) return head('<span class="badge warn">indisponible</span>', true) + `<p class="muted mb0">${U.esc(c.err)}</p>`;
+    if (!c.t.envois.length) return head('<span class="muted">Aucun envoi trouvé chez Boxtal pour cette commande.</span>', true);
+    return head(`<span class="badge info">${U.esc(c.t.status || 'Envoi créé')}</span>`, true) + c.t.envois.map(e => `<div class="bx-ship"><div>Expédition <b>${U.esc(e.ref || '—')}</b></div>${
+      e.colis.map(p => `<div>Colis ${p.url ? `<a href="${U.esc(p.url)}" target="_blank" rel="noopener">${U.esc(p.ref || 'suivre le colis')} ${U.icon('link')}</a>` : `<b>${U.esc(p.ref || '—')}</b>`}</div>${p.events.length
+        ? `<ol class="bx-list">${p.events.map((x, i) => `<li class="bx-ev${i ? '' : ' now'}"><span class="bx-dot"></span><div><b>${U.esc(x.label)}</b><div class="muted num bx-when">${U.esc(this._trackDate(x.ts))}</div></div></li>`).join('')}</ol>`
+        : '<p class="muted mb0">Aucune étape pour ce colis pour le moment.</p>'}`).join('')}</div>`).join('');
+  },
+  _trackPaint(id) {
+    if (typeof document === 'undefined' || !document.querySelectorAll) return;
+    document.querySelectorAll(`[data-bx-chip="${id}"]`).forEach(el => { el.innerHTML = this.trackChip(id); });
+    document.querySelectorAll(`[data-bx-card="${id}"]`).forEach(el => { el.innerHTML = this.trackCard(id); });
   },
 
   /* Lien direct vers la commande dans l'administration WordPress (2026-12-12) : ouvre la page de la commande WooCommerce. */
