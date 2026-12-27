@@ -984,10 +984,10 @@ const WooCmd = {
     return 'cette vente';
   },
   /* Vente en livraison hors commande du site : la question attend qu'aucune autre fenêtre ne soit ouverte (stock du site, alertes de stock…). */
-  queueBoxtal(number, name) {
+  queueBoxtal(number, name, saleId) {
     const tryAsk = () => {
       if (document.getElementById('askBg') || document.getElementById('modalBg')) { setTimeout(tryAsk, 700); return; }
-      this.askBoxtal(number, name);
+      if (this.envoiPossible(Store.state.sales.find(x => x.id === saleId))) this.envoiForm(saleId); else this.askBoxtal(number, name);
     };
     setTimeout(tryAsk, 1200);
   },
@@ -995,6 +995,90 @@ const WooCmd = {
     const ok = await U.ask({ title: '📦 Faire l\'envoi sur Boxtal ?', okLabel: 'Ouvrir Boxtal', cancelLabel: 'Plus tard',
       html: `<p style="margin:0 0 8px;">Ouvrir la centrale d'expéditions Boxtal (envois <b>à traiter</b>) pour expédier ${this.boxtalWhat(number, name)} ?</p><p class="muted" style="margin:0;font-size:.85rem;">Boxtal s'ouvre dans un nouvel onglet ; l'appli reste ouverte ici. Plus tard : bouton « Boxtal » dans la fiche de la vente.</p>` });
     if (ok) this.openBoxtal();
+  },
+  /* ---------- Vente directe → Boxtal (Antho 2026-12-27 : « si je peux envoyer l'information à Boxtal, ça me va ») ----------
+     L'extension Boxtal du site ne transmet que les commandes du site : l'Edge Function (action « envoyer-boxtal ») en crée une au statut
+     « Envoi direct » (site/touffu-envoi-boxtal.php : ni stock, ni email, ni statistiques). La vente garde son n° dans boxtalOrder, distinct
+     de wooOrder : elle reste une vente directe, mais son suivi est lu tout seul. L'extension ne transmet pas de dimensions : on les rappelle. */
+  ENVOI_PAYS: [['FR', 'France'], ['BE', 'Belgique'], ['LU', 'Luxembourg'], ['CH', 'Suisse'], ['DE', 'Allemagne'], ['ES', 'Espagne'], ['IT', 'Italie'], ['NL', 'Pays-Bas'], ['PT', 'Portugal']],
+  /* Seulement une vente en livraison qui ne vient pas du site : une commande du site est déjà dans Boxtal (à relier avec son n°, sinon doublon) */
+  envoiPossible(s) { return !!s && s.delivery === 'livraison' && !s.cancelled && !s.wooId && !s.wooOrder && Ventes._saleKind(s) !== 'online' && this._can(); },
+  /* Pays de la fiche client (texte libre, vide = France) → code à 2 lettres, '' si inconnu */
+  envoiPays(v) {
+    const t = this._nk(v); if (!t) return 'FR';
+    const p = this.ENVOI_PAYS.find(([k, l]) => t === k.toLowerCase() || t === this._nk(l));
+    return p ? p[0] : /^[a-z]{2}$/.test(t) ? t.toUpperCase() : '';
+  },
+  /* Champs du formulaire, remplis depuis la fiche client */
+  envoiChamps(s) {
+    const c = Clients.find(s.customerName) || {}, n = Clients.split(s.customerName), t = v => String(v || '').trim();
+    return { prenom: t(c.firstName) || n.first, nom: t(c.lastName) || n.last, adresse: t(c.address), cp: t(c.postcode), ville: t(c.city), pays: this.envoiPays(c.country), tel: t(c.phone), email: t(c.email) };
+  },
+  envoiManque(f) {
+    return [['nom', 'le nom'], ['adresse', 'l\'adresse'], ['cp', 'le code postal'], ['ville', 'la ville'], ['pays', 'le pays'], ['tel', 'le téléphone'], ['email', 'l\'email']].filter(([k]) => !String(f[k] || '').trim()).map(x => x[1]);
+  },
+  /* Ce qui part au site : adresse + articles vendus (pas les consommables ; un lot compte pour 1) */
+  envoiBody(s, f) {
+    const articles = (s.items || []).filter(i => i.kind !== 'C').map(i => ({
+      sku: i.sku || '', nom: [i.name, i.label].filter(Boolean).join(' '),
+      qte: Math.max(1, Math.round(U.num(i.pack) >= 2 ? U.num(i.packs) : U.num(i.qty))), total: Math.round(U.num(i.price) * U.num(i.qty) * 100) / 100 }));
+    return { vente: s.id, ...f, articles };
+  },
+  /* Cartons et sacs du ticket avec leurs dimensions : à recopier dans Boxtal */
+  envoiCartons(s) {
+    return (s.items || []).filter(i => i.kind === 'C').map(i => { const c = Store.state.consumables.find(x => x.id === i.pId), d = c ? Stock.consoDims(c) : ''; return d ? `${U.qty(i.qty)} × ${i.name} : ${d}` : ''; }).filter(Boolean);
+  },
+  _cartonsHTML(s) {
+    const l = this.envoiCartons(s);
+    return l.length ? `<p class="mt mb0">${U.icon('package')} À recopier dans Boxtal : <b>${l.map(U.esc).join(' · ')}</b></p>` : '<p class="muted mt mb0">Aucun carton avec dimensions sur cette vente : tu les saisiras dans Boxtal.</p>';
+  },
+  envoiForm(saleId) {
+    const s = Store.state.sales.find(x => x.id === saleId); if (!s || !this._can()) return;
+    if (s.boxtalOrder) { this._envoiFait(s, true); return; }
+    const f = this.envoiChamps(s), pays = this.ENVOI_PAYS.slice();
+    if (f.pays && !pays.some(p => p[0] === f.pays)) pays.push([f.pays, f.pays]);
+    const inp = (k, l, type, mode) => `<div class="fg"><label for="env_${k}">${l}</label><input type="${type || 'text'}" id="env_${k}" value="${U.esc(f[k])}"${mode ? ` inputmode="${mode}"` : ''} autocomplete="off"></div>`;
+    U.modal({ title: U.icon('package') + ' Envoyer vers Boxtal', okLabel: 'Envoyer vers Boxtal', wide: true,
+      body: `<p class="muted mt-0">L'envoi apparaîtra dans Boxtal avec cette adresse. Il te restera le carton, le poids et le transporteur à choisir.</p>
+        <div class="grid c2">${inp('prenom', 'Prénom')}${inp('nom', 'Nom')}${inp('adresse', 'Adresse')}${inp('cp', 'Code postal')}${inp('ville', 'Ville')}
+        <div class="fg"><label for="env_pays">Pays</label><select id="env_pays">${f.pays ? '' : '<option value="">Choisir…</option>'}${pays.map(([k, l]) => `<option value="${U.esc(k)}" ${k === f.pays ? 'selected' : ''}>${U.esc(l)}</option>`).join('')}</select></div>
+        ${inp('tel', 'Téléphone', 'tel', 'tel')}${inp('email', 'Email', 'email', 'email')}</div>
+        <p class="muted mb0">Les champs vides de la fiche client seront complétés.</p>${this._cartonsHTML(s)}<p class="warn-txt mb0" id="env_msg" role="alert"></p>`,
+      onOk: () => { this._envoiGo(s.id); return false; } });
+  },
+  async _envoiGo(saleId) {
+    const s = Store.state.sales.find(x => x.id === saleId), msg = document.getElementById('env_msg'), btn = document.getElementById('modalOk');
+    if (!s || !msg || !btn || btn.disabled) return;
+    const f = {}; ['prenom', 'nom', 'adresse', 'cp', 'ville', 'pays', 'tel', 'email'].forEach(k => { f[k] = document.getElementById('env_' + k).value.trim(); });
+    const miss = this.envoiManque(f);
+    if (miss.length) { msg.textContent = 'Il manque ' + miss.join(', ') + '.'; msg.scrollIntoView({ block: 'center' }); return; }
+    msg.textContent = ''; btn.disabled = true; btn.textContent = 'Envoi…';
+    let r; try { r = await this._invoke({ action: 'envoyer-boxtal', envoi: this.envoiBody(s, f) }); } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
+    const open = btn.isConnected;   // fenêtre fermée pendant l'envoi : on enregistre quand même
+    if (!r || !r.ok) {
+      const t = 'Envoi impossible : ' + ((r && r.error) || 'réponse vide') + '.';
+      if (open) { msg.textContent = t; msg.scrollIntoView({ block: 'center' }); btn.disabled = false; btn.textContent = 'Envoyer vers Boxtal'; } else U.toast(t, true);
+      return;
+    }
+    this._envoiSave(s.id, r, f);
+    if (open) this._envoiFait(Store.state.sales.find(x => x.id === saleId), r.deja); else U.toast('Vente envoyée vers Boxtal.');
+  },
+  _envoiSave(saleId, r, f) {
+    const s = Store.state.sales.find(x => x.id === saleId); if (!s) return;
+    const snap = Store.snapshot('sales', s);
+    s.boxtalOrder = { id: r.id, number: String(r.numero || r.id), ts: Date.now() };
+    if (!String(s.customerName || '').trim()) s.customerName = [f.prenom, f.nom].filter(Boolean).join(' ');
+    const c = Clients.ensure(s.customerName), fill = (k, v) => { if (c && v && !String(c[k] || '').trim()) c[k] = v; };
+    fill('address', f.adresse); fill('postcode', f.cp); fill('city', f.ville); fill('country', f.pays === 'FR' ? '' : f.pays); fill('phone', f.tel); fill('email', f.email);
+    Store.commitSnapshot(snap, 'vente', `Envoyée vers Boxtal (envoi n° ${s.boxtalOrder.number}) — ${U.frDateTime(s.ts)}`);
+    Store.save('sales', 'clients');
+    if (App.current === 'ventes') Ventes.render();
+  },
+  _envoiFait(s, deja) {
+    if (!s || !s.boxtalOrder) return;
+    U.modal({ title: U.icon('package') + ' Envoi n° ' + U.esc(s.boxtalOrder.number), okLabel: 'Ouvrir Boxtal',
+      body: `<p class="mt-0">${deja ? 'Cette vente a déjà été envoyée' : 'La vente est partie'} vers Boxtal. Elle apparaît dans les <b>brouillons d'envois</b> après quelques minutes, sous le n° <b>#${U.esc(s.boxtalOrder.number)}</b>.</p>${this._cartonsHTML(s)}`,
+      onOk: () => { U.closeModal(); this.openBoxtal(); } });
   },
   openBoxtal() {
     const w = window.open(this.boxtalUrl(), '_blank');   // pas « noopener » : il ferait renvoyer null même quand l'onglet s'ouvre

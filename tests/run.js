@@ -1507,6 +1507,33 @@ eq('53b pas de lien pour une réf. Boxtal, vide ou autre', [run(`Ship.colisUrl('
 eq('53b saisie nettoyée ; lien collé → numéro', [run(`Ship.colisNum(' 7890 3332 ')`), run(`Ship.colisNum('https://www.mondialrelay.com/public/permanent/tracking.aspx?ens=X&exp=78903332&language=FR')`), run(`Ship.colisNum('${mr}')`)], ['78903332', '78903332', '78903332']);
 eq('53b fiche : vente directe → champ + lien', [run(`Ventes._trackField({ id: 'x', boxtalRef: '78903332' }, '').includes('numeroExpedition=78903332')`), run(`Ventes._trackField({ id: 'x' }, '').includes('mondialrelay')`)], [true, false]);
 
+/* ---------- 53c : vente directe → Boxtal (2026-12-27) ---------- */
+{
+  const r = run(`(() => {
+    const cl0 = Store.state.clients, co0 = Store.state.consumables, can0 = WooCmd._can;
+    WooCmd._can = () => true;
+    Store.state.clients = [{ id: 'c1', name: 'Marie Le Goff', firstName: 'Marie', lastName: 'Le Goff', address: '1 rue du Port', postcode: '49000', city: 'Angers', country: '', phone: '', email: 'marie@exemple.test', dogs: [] }];
+    Store.state.consumables = [{ id: 'k1', name: 'Carton M', qty: 5, dimL: 30, dimW: 20, dimH: 10 }];
+    const s = { id: 'v1', customerName: 'marie le goff', delivery: 'livraison', channel: 'direct', items: [
+      { kind: 'M', name: 'Sabot', label: 'Lot de 5', sku: 'SAB-5', qty: 10, pack: 5, packs: 2, price: 1.5 },
+      { kind: 'A', name: 'Laisse', label: '', sku: 'LAI', qty: 1, price: 0, free: true },
+      { kind: 'C', pId: 'k1', name: 'Carton M', qty: 1, price: 0 }] };
+    const f = WooCmd.envoiChamps(s), b = WooCmd.envoiBody(s, f);
+    const out = { f, manque: WooCmd.envoiManque(f), vente: b.vente, ville: b.ville, art: b.articles,
+      pays: ['', 'France', 'belgique', 'CH', 'Quelque part'].map(p => WooCmd.envoiPays(p)),
+      possible: [s, { ...s, wooOrder: '115' }, { ...s, channel: 'online' }, { ...s, cancelled: true }, { ...s, delivery: 'clickcollect' }].map(x => WooCmd.envoiPossible(x)),
+      suivi: Ventes._trackId({ delivery: 'livraison', boxtalOrder: { id: 555, number: '555' } }), kind: Ventes._saleKind({ ...s, boxtalOrder: { id: 555 } }) };
+    Store.state.clients = cl0; Store.state.consumables = co0; WooCmd._can = can0;
+    return out;
+  })()`);
+  eq('53c adresse reprise de la fiche client', [r.f.prenom, r.f.nom, r.f.adresse, r.f.cp, r.f.pays], ['Marie', 'Le Goff', '1 rue du Port', '49000', 'FR']);
+  eq('53c champ manquant signalé', r.manque, ['le téléphone']);
+  eq('53c articles : lot = 1 pièce, cadeau à 0, sans consommable', [r.vente, r.ville, r.art], ['v1', 'Angers', [{ sku: 'SAB-5', nom: 'Sabot Lot de 5', qte: 2, total: 15 }, { sku: 'LAI', nom: 'Laisse', qte: 1, total: 0 }]]);
+  eq('53c pays', r.pays, ['FR', 'FR', 'BE', 'CH', '']);
+  eq('53c seulement une livraison directe non annulée', r.possible, [true, false, false, false, false]);
+  eq('53c suivi par la commande créée, la vente reste directe', [r.suivi, r.kind], ['555', 'direct']);
+}
+
 /* ---------- 53 : lien vers la commande WooCommerce (2026-12-12) ---------- */
 eq('53a lien admin de la commande', run(`WooCmd.adminUrl(1234)`), 'https://www.touffu-shop.com/wp-admin/post.php?post=1234&action=edit');
 eq('53a pas de lien sans identifiant numérique', run(`WooCmd.adminUrl('')`), '');

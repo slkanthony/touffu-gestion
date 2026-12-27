@@ -663,7 +663,7 @@ const Ventes = {
     const wooDone = this._woo && this._woo.id ? { id: this._woo.id, number: this._woo.number } : null;
     this._basketId = null; this._basketOthers = []; this._fromComposer = false; this._woo = null;
     if (wooDone && typeof WooCmd !== 'undefined') WooCmd.askComplete(wooDone.id, wooDone.number, delivery === 'livraison');
-    else if (delivery === 'livraison' && typeof WooCmd !== 'undefined') WooCmd.queueBoxtal(sale.wooOrder, sale.customerName);   // toute livraison = un envoi Boxtal, quelle que soit l'origine (Antho 2026-12-21)
+    else if (delivery === 'livraison' && typeof WooCmd !== 'undefined') WooCmd.queueBoxtal(sale.wooOrder, sale.customerName, sale.id);   // toute livraison = un envoi Boxtal, quelle que soit l'origine (Antho 2026-12-21)
     this.render();
     U.toast(`Sortie enregistrée : ${U.eur(sale.total)} · stock à jour.`, false, entry.id);
     if (shortfalls.length) this._alertShortfalls(shortfalls);
@@ -1047,15 +1047,15 @@ const Ventes = {
     Store.save('sales');
     this.render();   // le bouton Suivi apparaît à côté du numéro
   },
-  /* Vente liée à une commande du site → id de la commande : son suivi est lu par le site, sans référence à saisir (2026-12-22) */
+  /* Vente liée à une commande du site, ou envoyée vers Boxtal (boxtalOrder, 2026-12-27) → id de la commande : son suivi est lu par le site, sans référence à saisir */
   _trackId(s) {
-    const id = String(s.wooId || s.wooOrder || '');
+    const id = String(s.wooId || s.wooOrder || (s.boxtalOrder && s.boxtalOrder.id) || '');
     return /^\d+$/.test(id) && typeof WooCmd !== 'undefined' && WooCmd._can() ? id : '';
   },
   showTracking(id) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
     const site = this._trackId(s); if (!site) return;
-    U.modal({ title: 'Commande du site n° ' + U.esc(s.wooOrder || site), body: `<div class="bx-card" data-bx-card="${site}">${WooCmd.trackCard(site)}</div><div class="mt">${WooCmd.linkBtn(site)}</div>`, hideOk: true });
+    U.modal({ title: s.wooId || s.wooOrder ? 'Commande du site n° ' + U.esc(s.wooOrder || site) : 'Envoi Boxtal n° ' + U.esc(s.boxtalOrder.number || site), body: `<div class="bx-card" data-bx-card="${site}">${WooCmd.trackCard(site)}</div><div class="mt">${WooCmd.linkBtn(site)}</div>`, hideOk: true });
     WooCmd.track(site);
   },
   /* Suivi dans la fiche : étapes Boxtal pour une commande du site ; sinon n° de colis saisi à la main → page de suivi Mondial Relay.
@@ -1063,7 +1063,8 @@ const Ventes = {
   _trackField(s, site) {
     const url = site ? '' : Ship.colisUrl(s.boxtalRef);
     return (site ? (WooCmd.trackSoon(site), `<span data-bx-chip="${site}">${WooCmd.trackChip(site)}</span><button class="btn-ghost btn-sm" onclick="Ventes.showTracking('${s.id}')" title="Étapes du colis, statut et référence, lus chez Boxtal">📦 Suivi</button>`)
-      : `<input type="text" value="${U.esc(s.boxtalRef || '')}" placeholder="n° de colis" aria-label="Numéro de colis Mondial Relay" title="Envoi fait directement sur Boxtal : colle la « réf. transporteur » (8 chiffres), page Envois expédiés" style="width:190px;" onchange="Ventes.setBoxtalRef('${s.id}',this.value)">`
+      : (!s.boxtalRef && WooCmd.envoiPossible(s) ? `<button class="btn-ghost btn-sm" onclick="WooCmd.envoiForm('${s.id}')" title="Créer l'envoi dans Boxtal avec l'adresse du client ; le suivi s'affichera ici tout seul">${U.icon('send')} Envoyer vers Boxtal</button>` : '')
+        + `<input type="text" value="${U.esc(s.boxtalRef || '')}" placeholder="n° de colis" aria-label="Numéro de colis Mondial Relay" title="Envoi fait directement sur Boxtal : colle la « réf. transporteur » (8 chiffres), page Envois expédiés" style="width:190px;" onchange="Ventes.setBoxtalRef('${s.id}',this.value)">`
         + (url ? `<a class="btn-ghost btn-sm" href="${U.esc(url)}" target="_blank" rel="noopener" title="Ouvrir le suivi du colis chez Mondial Relay">📦 Suivi</a>` : ''))
       + `<button class="btn-ghost btn-sm" onclick="WooCmd.openBoxtal()" title="Ouvrir la centrale d'expéditions Boxtal (envois à traiter) pour faire l'envoi">↗ Boxtal</button>`;
   },
