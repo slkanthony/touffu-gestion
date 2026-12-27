@@ -1077,7 +1077,7 @@ const WooCmd = {
   _envoiFait(s, deja) {
     if (!s || !s.boxtalOrder) return;
     U.modal({ title: U.icon('package') + ' Envoi n° ' + U.esc(s.boxtalOrder.number), okLabel: 'Ouvrir Boxtal',
-      body: `<p class="mt-0">${deja ? 'Cette vente a déjà été envoyée' : 'La vente est partie'} vers Boxtal. Elle apparaît dans les <b>brouillons d'envois</b> après quelques minutes, sous le n° <b>#${U.esc(s.boxtalOrder.number)}</b>.</p>${this._cartonsHTML(s)}`,
+      body: `<p class="mt-0">${deja ? 'Cette vente a déjà été envoyée' : 'La vente est partie'} vers Boxtal. Elle apparaît dans les <b>brouillons d'envois</b> sous le n° <b>#${U.esc(s.boxtalOrder.number)}</b>. Si tu ne la vois pas, clique sur <b>Synchroniser mes boutiques</b>.</p>${this._cartonsHTML(s)}<p class="muted mt mb0">Dans Boxtal, un clic sur un « envoi type » remplit les dimensions.</p>`,
       onOk: () => { U.closeModal(); this.openBoxtal(); } });
   },
   openBoxtal() {
