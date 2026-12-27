@@ -678,6 +678,7 @@ button.badge.woo-link:hover, button.badge.woo-link:focus-visible { transform: tr
 
 /* Suivi Boxtal dans la fiche vente (2026-12-12) : frise verticale des étapes du colis */
 .bx-field { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.bx-field a.btn-ghost { display: inline-flex; align-items: center; gap: 4px; text-decoration: none; }
 .bx-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .bx-list { list-style: none; margin: 10px 0 0; padding: 0 0 0 4px; border-left: 2px solid var(--glass-border); }
 .bx-ev { position: relative; display: flex; gap: 10px; padding: 0 0 12px 14px; }

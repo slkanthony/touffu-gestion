@@ -663,7 +663,7 @@ const Ventes = {
     const wooDone = this._woo && this._woo.id ? { id: this._woo.id, number: this._woo.number } : null;
     this._basketId = null; this._basketOthers = []; this._fromComposer = false; this._woo = null;
     if (wooDone && typeof WooCmd !== 'undefined') WooCmd.askComplete(wooDone.id, wooDone.number, delivery === 'livraison');
-    else if (delivery === 'livraison' && typeof WooCmd !== 'undefined') WooCmd.queueBoxtal(sale.wooOrder, sale.customerName);   // toute livraison = un envoi Boxtal, quelle que soit l'origine (Antho 2026-12-21)
+    else if (delivery === 'livraison' && typeof WooCmd !== 'undefined') WooCmd.queueBoxtal(sale.wooOrder, sale.customerName, sale.id);   // toute livraison = un envoi Boxtal, quelle que soit l'origine (Antho 2026-12-21)
     this.render();
     U.toast(`Sortie enregistrée : ${U.eur(sale.total)} · stock à jour.`, false, entry.id);
     if (shortfalls.length) this._alertShortfalls(shortfalls);
@@ -994,7 +994,7 @@ const Ventes = {
     const ht = !!this._shipHT[s.id], k = 1 + U.num(Store.state.settings.vatRate ?? 20) / 100, v = U.num(s.shippingCost), shown = ht ? Math.round(v / k * 100) / 100 : v;
     return `<div class="tax-in" ${style ? `style="${style}"` : ''}><input type="number" step="0.01" min="0" placeholder="0" value="${shown || ''}" onchange="Ventes.setShippingCost('${s.id}',this.value,${ht})"><button type="button" class="tax-tag" data-tax="${ht ? 'HT' : 'TTC'}" title="Clique pour basculer TTC ⇄ HT (le montant est toujours enregistré en TTC)" onmousedown="event.preventDefault()" onclick="event.stopPropagation();Ventes.toggleShipTax('${s.id}',this)">${ht ? 'HT' : 'TTC'}</button></div><div class="muted ship-hint" data-sid="${s.id}" style="font-size:.74rem;margin-top:2px;">${this._shipHint(s)}</div>`;
   },
-  /* ---------- Suivi Boxtal (2026-12-12) : référence d'envoi gardée sur la vente, étapes lues via l'Edge Function woo-commandes ---------- */
+  /* ---------- Suivi Boxtal (2026-12-12) : n° de colis (ou réf. Boxtal) gardé sur la vente ---------- */
   /* Numéro de commande WooCommerce saisi à la main (ventes en ligne anciennes ou créées sans lien) : sert au bouton « Voir sur WooCommerce » (2026-12-12). */
   setWooOrder(id, val) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
@@ -1039,45 +1039,34 @@ const Ventes = {
   },
   setBoxtalRef(id, val) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
-    const v = String(val || '').trim(); if (v === (s.boxtalRef || '')) return;
+    const v = Ship.colisNum(val); if (v === (s.boxtalRef || '')) return;
     const snap = Store.snapshot('sales', s);
     if (v) s.boxtalRef = v; else delete s.boxtalRef;
-    const entry = Store.commitSnapshot(snap, 'vente', `Réf. Boxtal — ${U.frDateTime(s.ts)} : ${v || 'retirée'}`);
-    U.toast('Référence Boxtal enregistrée.', false, entry.id);
+    const entry = Store.commitSnapshot(snap, 'vente', `N° de colis — ${U.frDateTime(s.ts)} : ${v || 'retiré'}`);
+    U.toast(!v ? 'Numéro de colis retiré.' : Ship.colisUrl(v) ? 'Numéro de colis enregistré.' : 'Enregistré, mais sans lien de suivi : il faut la « réf. transporteur » de Boxtal (8 chiffres).', !!v && !Ship.colisUrl(v), entry.id);
     Store.save('sales');
+    this.render();   // le bouton Suivi apparaît à côté du numéro
   },
-  _trackHTML(ref, t, err) {
-    if (err) return `<p class="neg">${U.esc(err)}</p>`;
-    const refs = t.refs.map(r => r.url ? `<a href="${U.esc(r.url)}" target="_blank" rel="noopener">${U.esc(r.ref || 'lien de suivi')}</a>` : U.esc(r.ref)).join(' · ');
-    const ev = t.events.map((e, i) => `<li class="bx-ev${i === 0 ? ' now' : ''}"><span class="bx-dot"></span><div><b>${U.esc(e.label)}</b><div class="muted" style="font-size:.78rem;">${U.esc(Number.isNaN(Date.parse(e.ts)) ? e.ts : U.frDateTime(Date.parse(e.ts)))}</div></div></li>`).join('');
-    return `<div class="card glass bx-card"><div class="bx-head"><span class="badge info">${U.esc(t.status || 'Statut inconnu')}</span><span class="muted">Envoi ${U.esc(ref)}</span></div>
-      ${refs ? `<div style="margin:8px 0;">Colis : ${refs}</div>` : ''}
-      ${ev ? `<ol class="bx-list">${ev}</ol>` : '<p class="muted">Aucune étape de suivi pour le moment.</p>'}</div>`;
-  },
-  /* Vente liée à une commande du site → id de la commande : son suivi est lu par le site, sans référence à saisir (2026-12-22) */
+  /* Vente liée à une commande du site, ou envoyée vers Boxtal (boxtalOrder, 2026-12-27) → id de la commande : son suivi est lu par le site, sans référence à saisir */
   _trackId(s) {
-    const id = String(s.wooId || s.wooOrder || '');
+    const id = String(s.wooId || s.wooOrder || (s.boxtalOrder && s.boxtalOrder.id) || '');
     return /^\d+$/.test(id) && typeof WooCmd !== 'undefined' && WooCmd._can() ? id : '';
   },
-  async showTracking(id) {
+  showTracking(id) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
-    const site = this._trackId(s);
-    if (site) {
-      U.modal({ title: 'Commande du site n° ' + U.esc(s.wooOrder || site), body: `<div class="bx-card" data-bx-card="${site}">${WooCmd.trackCard(site)}</div><div class="mt">${WooCmd.linkBtn(site)}</div>`, hideOk: true });
-      WooCmd.track(site);
-      return;
-    }
-    const ref = String(s.boxtalRef || '').trim();
-    if (!ref) { U.toast('Saisis d\'abord la référence d\'envoi Boxtal de cette vente.', true); return; }
-    U.modal({ title: '📦 Suivi Boxtal', body: '<p class="muted">Lecture du suivi chez Boxtal…</p>', hideOk: true });
-    let html;
-    try {
-      const { data, error } = await Store.sb.functions.invoke('woo-commandes', { body: { action: 'suivi', ref } });
-      if (error) throw error;
-      if (!data || !data.ok) html = this._trackHTML(ref, null, (data && (data.error + (data.detail ? ' — ' + data.detail : ''))) || 'Réponse vide de Boxtal.');
-      else html = this._trackHTML(ref, Ship.trackNorm(data.data));
-    } catch (e) { html = this._trackHTML(ref, null, 'Suivi indisponible : ' + (e && e.message || e)); }
-    const b = document.getElementById('modalBody'); if (b) b.innerHTML = html;
+    const site = this._trackId(s); if (!site) return;
+    U.modal({ title: s.wooId || s.wooOrder ? 'Commande du site n° ' + U.esc(s.wooOrder || site) : 'Envoi Boxtal n° ' + U.esc(s.boxtalOrder.number || site), body: `<div class="bx-card" data-bx-card="${site}">${WooCmd.trackCard(site)}</div><div class="mt">${WooCmd.linkBtn(site)}</div>`, hideOk: true });
+    WooCmd.track(site);
+  },
+  /* Suivi dans la fiche : étapes Boxtal pour une commande du site ; sinon n° de colis saisi à la main → page de suivi Mondial Relay.
+     (Boxtal refuse de lire les envois faits directement sur boxtal.com avec la clé du site : vérifié le 2026-12-27, réponse 403.) */
+  _trackField(s, site) {
+    const url = site ? '' : Ship.colisUrl(s.boxtalRef);
+    return (site ? (WooCmd.trackSoon(site), `<span data-bx-chip="${site}">${WooCmd.trackChip(site)}</span><button class="btn-ghost btn-sm" onclick="Ventes.showTracking('${s.id}')" title="Étapes du colis, statut et référence, lus chez Boxtal">📦 Suivi</button>`)
+      : (!s.boxtalRef && WooCmd.envoiPossible(s) ? `<button class="btn-ghost btn-sm" onclick="WooCmd.envoiForm('${s.id}')" title="Créer l'envoi dans Boxtal avec l'adresse du client ; le suivi s'affichera ici tout seul">${U.icon('send')} Envoyer vers Boxtal</button>` : '')
+        + `<input type="text" value="${U.esc(s.boxtalRef || '')}" placeholder="n° de colis" aria-label="Numéro de colis Mondial Relay" title="Envoi fait directement sur Boxtal : colle la « réf. transporteur » (8 chiffres), page Envois expédiés" style="width:190px;" onchange="Ventes.setBoxtalRef('${s.id}',this.value)">`
+        + (url ? `<a class="btn-ghost btn-sm" href="${U.esc(url)}" target="_blank" rel="noopener" title="Ouvrir le suivi du colis chez Mondial Relay">📦 Suivi</a>` : ''))
+      + `<button class="btn-ghost btn-sm" onclick="WooCmd.openBoxtal()" title="Ouvrir la centrale d'expéditions Boxtal (envois à traiter) pour faire l'envoi">↗ Boxtal</button>`;
   },
   setShippingCost(id, val, ht, quiet) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
@@ -1507,7 +1496,7 @@ const Ventes = {
           ${s.cancelled ? (s.discountPct ? field('Réduction', '−' + U.qty(s.discountPct) + ' %' + (s.discountCode ? ' · code ' + U.esc(s.discountCode) : '')) : '') : field('Réduction %', `<input type="number" step="0.5" min="0" max="99" value="${U.num(s.discountPct) || ''}" placeholder="0" style="width:70px;" onchange="Ventes.setDiscount('${s.id}',this.value)">${s.discountAmount ? ` <span class="muted">(−${U.eur(s.discountAmount)})</span>` : ''}`)}${!s.cancelled ? field('Code', `<input type="text" value="${U.esc(s.discountCode || '')}" placeholder="code" data-clcombo="codes" autocomplete="off" style="width:120px;" onchange="Ventes.setDiscountCode('${s.id}',this.value)">`) : ''}
           ${s.delivery === 'livraison' ? field('Port client', `<span class="badge ${s.shippingChargedToCustomer ? 'info' : 'warn'}" style="cursor:pointer;" title="Cliquer pour changer" onclick="Ventes.toggleShippingCharged('${s.id}')">${s.shippingChargedToCustomer ? `✅ Facturé (${U.eur(s.shippingFeeCollected)})` : '❌ Offert'}</span>`) : ''}
           ${s.delivery === 'livraison' ? field('Frais d\'envoi', this._shipField(s, 'width:130px;')) : ''}
-          ${s.delivery === 'livraison' && !s.cancelled ? field('Suivi Boxtal', `<span class="bx-field">${site ? (WooCmd.trackSoon(site), `<span data-bx-chip="${site}">${WooCmd.trackChip(site)}</span>`) : `<input type="text" value="${U.esc(s.boxtalRef || '')}" placeholder="réf. d'envoi" style="width:150px;" onchange="Ventes.setBoxtalRef('${s.id}',this.value)">`}<button class="btn-ghost btn-sm" onclick="Ventes.showTracking('${s.id}')" title="Étapes du colis, statut et référence, lus chez Boxtal">📦 Suivi</button><button class="btn-ghost btn-sm" onclick="WooCmd.openBoxtal()" title="Ouvrir la centrale d'expéditions Boxtal (envois à traiter) pour faire l'envoi">↗ Boxtal</button></span>`) : ''}
+          ${s.delivery === 'livraison' && !s.cancelled ? field('Suivi du colis', `<span class="bx-field">${this._trackField(s, site)}</span>`) : ''}
           ${s.wooOrder || this._saleKind(s) === 'online' ? field('Commande du site', `<input type="text" inputmode="numeric" value="${U.esc(s.wooOrder || '')}" placeholder="n° commande" style="width:110px;" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" onchange="Ventes.setWooOrder('${s.id}',this.value)" title="Numéro de commande WooCommerce (ex. 115316) : à la validation, la commande est relue sur le site et complète la vente (client, port, réf. Boxtal, code). Vide = retirer le lien.">${s.wooOrder ? ' ' + WooCmd.linkBtn(s.wooId || s.wooOrder) + (WooCmd._can() ? ` <button class="btn-ghost btn-sm" onclick="Ventes.syncWooOrder('${s.id}')" title="Relire cette commande sur le site et compléter la vente">🔄</button>` : '') : ''}<span data-woo-sync="${s.id}" style="font-size:.8rem;margin-left:6px;">${this._wooSyncing[s.id] ? '⏳ Synchro…' : ''}</span>`) : ''}
           ${this._isRealEvent(s) ? field('Frais stand', `<input type="number" step="0.01" min="0" value="${U.num(s.eventFee)}" style="width:80px;" onchange="Ventes.setEventFee('${s.id}',this.value)">`) : ''}
           ${this._isRealEvent(s) ? field('Repas', `<input type="number" step="0.01" min="0" value="${U.num(s.mealFee)}" style="width:80px;" onchange="Ventes.setMealFee('${s.id}',this.value)">`) : ''}

@@ -226,7 +226,7 @@ async function rattraper(req: Request, jours: number) {
     const r = await fetch(`${api.base}/orders?after=${encodeURIComponent(after)}&per_page=50&page=${page}&orderby=date&order=asc`, { headers: { Authorization: api.auth } });
     if (!r.ok) return json({ ok: false, error: `WooCommerce a répondu ${r.status}` }, 502);
     const list = await r.json();
-    for (const o of list) { await store(o); n++; }
+    for (const o of list) if (!estEnvoiDirect(o)) { await store(o); n++; }
     if (list.length < 50) break;
   }
   return json({ ok: true, n });
@@ -462,6 +462,29 @@ async function suiviCommande(req: Request, idBrut: unknown) {
   return json({ ok: false, error: String(d?.message || `le site a répondu ${r.status}`).slice(0, 200) }, 502);
 }
 
+// Vente directe → Boxtal (2026-12-27). Boxtal ne lit que les commandes du site : la route wc-touffu/v1/envoi (site/touffu-envoi-boxtal.php) en crée
+// une au statut « envoi-direct », que l'extension Boxtal Connect synchronise. La vente existe déjà dans l'appli : cette commande ne doit jamais
+// revenir comme commande du site (voir estEnvoiDirect), ni toucher au stock.
+const ENVOI_DIRECT = "envoi-direct";
+// deno-lint-ignore no-explicit-any
+function estEnvoiDirect(o: any): boolean {
+  // deno-lint-ignore no-explicit-any
+  return o?.status === ENVOI_DIRECT || (Array.isArray(o?.meta_data) && o.meta_data.some((m: any) => m?.key === "_touffu_vente"));
+}
+async function envoyerBoxtal(req: Request, envoi: unknown) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const r = await fetch(`${api.base.replace(/\/wc\/v3$/, "/wc-touffu/v1")}/envoi`, {
+    method: "POST", headers: { Authorization: api.auth, "Content-Type": "application/json" }, body: JSON.stringify(envoi || {}),
+  });
+  // deno-lint-ignore no-explicit-any
+  const d: any = await r.json().catch(() => null);
+  if (r.ok && d?.ok && d.id) return json({ ok: true, id: d.id, numero: String(d.numero || d.id), deja: !!d.deja });
+  if (d?.code === "rest_no_route") return json({ ok: false, error: "le fichier touffu-envoi-boxtal.php n'est pas installé sur le site" }, 501);
+  return json({ ok: false, error: String(d?.message || `le site a répondu ${r.status}`).slice(0, 200) }, r.status === 400 ? 400 : 502);
+}
+
 // ---------- Origine des commandes, pour les statistiques (2026-12-20) ----------
 // POST { action: "origines", depuis?: "AAAA-MM-JJTHH:MM:SS" } (admin) : commandes du site (100 par page, 2 000 au plus par appel, des plus anciennes
 // aux plus récentes) avec seulement n°, statut, date, total et origine. complet = false → rappeler avec depuis = date de la dernière reçue.
@@ -473,7 +496,7 @@ async function origines(req: Request, depuis: unknown) {
   const list = await toutes(api, "/orders?orderby=date&order=asc&_fields=id,number,status,date_created_gmt,date_created,total,meta_data" + (after ? "&after=" + encodeURIComponent(after) : ""));
   if (typeof list === "string") return json({ ok: false, error: list }, 502);
   // deno-lint-ignore no-explicit-any
-  const orders = list.map((o: any) => ({
+  const orders = list.filter((o: any) => !estEnvoiDirect(o)).map((o: any) => ({
     id: o.id, number: String(o.number || o.id), status: o.status, total: num(o.total),
     date: o.date_created_gmt ? o.date_created_gmt + "Z" : dateOf(o.date_created), origin: originOf(o.meta_data),
   }));
@@ -720,6 +743,7 @@ Deno.serve(async (req) => {
       const topic = req.headers.get("x-wc-webhook-topic") || "";
       if (!topic.startsWith("order.")) return json({ ok: true, ignored: topic });
       const o = JSON.parse(raw);
+      if (estEnvoiDirect(o)) return json({ ok: true, ignored: ENVOI_DIRECT });   // vente de l'appli envoyée à Boxtal : pas une commande du site
       const sens = await storeWebhook(o);   // stock partagé : seulement au passage « payée » ou « annulée », une seule fois par commande
       if (sens) { try { await partager(o, sens); } catch (e) { console.error("stock partagé", o.id, e); } }
       if (sens) { try { await pushCommande(o, sens); } catch (e) { console.error("push commande", o.id, e); } }
@@ -731,6 +755,7 @@ Deno.serve(async (req) => {
     if (body.action === "stock") return await envoyerStock(req, body.items);
     if (body.action === "suivi") return await suivi(req, body.ref);
     if (body.action === "suivi-commande") return await suiviCommande(req, body.id);
+    if (body.action === "envoyer-boxtal") return await envoyerBoxtal(req, body.envoi);
     if (body.action === "terminer") return await terminer(req, body.id, body.maintenant === true);
     if (["differes", "differes-annuler", "terminer-differes"].includes(body.action)) return await differes(req, body);
     if (body.action === "commande") return await commande(req, body.numero);
