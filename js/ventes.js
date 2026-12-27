@@ -994,7 +994,7 @@ const Ventes = {
     const ht = !!this._shipHT[s.id], k = 1 + U.num(Store.state.settings.vatRate ?? 20) / 100, v = U.num(s.shippingCost), shown = ht ? Math.round(v / k * 100) / 100 : v;
     return `<div class="tax-in" ${style ? `style="${style}"` : ''}><input type="number" step="0.01" min="0" placeholder="0" value="${shown || ''}" onchange="Ventes.setShippingCost('${s.id}',this.value,${ht})"><button type="button" class="tax-tag" data-tax="${ht ? 'HT' : 'TTC'}" title="Clique pour basculer TTC ⇄ HT (le montant est toujours enregistré en TTC)" onmousedown="event.preventDefault()" onclick="event.stopPropagation();Ventes.toggleShipTax('${s.id}',this)">${ht ? 'HT' : 'TTC'}</button></div><div class="muted ship-hint" data-sid="${s.id}" style="font-size:.74rem;margin-top:2px;">${this._shipHint(s)}</div>`;
   },
-  /* ---------- Suivi Boxtal (2026-12-12) : référence d'expédition gardée sur la vente, étapes lues par WooCmd.track ---------- */
+  /* ---------- Suivi Boxtal (2026-12-12) : n° de colis (ou réf. Boxtal) gardé sur la vente ---------- */
   /* Numéro de commande WooCommerce saisi à la main (ventes en ligne anciennes ou créées sans lien) : sert au bouton « Voir sur WooCommerce » (2026-12-12). */
   setWooOrder(id, val) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
@@ -1039,31 +1039,33 @@ const Ventes = {
   },
   setBoxtalRef(id, val) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
-    const v = String(val || '').trim(); if (v === (s.boxtalRef || '')) return;
-    if (v && !Ship.refOk(v)) { U.toast('Référence Boxtal : lettres, chiffres et tirets seulement, sans espace.', true); return; }
+    const v = Ship.colisNum(val); if (v === (s.boxtalRef || '')) return;
     const snap = Store.snapshot('sales', s);
     if (v) s.boxtalRef = v; else delete s.boxtalRef;
-    const entry = Store.commitSnapshot(snap, 'vente', `Réf. Boxtal — ${U.frDateTime(s.ts)} : ${v || 'retirée'}`);
-    U.toast(v ? 'Référence Boxtal enregistrée.' : 'Référence Boxtal retirée.', false, entry.id);
+    const entry = Store.commitSnapshot(snap, 'vente', `N° de colis — ${U.frDateTime(s.ts)} : ${v || 'retiré'}`);
+    U.toast(!v ? 'Numéro de colis retiré.' : Ship.colisUrl(v) ? 'Numéro de colis enregistré.' : 'Enregistré, mais sans lien de suivi : il faut la « réf. transporteur » de Boxtal (8 chiffres).', !!v && !Ship.colisUrl(v), entry.id);
     Store.save('sales');
-    this.render();   // le suivi apparaît à côté de la référence
+    this.render();   // le bouton Suivi apparaît à côté du numéro
   },
   /* Vente liée à une commande du site → id de la commande : son suivi est lu par le site, sans référence à saisir (2026-12-22) */
   _trackId(s) {
     const id = String(s.wooId || s.wooOrder || '');
     return /^\d+$/.test(id) && typeof WooCmd !== 'undefined' && WooCmd._can() ? id : '';
   },
-  /* Ce que lit le suivi : la commande du site, sinon « ref: » + la référence d'une expédition faite directement sur boxtal.com (2026-12-27) */
-  _trackKey(s) {
-    const ref = String(s.boxtalRef || '').trim();
-    return this._trackId(s) || (Ship.refOk(ref) && typeof WooCmd !== 'undefined' && WooCmd._can() ? 'ref:' + ref : '');
-  },
   showTracking(id) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
-    const site = this._trackId(s), key = this._trackKey(s);
-    if (!key) { U.toast(s.boxtalRef ? 'Suivi indisponible : référence invalide ou compte sans accès.' : 'Saisis d\'abord la référence d\'expédition Boxtal de cette vente.', true); return; }
-    U.modal({ title: site ? 'Commande du site n° ' + U.esc(s.wooOrder || site) : 'Expédition Boxtal ' + U.esc(s.boxtalRef), body: `<div class="bx-card" data-bx-card="${key}">${WooCmd.trackCard(key)}</div>${site ? `<div class="mt">${WooCmd.linkBtn(site)}</div>` : ''}`, hideOk: true });
-    WooCmd.track(key);
+    const site = this._trackId(s); if (!site) return;
+    U.modal({ title: 'Commande du site n° ' + U.esc(s.wooOrder || site), body: `<div class="bx-card" data-bx-card="${site}">${WooCmd.trackCard(site)}</div><div class="mt">${WooCmd.linkBtn(site)}</div>`, hideOk: true });
+    WooCmd.track(site);
+  },
+  /* Suivi dans la fiche : étapes Boxtal pour une commande du site ; sinon n° de colis saisi à la main → page de suivi Mondial Relay.
+     (Boxtal refuse de lire les envois faits directement sur boxtal.com avec la clé du site : vérifié le 2026-12-27, réponse 403.) */
+  _trackField(s, site) {
+    const url = site ? '' : Ship.colisUrl(s.boxtalRef);
+    return (site ? (WooCmd.trackSoon(site), `<span data-bx-chip="${site}">${WooCmd.trackChip(site)}</span><button class="btn-ghost btn-sm" onclick="Ventes.showTracking('${s.id}')" title="Étapes du colis, statut et référence, lus chez Boxtal">📦 Suivi</button>`)
+      : `<input type="text" value="${U.esc(s.boxtalRef || '')}" placeholder="n° de colis" aria-label="Numéro de colis Mondial Relay" title="Envoi fait directement sur Boxtal : colle la « réf. transporteur » (8 chiffres), page Envois expédiés" style="width:190px;" onchange="Ventes.setBoxtalRef('${s.id}',this.value)">`
+        + (url ? `<a class="btn-ghost btn-sm" href="${U.esc(url)}" target="_blank" rel="noopener" title="Ouvrir le suivi du colis chez Mondial Relay">📦 Suivi</a>` : ''))
+      + `<button class="btn-ghost btn-sm" onclick="WooCmd.openBoxtal()" title="Ouvrir la centrale d'expéditions Boxtal (envois à traiter) pour faire l'envoi">↗ Boxtal</button>`;
   },
   setShippingCost(id, val, ht, quiet) {
     const s = Store.state.sales.find(x => x.id === id); if (!s) return;
@@ -1479,7 +1481,7 @@ const Ventes = {
           <span class="hc-act"><span class="a1">${!s.cancelled ? `<button class="btn-ghost btn-sm" title="${this._isEventSale(s) ? 'Événement, frais de stand, consommables, prix' : 'Frais d envoi, consommables (carton), prix'}" onclick="Ventes.editEventTicket('${s.id}')">${this._isEventSale(s) ? '🎪' : '✏️'} <span class="bt-l">Modifier</span></button>` : ''}</span><span class="a2">${s.cancelled ? '<span class="badge bad">annulée</span>' : s.historical ? '' : `<button class="btn-ghost btn-sm" title="Annuler la sortie et remettre le stock (la vente reste, marquée annulée)" onclick="Ventes.cancelSale('${s.id}')">Annuler</button>`}</span><span class="a3"><button class="btn-ghost btn-sm" title="Supprimer de l'historique" onclick="Ventes.deleteSales('${s.id}')">🗑</button></span></span>
         </div></td></tr>`;
       if (!open) return head;
-      const kind = this._saleKind(s), bxOn = s.delivery === 'livraison' && !s.cancelled, site = bxOn ? this._trackId(s) : '', bxKey = bxOn ? this._trackKey(s) : '';
+      const kind = this._saleKind(s), site = s.delivery === 'livraison' && !s.cancelled ? this._trackId(s) : '';
       const summaryRow = s.cancelled ? '' : `<tr class="sale-detail sale-open"><td colspan="9"><details class="fold" ${this._sumOpen && this._sumOpen[s.id] ? 'open' : ''} ontoggle="Ventes._sumOpen=Ventes._sumOpen||{};Ventes._sumOpen['${s.id}']=this.open"><summary><b>🧮 Résumé de cette commande</b> <span class="sensitive ${Pricing.saleProfit(s).net >= 0 ? 'pos' : 'neg'}">bénéfice net ${U.eur(Pricing.saleProfit(s).net)}</span></summary><div class="fold-body sensitive">${this.saleSummaryHTML(s)}</div></details></td></tr>`;
       const detail = `<tr class="sale-detail sale-open ${s.cancelled ? 'dim' : ''}"><td colspan="9"><div class="sh-info">
           <button class="btn-ghost btn-sm" title="Replier cette vente" onclick="Ventes.toggleHistOpen('${s.id}')">▴ Replier</button>
@@ -1493,7 +1495,7 @@ const Ventes = {
           ${s.cancelled ? (s.discountPct ? field('Réduction', '−' + U.qty(s.discountPct) + ' %' + (s.discountCode ? ' · code ' + U.esc(s.discountCode) : '')) : '') : field('Réduction %', `<input type="number" step="0.5" min="0" max="99" value="${U.num(s.discountPct) || ''}" placeholder="0" style="width:70px;" onchange="Ventes.setDiscount('${s.id}',this.value)">${s.discountAmount ? ` <span class="muted">(−${U.eur(s.discountAmount)})</span>` : ''}`)}${!s.cancelled ? field('Code', `<input type="text" value="${U.esc(s.discountCode || '')}" placeholder="code" data-clcombo="codes" autocomplete="off" style="width:120px;" onchange="Ventes.setDiscountCode('${s.id}',this.value)">`) : ''}
           ${s.delivery === 'livraison' ? field('Port client', `<span class="badge ${s.shippingChargedToCustomer ? 'info' : 'warn'}" style="cursor:pointer;" title="Cliquer pour changer" onclick="Ventes.toggleShippingCharged('${s.id}')">${s.shippingChargedToCustomer ? `✅ Facturé (${U.eur(s.shippingFeeCollected)})` : '❌ Offert'}</span>`) : ''}
           ${s.delivery === 'livraison' ? field('Frais d\'envoi', this._shipField(s, 'width:130px;')) : ''}
-          ${s.delivery === 'livraison' && !s.cancelled ? field('Suivi Boxtal', `<span class="bx-field">${site ? '' : `<input type="text" value="${U.esc(s.boxtalRef || '')}" placeholder="réf. Boxtal" aria-label="Référence Boxtal" title="Référence de l'expédition faite directement sur boxtal.com" style="width:190px;" onchange="Ventes.setBoxtalRef('${s.id}',this.value)">`}${bxKey ? (WooCmd.trackSoon(bxKey), `<span data-bx-chip="${bxKey}">${WooCmd.trackChip(bxKey)}</span>`) : ''}<button class="btn-ghost btn-sm" onclick="Ventes.showTracking('${s.id}')" title="Étapes du colis, statut et référence, lus chez Boxtal">📦 Suivi</button><button class="btn-ghost btn-sm" onclick="WooCmd.openBoxtal()" title="Ouvrir la centrale d'expéditions Boxtal (envois à traiter) pour faire l'envoi">↗ Boxtal</button></span>`) : ''}
+          ${s.delivery === 'livraison' && !s.cancelled ? field('Suivi du colis', `<span class="bx-field">${this._trackField(s, site)}</span>`) : ''}
           ${s.wooOrder || this._saleKind(s) === 'online' ? field('Commande du site', `<input type="text" inputmode="numeric" value="${U.esc(s.wooOrder || '')}" placeholder="n° commande" style="width:110px;" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();}" onchange="Ventes.setWooOrder('${s.id}',this.value)" title="Numéro de commande WooCommerce (ex. 115316) : à la validation, la commande est relue sur le site et complète la vente (client, port, réf. Boxtal, code). Vide = retirer le lien.">${s.wooOrder ? ' ' + WooCmd.linkBtn(s.wooId || s.wooOrder) + (WooCmd._can() ? ` <button class="btn-ghost btn-sm" onclick="Ventes.syncWooOrder('${s.id}')" title="Relire cette commande sur le site et compléter la vente">🔄</button>` : '') : ''}<span data-woo-sync="${s.id}" style="font-size:.8rem;margin-left:6px;">${this._wooSyncing[s.id] ? '⏳ Synchro…' : ''}</span>`) : ''}
           ${this._isRealEvent(s) ? field('Frais stand', `<input type="number" step="0.01" min="0" value="${U.num(s.eventFee)}" style="width:80px;" onchange="Ventes.setEventFee('${s.id}',this.value)">`) : ''}
           ${this._isRealEvent(s) ? field('Repas', `<input type="number" step="0.01" min="0" value="${U.num(s.mealFee)}" style="width:80px;" onchange="Ventes.setMealFee('${s.id}',this.value)">`) : ''}

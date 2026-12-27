@@ -1501,10 +1501,11 @@ function t52() {
 /* ---------- 53 : suivi Boxtal (2026-12-12) ---------- */
 eq('53a référence choisie parmi les champs Boxtal', run(`Ship.boxtalPick([{ k: 'bw_note', v: 'avec espaces' }, { k: '_bw_shipping_order', v: 'ORD-123abc' }])`), 'ORD-123abc');
 eq('53a aucune référence exploitable', run(`Ship.boxtalPick([{ k: 'x', v: 'a b' }])`), '');
-const tn = run(`Ship.trackNorm({ content: { parcels: [{ trackingNumber: 'MR123', trackingUrl: 'https://t/x', events: [{ date: '2026-12-10T08:00:00Z', label: 'Pris en charge' }, { date: '2026-12-11T09:00:00Z', label: 'En livraison', status: 'OUT' }] }] } })`);
-eq('53b événements triés du plus récent', tn.events.map(e => e.label), ['En livraison', 'Pris en charge']);
-eq('53b statut = dernier événement + colis', [tn.status, tn.refs[0].ref, tn.refs[0].url], ['En livraison', 'MR123', 'https://t/x']);
-eq('53b réponse vide', run(`Ship.trackNorm(null).events.length`), 0);
+const mr = 'https://www.mondialrelay.fr/suivi-de-colis?codeMarque=M1&numeroExpedition=78903332&language=FR';
+eq('53b n° de colis → lien Mondial Relay', run(`Ship.colisUrl('78903332')`), mr);
+eq('53b pas de lien pour une réf. Boxtal, vide ou autre', [run(`Ship.colisUrl('2612210110MONRX8UEFR')`), run(`Ship.colisUrl('')`), run(`Ship.colisUrl('7890"332')`)], ['', '', '']);
+eq('53b saisie nettoyée ; lien collé → numéro', [run(`Ship.colisNum(' 7890 3332 ')`), run(`Ship.colisNum('https://www.mondialrelay.com/public/permanent/tracking.aspx?ens=X&exp=78903332&language=FR')`), run(`Ship.colisNum('${mr}')`)], ['78903332', '78903332', '78903332']);
+eq('53b fiche : vente directe → champ + lien', [run(`Ventes._trackField({ id: 'x', boxtalRef: '78903332' }, '').includes('numeroExpedition=78903332')`), run(`Ventes._trackField({ id: 'x' }, '').includes('mondialrelay')`)], [true, false]);
 
 /* ---------- 53 : lien vers la commande WooCommerce (2026-12-12) ---------- */
 eq('53a lien admin de la commande', run(`WooCmd.adminUrl(1234)`), 'https://www.touffu-shop.com/wp-admin/post.php?post=1234&action=edit');
@@ -1876,26 +1877,6 @@ async function t67() {
   eq('67d panne affichée avec sa raison', r.err.includes('panne'), true);
   eq('67d commande pas encore expédiée', r.none.includes('pas encore'), true);
   eq('67e vente sans commande du site : référence à la main', run(`Ventes._trackId({ delivery: 'livraison' })`), '');
-  /* Expédition faite directement sur boxtal.com, lue par sa référence (2026-12-27) */
-  sandbox.__raw = { status: 200, content: [
-    { trackingNumber: 'MR1', packageTrackingUrl: 'https://suivi.test/MR1', status: 'SHIPPED', message: 'Expédié', date: '2026-12-26T09:00:00Z', history: [{ status: 'ANNOUNCED', message: 'Annoncé', date: '2026-12-25T09:00:00Z' }] },
-    { trackingNumber: 'MR2', status: 'DELIVERED', message: 'Livré', date: '2026-12-26T12:00:00Z' }] };
-  const d = run(`WooCmd.trackNorm(Ship.trackEnvois('BX-1', __raw))`);
-  eq('67f un colis par n° de suivi, avec son lien et ses étapes', d.envois.map(e => [e.ref, e.colis.map(c => [c.ref, c.url, c.events.map(x => x.label)])]), [['BX-1', [['MR1', 'https://suivi.test/MR1', ['Expédié', 'Annoncé']], ['MR2', '', ['Livré']]]]]);
-  eq('67f statut = étape la plus récente', d.status, 'Livré');
-  eq('67f étapes à plat du même colis regroupées', run(`Ship.trackEnvois('B', [{ trackingNumber: 'X', date: '2026-12-25', label: 'a' }, { trackingNumber: 'X', date: '2026-12-26', label: 'b' }])`)[0].colis.map(c => c.etapes.length), [2]);
-  eq('67f rien chez Boxtal', [run(`Ship.trackEnvois('B', null)`), run(`Ship.trackEnvois('B', { status: 200, content: [] })`)], [[], []]);
-  const k = await run(`(async () => {
-    const i0 = WooCmd._invoke, c0 = WooCmd._can, calls = []; WooCmd._trk = {}; WooCmd._can = () => true;
-    WooCmd._invoke = async b => { calls.push(b); return b.reference === 'KO-1' ? { ok: false, error: 'refus' } : { ok: true, data: __raw }; };
-    await WooCmd.track('ref:BX-1'); await WooCmd.track('ref:KO-1');
-    const out = { calls, card: WooCmd.trackCard('ref:BX-1'), ko: WooCmd.trackCard('ref:KO-1'),
-      keys: [{ boxtalRef: 'BX-1' }, { boxtalRef: 'BX-1', wooId: '12' }, { boxtalRef: 'a"b c' }, {}].map(s => Ventes._trackKey(s)) };
-    WooCmd._invoke = i0; WooCmd._can = c0; WooCmd._trk = {}; return out;
-  })()`);
-  eq('67g demande par référence', k.calls[0], { action: 'suivi-reference', reference: 'BX-1' });
-  eq('67g même bloc que les commandes du site', [k.card.includes('Expédition <b>BX-1</b>'), k.card.includes('href="https://suivi.test/MR1"'), k.ko.includes('refus')], [true, true, true]);
-  eq('67h la commande du site passe avant la référence ; référence invalide ignorée', k.keys, ['ref:BX-1', '12', '', '']);
 }
 async function t62() {
 reset();

@@ -7,9 +7,9 @@
 //    relit les commandes récentes via l'API REST du site (au cas où un webhook se serait perdu) et les range de la même façon.
 // 3) POST { action: "stock", items: [{ sku, stock }] } envoyé PAR L'APPLI (admin ou équipe) :
 //    retrouve chaque produit / variation du site par son UGS (SKU) et met son stock à jour (gestion du stock activée).
-// 5) POST { action: "suivi-commande", id } envoyé PAR L'APPLI (admin) : suivi Boxtal d'une commande du site, demandé au site lui-même, où l'extension
+// 5) POST { action: "suivi", ref } envoyé PAR L'APPLI (admin) : interroge l'API Boxtal (suivi d'un envoi) et renvoie la réponse brute (2026-12-12).
+//    POST { action: "suivi-commande", id } envoyé PAR L'APPLI (admin) : suivi Boxtal d'une commande du site, demandé au site lui-même, où l'extension
 //    Boxtal est déjà reliée (site/touffu-suivi-boxtal.php) : pas de clé API Boxtal à créer (2026-12-22).
-//    POST { action: "suivi-reference", reference } (admin) : pareil pour une expédition faite directement sur boxtal.com (2026-12-27).
 // 7) Stock partagé (2026-12-15) : à l'arrivée d'une commande payée (ou à son annulation), si un article partage son stock avec d'autres variantes
 //    (unité + lots sans stock propre dans l'appli, lu dans app_state « stockM »), les autres variantes sont recalculées et posées sur le site — voir partage.ts.
 //    POST { action: "origines", depuis? } envoyé PAR L'APPLI (admin) : n°, date, total et origine (Google, Instagram…) des commandes, pour les statistiques.
@@ -35,6 +35,7 @@
 // Secrets à définir dans Supabase (Edge Functions → Secrets) :
 //   WOO_WEBHOOK_SECRET  : le « Secret » saisi dans WooCommerce → Réglages → Avancé → Webhooks
 //   WOO_URL             : https://touffu-shop.com   (rattrapage + envoi du stock)
+//   BOXTAL_KEY / BOXTAL_SECRET : clé et secret d'une application API Boxtal v3 (suivi des envois) ; BOXTAL_API (facultatif) = URL de base
 //   WOO_CK / WOO_CS     : clé client / secret client d'une clé API REST en LECTURE/ÉCRITURE (rattrapage + envoi du stock)
 // SUPABASE_URL et SUPABASE_SERVICE_ROLE_KEY sont fournis automatiquement par Supabase.
 // Déploiement : la vérification JWT doit être DÉSACTIVÉE (WooCommerce n'envoie pas de jeton Supabase) — voir GUIDE_INSTALLATION.md §7.
@@ -429,31 +430,35 @@ async function commande(req: Request, numero: unknown) {
   return json({ ok: true, order: slim(o) });
 }
 
+// Suivi d'un envoi Boxtal (API v3) : l'appli envoie la référence, la fonction ajoute la clé secrète et renvoie la réponse brute.
+async function suivi(req: Request, ref: unknown) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const key = Deno.env.get("BOXTAL_KEY"), secret = Deno.env.get("BOXTAL_SECRET");
+  if (!key || !secret) return json({ ok: false, error: "BOXTAL_KEY / BOXTAL_SECRET non configurés dans Supabase" }, 400);
+  const id = String(ref || "").trim();
+  if (!/^[A-Za-z0-9._:-]{3,80}$/.test(id)) return json({ ok: false, error: "référence d'envoi invalide" }, 400);
+  const base = (Deno.env.get("BOXTAL_API") || "https://api.boxtal.com/shipping/v3.1").replace(/\/$/, "");
+  const r = await fetch(`${base}/shipping-order/${encodeURIComponent(id)}/tracking`, { headers: { Authorization: "Basic " + btoa(key + ":" + secret), Accept: "application/json" } });
+  const txt = await r.text();
+  // deno-lint-ignore no-explicit-any
+  let data: any = null; try { data = JSON.parse(txt); } catch { /* réponse non JSON */ }
+  if (!r.ok) return json({ ok: false, error: `Boxtal a répondu ${r.status}`, detail: txt.slice(0, 300) }, 502);
+  return json({ ok: true, data });
+}
+
 // Suivi Boxtal d'une commande du site (2026-12-22). L'extension Boxtal ne range pas le suivi dans la commande (meta_data ne contient que le point
 // relais) : elle le lit chez Boxtal à chaque affichage. Le site le renvoie par la route wc-touffu/v1/suivi/{id}, avec la clé WooCommerce habituelle.
 async function suiviCommande(req: Request, idBrut: unknown) {
-  const id = String(idBrut ?? "").trim();
-  if (!/^\d{1,12}$/.test(id)) return json({ ok: false, error: "numéro de commande invalide" }, 400);
-  return await suiviDuSite(req, `/suivi/${id}`, (d) => ({ envois: Array.isArray(d.envois) ? d.envois : [] }));
-}
-
-// Suivi d'une expédition faite directement sur boxtal.com, par sa référence (2026-12-27) : même chemin, la réponse de Boxtal est renvoyée telle quelle.
-async function suiviReference(req: Request, refBrute: unknown) {
-  const ref = String(refBrute ?? "").trim();
-  if (!/^[A-Za-z0-9._:-]{3,80}$/.test(ref)) return json({ ok: false, error: "référence d'envoi invalide" }, 400);
-  return await suiviDuSite(req, `/suivi-reference?reference=${encodeURIComponent(ref)}`, (d) => ({ data: d.data ?? null }));
-}
-
-// deno-lint-ignore no-explicit-any
-async function suiviDuSite(req: Request, chemin: string, garder: (d: any) => Record<string, unknown>) {
   if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
   const api = wooApi();
   if (!api) return json({ ok: false, error: NO_API }, 400);
-  const r = await fetch(api.base.replace(/\/wc\/v3$/, "/wc-touffu/v1") + chemin, { headers: { Authorization: api.auth } });
+  const id = String(idBrut ?? "").trim();
+  if (!/^\d{1,12}$/.test(id)) return json({ ok: false, error: "numéro de commande invalide" }, 400);
+  const r = await fetch(`${api.base.replace(/\/wc\/v3$/, "/wc-touffu/v1")}/suivi/${id}`, { headers: { Authorization: api.auth } });
   // deno-lint-ignore no-explicit-any
   const d: any = await r.json().catch(() => null);
-  if (r.ok && d?.ok) return json({ ok: true, ...garder(d) });
-  if (d?.code === "rest_no_route") return json({ ok: false, error: "le fichier touffu-suivi-boxtal.php du site est absent ou pas à jour" }, 501);
+  if (r.ok && d?.ok) return json({ ok: true, envois: Array.isArray(d.envois) ? d.envois : [] });
+  if (d?.code === "rest_no_route") return json({ ok: false, error: "le fichier touffu-suivi-boxtal.php n'est pas installé sur le site" }, 501);
   return json({ ok: false, error: String(d?.message || `le site a répondu ${r.status}`).slice(0, 200) }, 502);
 }
 
@@ -724,7 +729,7 @@ Deno.serve(async (req) => {
     const body = raw ? JSON.parse(raw) : {};
     if (body.action === "rattraper") return await rattraper(req, Number(body.jours) || 30);
     if (body.action === "stock") return await envoyerStock(req, body.items);
-    if (body.action === "suivi-reference") return await suiviReference(req, body.reference);
+    if (body.action === "suivi") return await suivi(req, body.ref);
     if (body.action === "suivi-commande") return await suiviCommande(req, body.id);
     if (body.action === "terminer") return await terminer(req, body.id, body.maintenant === true);
     if (["differes", "differes-annuler", "terminer-differes"].includes(body.action)) return await differes(req, body);
