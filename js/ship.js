@@ -23,10 +23,11 @@ const Ship = {
      Référence d'envoi probable parmi les champs Boxtal de la commande du site ([{k, v}]) : une valeur courte, sans espace, sur une clé qui parle
      de suivi / envoi / référence. Antho la corrige à la main dans la fiche vente si besoin. */
   boxtalPick(list) {
-    const ok = (list || []).filter(m => m && /^[A-Za-z0-9._:-]{3,80}$/.test(String(m.v || '').trim()));
+    const ok = (list || []).filter(m => m && this.refOk(String(m.v || '').trim()));
     const best = ok.find(m => /shipping.?order|shipment.?ref|tracking|reference|ref\b/i.test(m.k)) || ok[0];
     return best ? String(best.v).trim() : '';
   },
+  refOk(ref) { return /^[A-Za-z0-9._:-]{3,80}$/.test(String(ref || '')); },
   /* Réponse brute de l'API Boxtal (forme tolérante : l'API peut renvoyer { content: … }, un tableau de colis, des « events » ou « trackingEvents »…)
      → { status, refs: [{ref, url}], events: [{ts, label, status}] } avec les événements du plus récent au plus ancien. */
   trackNorm(raw) {
@@ -44,7 +45,7 @@ const Ship = {
         const key = ts + '|' + label + '|' + code;
         if (!seen.has(key)) { seen.add(key); out.events.push({ ts, label: label || code, status: code }); }
       }
-      const ref = str(n.trackingNumber || n.parcelReference || n.reference || n.parcelId || n.packageId), url = str(n.trackingUrl || n.url);
+      const ref = str(n.trackingNumber || n.parcelReference || n.reference || n.parcelId || n.packageId), url = str(n.trackingUrl || n.packageTrackingUrl || n.parcelTrackingUrl || n.url);
       if ((ref || url) && !out.refs.some(r => r.ref === ref && r.url === url)) out.refs.push({ ref, url });
       for (const k of Object.keys(n)) { if (n[k] && typeof n[k] === 'object') walk(n[k], depth + 1); }
     };
@@ -53,5 +54,19 @@ const Ship = {
     out.refs = out.refs.filter(r => r.ref || r.url);
     out.status = out.events.length ? (out.events[0].label || out.events[0].status) : '';
     return out;
+  },
+  /* Même réponse brute → envois au format du site ([{ ref, colis: [{ ref, url, etapes }] }], voir WooCmd.trackNorm) : le suivi d'une expédition
+     directe s'affiche dans le même bloc que celui d'une commande (2026-12-27). Un colis par n° de suivi ; [] si Boxtal n'a encore rien. */
+  trackEnvois(ref, raw) {
+    const body = raw && raw.content !== undefined ? raw.content : raw, colis = [];
+    (Array.isArray(body) ? body : [body]).forEach(x => {
+      const t = this.trackNorm(x), r = t.refs.find(y => y.ref) || t.refs[0] || { ref: '', url: '' };
+      if (!t.refs.length && !t.events.length) return;
+      let c = colis.find(y => y.ref === r.ref);
+      if (!c) colis.push(c = { ref: r.ref, url: '', etapes: [] });
+      c.url = c.url || (t.refs.find(y => y.url) || {}).url || '';
+      c.etapes.push(...t.events.map(e => ({ date: e.ts, label: e.label })));
+    });
+    return colis.length ? [{ ref, colis }] : [];
   }
 };

@@ -634,9 +634,10 @@ const WooCmd = {
   /* ---------- Suivi Boxtal d'une commande du site (Antho 2026-12-22) ----------
      Même suivi que l'encadré « Boxtal - Suivi d'expédition » de WooCommerce, sans clé API Boxtal : l'Edge Function (action « suivi-commande »)
      le demande au site, où l'extension Boxtal est déjà reliée. Gardé 10 min en mémoire. Affichages : [data-bx-chip] (dernière étape, fiche
-     vente) et [data-bx-card] (étapes complètes, fenêtres), remplis par _trackPaint. */
+     vente) et [data-bx-card] (étapes complètes, fenêtres), remplis par _trackPaint.
+     Expédition faite directement sur boxtal.com (2026-12-27) : id = « ref: » + référence saisie dans la fiche vente (action « suivi-reference »). */
   TRACK_TTL: 10 * 60000,
-  _trk: {},   // id de commande → { at, t } | { at, err } ; wait = lecture en cours
+  _trk: {},   // id de commande ou « ref:… » → { at, t } | { at, err } ; wait = lecture en cours
   /* Réponse du site → { status, at, envois: [{ ref, colis: [{ ref, url, events: [{ ts, label }] }] }] }, étapes de la plus récente à la plus ancienne */
   trackNorm(envois) {
     const arr = x => Array.isArray(x) ? x.filter(Boolean) : [], str = v => String(v == null ? '' : v).trim(), time = e => Date.parse(e.ts) || 0;
@@ -653,8 +654,9 @@ const WooCmd = {
     if (c && c.wait) return c.wait;
     if (c && !force && Date.now() - c.at < this.TRACK_TTL) return c;
     const wait = (async () => {
-      let r; try { r = await this._invoke({ action: 'suivi-commande', id }); } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
-      this._trk[id] = r && r.ok ? { at: Date.now(), t: this.trackNorm(r.envois) } : { at: Date.now(), err: (r && r.error) || 'réponse vide' };
+      const ref = String(id).startsWith('ref:') ? String(id).slice(4) : '';
+      let r; try { r = await this._invoke(ref ? { action: 'suivi-reference', reference: ref } : { action: 'suivi-commande', id }); } catch (e) { r = { ok: false, error: String(e && e.message || e) }; }
+      this._trk[id] = r && r.ok ? { at: Date.now(), t: this.trackNorm(ref ? Ship.trackEnvois(ref, r.data) : r.envois) } : { at: Date.now(), err: (r && r.error) || 'réponse vide' };
       this._trackPaint(id);
       return this._trk[id];
     })();
@@ -682,7 +684,7 @@ const WooCmd = {
     const head = (h, btn) => `<div class="bx-head"><b>${U.icon('package')} Suivi Boxtal</b>${h}${btn ? again : ''}</div>`;
     if (!c || (!c.t && !c.err)) return head('<span class="muted">Lecture du suivi…</span>');
     if (c.err) return head('<span class="badge warn">indisponible</span>', true) + `<p class="muted mb0">${U.esc(c.err)}</p>`;
-    if (!c.t.envois.length) return head('<span class="muted">Aucun envoi trouvé chez Boxtal pour cette commande.</span>', true);
+    if (!c.t.envois.length) return head(`<span class="muted">${String(id).startsWith('ref:') ? 'Aucune étape chez Boxtal pour cette référence.' : 'Aucun envoi trouvé chez Boxtal pour cette commande.'}</span>`, true);
     return head(`<span class="badge info">${U.esc(c.t.status || 'Envoi créé')}</span>`, true) + c.t.envois.map(e => `<div class="bx-ship"><div>Expédition <b>${U.esc(e.ref || '—')}</b></div>${
       e.colis.map(p => `<div>Colis ${p.url ? `<a href="${U.esc(p.url)}" target="_blank" rel="noopener">${U.esc(p.ref || 'suivre le colis')} ${U.icon('link')}</a>` : `<b>${U.esc(p.ref || '—')}</b>`}</div>${p.events.length
         ? `<ol class="bx-list">${p.events.map((x, i) => `<li class="bx-ev${i ? '' : ' now'}"><span class="bx-dot"></span><div><b>${U.esc(x.label)}</b><div class="muted num bx-when">${U.esc(this._trackDate(x.ts))}</div></div></li>`).join('')}</ol>`
