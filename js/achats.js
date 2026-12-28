@@ -127,6 +127,7 @@ const Achats = {
   },
   _snapOnce(domain, item, snaps) { if (!snaps.some(s => s.domain === domain && s.id === item.id)) snaps.push(Store.snapshot(domain, item)); },
   _revertStock(rec, snaps) {
+    this._oldLots = {};   // lots retirés avec l'ancienne version : _applyStock les reprend (même id, sachets déjà notés, rappel)
     (rec.lines || []).forEach(l => {
       const ap = l.applied; if (!ap) return;
       if (l.cat === 'mastication') {   // achat à la pièce rangé tout de suite : on retire la quantité du lot créé (le lot disparaît s'il est vide)
@@ -135,7 +136,7 @@ const Achats = {
         this._snapOnce('stockM', sp, snaps);
         let rest = U.num(ap.qty), g = Math.min(rest, U.num(lot.qtyGeneral)); lot.qtyGeneral = U.num(lot.qtyGeneral) - g; rest -= g;
         lot.qtyEvent = Math.max(0, U.num(lot.qtyEvent) - rest);
-        if (!(U.num(lot.qtyGeneral) > 0) && !(U.num(lot.qtyEvent) > 0)) v.lots = v.lots.filter(x => x.id !== lot.id);
+        if (!(U.num(lot.qtyGeneral) > 0) && !(U.num(lot.qtyEvent) > 0)) { v.lots = v.lots.filter(x => x.id !== lot.id); this._oldLots[l.id] = { vId: v.id, lot }; }
         return;
       }
       const it = this._item(l); if (!it) return;
@@ -145,6 +146,7 @@ const Achats = {
     });
   },
   _applyStock(rec, snaps, notes) {
+    const oldLots = this._oldLots || {}; this._oldLots = null; this._packs = [];   // _packs : lots dont l'emballage est à demander après l'enregistrement
     const eff = this._effHT(rec);   // coût réel HT par ligne (TVA propre à la facture si saisie en HT)
     if (rec.pending) { rec.lines.forEach(l => { delete l.applied; }); return; }   // commande pas encore reçue : rien n'entre en stock
     rec.lines.forEach((l, i) => {
@@ -153,6 +155,11 @@ const Achats = {
       if (dr) {   // mastication à la pièce : un lot (n° de lot, DLUO, coût réel TVA d'achat comprise) dans la taille choisie
         this._snapOnce('stockM', dr.sp, snaps);
         const q = Math.round(U.num(l.qty)), lot = { id: U.uid(), lotNumber: l.lot || '', dluo: l.dluo || '', qtyGeneral: q, qtyEvent: 0, costUnit: Math.round(eff[i] / U.num(l.qty) * Stock.buyK(dr.sp, dr.v) * 10000) / 10000, costFinal: true, src: { pid: rec.id, lid: l.id } };
+        const was = oldLots[l.id];
+        if (was && was.vId === dr.v.id) {   // facture modifiée : c'est le même lot, ses sachets ont déjà été demandés
+          ['id', 'pack', 'packPartial', 'packSkip', 'packWait', 'reminder'].forEach(k => { if (was.lot[k] !== undefined) lot[k] = was.lot[k]; });
+          if (lot.packWait) lot.packWait = { ...lot.packWait, n: q };
+        } else if (!dr.v.noPack) { Sachets.mark(lot, q); this._packs.push({ pId: dr.sp.id, vId: dr.v.id, lId: lot.id, units: q }); }
         dr.v.lots.push(lot); l.applied = { qty: q, pId: dr.sp.id, vId: dr.v.id, lotId: lot.id };
         notes.push(`${dr.sp.name} › ${Pricing.labelVariant(dr.v)} +${q}${l.lot ? ' (lot ' + l.lot + ')' : ''}`);
         return;
@@ -457,6 +464,12 @@ const Achats = {
     (l.recv.dist = l.recv.dist || []).push(entry); Store.save('purchases');
   },
   /* Commandes passées mais pas encore reçues (Antho 2026-10-29) : la facture sert de bon de contrôle ; « Réceptionner » rouvre la facture (lots, DLUO, case « Reçue »). */
+  /* Achats de mastication pas encore rangés dans les tailles (carte « Réceptions à ranger », cloche) */
+  toSort() {
+    const rows = [];
+    this.list().forEach(p => (p.lines || []).forEach(l => { if (l.cat === 'mastication' && l.recv && !l.recv.closed) rows.push({ p, l }); }));
+    return rows;
+  },
   _pendingCard() {
     const rows = this.list().filter(p => p.pending);
     if (!rows.length) return '';
@@ -601,8 +614,7 @@ const Achats = {
     this._ckAuto(p, l); this._ckSave(p); this._ckRefreshChips(p);
   },
   _recvCard() {
-    const rows = [];
-    this.list().forEach(p => (p.lines || []).forEach(l => { if (l.cat === 'mastication' && l.recv && !l.recv.closed) rows.push({ p, l }); }));
+    const rows = this.toSort();
     if (!rows.length) return '';
     rows.sort((a, b) => b.p.date.localeCompare(a.p.date));
     const vlabel = (pId, vId) => { const sp = Store.state.stockM.find(x => x.id === pId), v = sp && sp.variants.find(x => x.id === vId); return v ? Pricing.labelVariant(v) : '?'; };
@@ -1053,7 +1065,7 @@ const Achats = {
     const old = this._editId ? this.list().find(p => p.id === this._editId) : null;
     const snaps = [], notes = [];
     if (old) { snaps.push(Store.snapshot('purchases', old)); this._revertStock(old, snaps); }   // on retire d'abord l'effet de l'ancienne version
-    else snaps.push({ domain: 'purchases', id: rec.id, before: null });
+    else { snaps.push({ domain: 'purchases', id: rec.id, before: null }); this._oldLots = null; }
     this._applyStock(rec, snaps, notes);
     this._applyRecv(rec, old, notes);
     if (old) { rec.created = old.created || Date.now(); rec.updated = Date.now(); Object.keys(old).forEach(k => delete old[k]); Object.assign(old, rec); }
@@ -1064,6 +1076,7 @@ const Achats = {
     this._lastCat = lines[lines.length - 1].cat;
     this._d = null; this._editId = ''; this._dirty = false; this.mode = 'list'; this._clearDraft();
     this.render(); U.toast(rec.pending ? `Commande enregistrée : ${U.eur(rec.total)}. Rien n'est entré en stock : clique « Réceptionner » à la livraison.` : `Facture enregistrée : ${U.eur(rec.total)}.` + (notes.length ? ' Stock : ' + notes.join(' · ') : ''), false, entry.id);
+    if (this._packs && this._packs.length) Sachets.open(this._packs);   // achat à la pièce rangé tout de suite : question des sachets
   },
 
   /* Le taux de TVA saisi sur une facture TTC devient celui proposé pour ce fournisseur la fois suivante. */

@@ -2485,7 +2485,7 @@ const Stock = {
     const f=this.findLot(pId,vId,lId); if(!f) return;
     const p=f.p;
     if(p.catalogId) this.syncPricesFromCatalog(p.catalogId);
-    const targets=p.variants.filter(v=>v.mode!=='vrac').sort((x,y)=>U.sortFr(Pricing.labelVariant(x),Pricing.labelVariant(y)));
+    const targets=p.variants.filter(v=>v.mode!=='vrac'&&!this.isVirtual(p,v)).sort((x,y)=>U.sortFr(Pricing.labelVariant(x),Pricing.labelVariant(y)));
     if(!targets.length){U.toast('Aucune variante de vente : ajoute une variante via ＋ Variante.',true);return;}
     const isKg=f.v.label.includes('kg');
     U.modal({
@@ -2510,10 +2510,12 @@ const Stock = {
         let dest=tv.lots.find(l=>l.lotNumber===f.lot.lotNumber&&l.dluo===f.lot.dluo);
         if(!dest){dest={id:U.uid(),lotNumber:f.lot.lotNumber,dluo:f.lot.dluo,qtyGeneral:0,qtyEvent:0,costUnit:U.num(tv.costUnit)||U.num(f.lot.costUnit),...((U.num(tv.costUnit)||f.lot.costFinal)?{costFinal:true}:{})};tv.lots.push(dest);}
         dest.qtyGeneral=U.num(dest.qtyGeneral)+n;
+        if(!tv.noPack) Sachets.mark(dest,n);
         const entry = Store.log('conditionnement',`${n}×${Pricing.labelVariant(tv)} — ${p.name} (lot ${f.lot.lotNumber||'—'})`,
           {type:'condition',data:{pId,vId,lId,tvId:tv.id,destLotId:dest.id,n,consumed,fromG}});
         Store.save('stockM'); U.closeModal(); App.rerender();
         U.toast(`${n}×${Pricing.labelVariant(tv)} conditionnés.`, false, entry.id);
+        Sachets.open([{pId,vId:tv.id,lId:dest.id,units:n}]);   // même question des sachets qu'après un lot ajouté ou un inventaire
       }
     });
   },
@@ -2698,6 +2700,25 @@ const Stock = {
      - Événement : stock événement vs seuil événement — mastication seulement —
                    colonne « général dispo » (aide au transfert), pas de commande */
   ftKey(kind, pId, vId) { return kind + '|' + pId + '|' + (vId || ''); },
+
+  /* Produits au seuil : LA règle de cet onglet (stock total comparé au mini général, formats « hors commande » exclus), reprise par la cloche et le Tableau de bord.
+     Les accessoires (A) ne se commandent pas, ils se fabriquent : comptés à part, visibles dans Stock → Accessoires. */
+  lowCounts() {
+    const low = (q, m) => U.num(m) > 0 && q <= U.num(m), S = Store.state, n = { M: 0, MT: 0, C: 0, A: 0 };
+    (S.stockM || []).forEach(p => (p.variants || []).forEach(v => {
+      if (v.mode !== 'vrac' && low((v.lots || []).reduce((a, l) => a + U.num(l.qtyGeneral) + U.num(l.qtyEvent), 0), v.low) && this.reorderOn(p, v)) n.M++;
+    }));
+    n.MT = (S.materials || []).filter(m => low(U.num(m.qty), m.low)).length;
+    n.C = (S.consumables || []).filter(c => low(U.num(c.qty), c.low)).length;
+    n.A = (S.catalogA || []).filter(a => low(U.num(a.stockGeneral) + U.num(a.stockEvent), a.low)).length;
+    return n;
+  },
+  /* Ouvre la liste qui correspond au nombre annoncé (filtres remis à plat) */
+  openLow(type) {
+    if (type === 'A') { U.syncFilters('stock_acc', this.accFilters); Object.assign(this.accFilters, { q: '', cat: 'all', width: 'all', bic: 'all', state: 'low' }); this.tab = 'accessoires'; }
+    else { U.syncFilters('stock_faible', this.faible); Object.assign(this.faible, { view: 'total', type: type || 'all', variants: [], status: 'low' }); this.tab = 'faible'; }
+    App.go('stock');
+  },
 
   renderFaible() {
     const f = this.faible;

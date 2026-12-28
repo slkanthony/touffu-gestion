@@ -418,6 +418,7 @@ const Etiq = {
   applyStock(r, lines, dluo) {
     const p = this.product(r.productId); if (!p) return 0;
     const plan = this.stockPlan(r, lines); r.applied = r.applied || {};
+    this._packs = [];   // lots qui viennent d'entrer : la question des sachets suit (markDone)
     if (dluo !== undefined) r.dluo = dluo || '';
     plan.forEach(x => {
       const v = p.variants.find(y => y.id === x.vId); v.lots = v.lots || [];
@@ -431,6 +432,8 @@ const Etiq = {
       const before = U.num(lot.qtyGeneral);
       lot.qtyGeneral = Math.max(0, before + x.delta);
       if (lot.src) this._distAdd(lot.src, lot.id, v.id, lot.qtyGeneral - before);
+      if (x.delta < 0) Sachets.unmark(lot, -x.delta);
+      else if (!v.noPack) { Sachets.mark(lot, x.delta); this._packs.push({ pId: p.id, vId: v.id, lId: lot.id, units: x.delta }); }
       r.applied[x.vId] = { lotId: lot.id, qty: x.qty };
     });
     Object.keys(r.applied).forEach(k => { if (!r.applied[k].qty) delete r.applied[k]; });
@@ -483,6 +486,7 @@ const Etiq = {
         }
         U.closeModal(); App.rerender();
         U.toast(n ? 'Étiquettes faites, stock mis à jour.' : 'Étiquettes marquées faites.', false, e && e.id);
+        if (n && this._packs.length) Sachets.open(this._packs);
       }
     });
   },

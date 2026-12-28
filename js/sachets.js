@@ -2,7 +2,7 @@
    - Sachets.open(list)  : UNE fenêtre pour tous les lots à renseigner (inventaire, lots en attente) ; emballage habituel et nombre déjà remplis.
      L'effet sur les prix n'apparaît que si l'emballage diffère de celui de la fiche prix (jamais en profil équipe).
    - Sachets.waiting()   : lots entrés en stock dont l'emballage n'a pas été renseigné. Marque : lot.packWait = { n, d } (nombre à emballer, date),
-     posée à l'entrée en stock (Stock.addLot, Inventaire.commit), retirée par Stock._packDo ou « Déjà compté » (lot.packSkip).
+     posée à l'entrée en stock (Stock.addLot, Stock.conditionner, Inventaire.commit, Achats._applyStock, Etiq.applyStock), retirée par Stock._packDo ou « Déjà compté » (lot.packSkip).
    - Sachets.forecast()  : consommation d'après l'historique de conditionnement (v.packHistory) → jours restants et quantité à racheter.
    L'écriture passe toujours par Stock._packDo (une seule règle de déduction dans l'appli). */
 const Sachets = {
@@ -12,6 +12,8 @@ const Sachets = {
 
   /* ───── Lots sans emballage renseigné ───── */
   mark(lot, n) { lot.packWait = { n: U.num(lot.packWait && lot.packWait.n) + U.num(n), d: U.today() }; delete lot.packSkip; },
+  /* Pièces reprises (étiquettes corrigées à la baisse, conditionnement annulé) : autant de sachets en moins à renseigner */
+  unmark(lot, n) { if (!lot.packWait) return; lot.packWait.n = U.num(lot.packWait.n) - U.num(n); if (!(lot.packWait.n > 0)) delete lot.packWait; },
   _lots() {
     const out = [];
     (Store.state.stockM || []).forEach(p => (p.variants || []).forEach(v => {

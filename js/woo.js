@@ -410,7 +410,7 @@ const Woo = {
      inventory.wooPushLog (partagé entre appareils, 80 derniers). Ce que le site fait tout seul (commande du site, relais Supabase) n'y est pas.
      Un SKU reçu (ou inconnu du site : il ne passerait jamais) quitte aussi la liste « comptés à l'inventaire, pas encore envoyés » ;
      un inventaire validé dont tous les SKU sont partis est marqué « envoyé au site » (siteAt). */
-  PUSH_SRC: { inventaire: 'Inventaire', vente: 'Après une vente', ajout: 'Stock ajouté', produit: 'Bouton globe (un produit)', force: 'Forcer tout le stock', synchro: 'Synchro → Site', auto: 'Automatique', reessai: 'Réessai des SKU introuvables' },
+  PUSH_SRC: { inventaire: 'Inventaire', vente: 'Après une vente', ajout: 'Stock ajouté', produit: 'Bouton globe (un produit)', rappel: 'Stocks modifiés', force: 'Forcer tout le stock', synchro: 'Synchro → Site', auto: 'Automatique', reessai: 'Réessai des SKU introuvables' },
   PUSH_LOG_MAX: 80,
   pushLog() { const S = Store.state.inventory || {}; return Array.isArray(S.wooPushLog) ? S.wooPushLog : []; },
   lastSitePush() { return this.pushLog().find(e => !e.err && (e.updated + e.unchanged) > 0) || null; },
@@ -427,6 +427,8 @@ const Woo = {
       notFound: data ? data.notFound.length : 0, errors: data ? data.errors.length : 0, err: err || '' };
     if (opts.cat) e.cat = opts.cat;
     if (data) {
+      const known = new Set([...data.updated, ...data.unchanged].map(s => String(s).toUpperCase()));
+      S.wooNotFound = [...new Set([...(S.wooNotFound || []), ...data.notFound].map(s => String(s).toUpperCase()))].filter(s => !known.has(s));
       e.up = data.updated.slice(0, 60);
       if (data.notFound.length) e.nf = data.notFound.slice(0, 30);
       const gone = new Set([...data.updated, ...data.unchanged, ...data.notFound].map(s => String(s).toUpperCase()));
@@ -445,6 +447,44 @@ const Woo = {
     const pending = Store.state.inventory.wooStockPending || [];
     if (!pending.length) return null;
     return this.pushStock(pending, opts);
+  },
+  /* ───── TOUT CHANGEMENT DE STOCK REJOINT LA LISTE « À ENVOYER AU SITE » (Antho 2026-12-28) ─────
+     Appelé par Moves.capture avec les mouvements notés : lot ajouté / corrigé / supprimé, vrac conditionné, achat rangé, vente annulée ou modifiée,
+     accessoire fabriqué… Aucune page n'a à y penser. Pas de fenêtre à chaque correction : la cloche le rappelle (pendingItems) et ouvre askPending.
+     Rien à envoyer pour : un transfert général ↔ événement (le site reçoit le total), une commande du site validée (il a déjà déduit),
+     un inventaire (sa propre liste, inventoryWoo). Renvoie les SKU ajoutés. */
+  trackMoves(rows, entry) {
+    const net = new Map();
+    (rows || []).forEach(r => {
+      const sku = String(r.sku || '').trim().toUpperCase();
+      if (!sku || (r.kind !== 'M' && r.kind !== 'A') || r.src === 'inventaire') return;
+      if (r.src === 'site' && entry && entry.undo && entry.undo.type === 'sale') return;
+      net.set(sku, U.num(net.get(sku)) + U.num(r.dg) + U.num(r.de));
+    });
+    const moved = [...net].filter(([, d]) => Math.abs(d) > 0.0001).map(([sku]) => sku);
+    if (!moved.length) return [];
+    const S = Store.state.inventory, have = new Set((S.wooStockPending || []).map(s => String(s).toUpperCase()));
+    const add = this.stockItems(moved).map(i => i.sku.toUpperCase()).filter(k => !have.has(k));
+    if (add.length) { S.wooStockPending = (S.wooStockPending || []).concat(add); Store.save('inventory'); }
+    this._autoPush();   // seulement si le réglage est « Envoyer tout seul »
+    return add;
+  },
+  _toSend() { const S = Store.state.inventory || {}; return [...new Set([...(S.wooStockPending || []), ...(S.inventoryWoo || [])].map(s => String(s).toUpperCase()))]; },
+  /* Ce que la cloche annonce : stocks modifiés ou comptés, pas encore envoyés. Les SKU que le site ne connaît pas (wooNotFound, noté à chaque envoi) ne comptent pas : sinon le rappel ne partirait jamais. */
+  pendingItems() {
+    const want = this._toSend(); if (!want.length) return [];
+    const nf = new Set(((Store.state.inventory || {}).wooNotFound || []).map(s => String(s).toUpperCase()));
+    return this.stockItems(want).filter(i => !nf.has(i.sku.toUpperCase()));
+  },
+  async askPending() {
+    const items = this.pendingItems();
+    if (!items.length) { U.toast('Rien à envoyer : le site a déjà reçu tous les stocks modifiés.'); return null; }
+    const names = new Map(this.lines().map(l => [l.sku.toUpperCase(), l.name]));
+    const ok = await U.ask({ title: 'Envoyer les stocks modifiés au site ?', okLabel: `Envoyer ${items.length > 1 ? 'ces ' + items.length + ' stocks' : 'ce stock'}`, cancelLabel: 'Plus tard',
+      html: `<p style="margin:0 0 8px;">Ces stocks ont changé dans l'appli depuis le dernier envoi. Le site WooCommerce recevra :</p>
+        <div class="inv-chg-list">${items.map(i => `<div class="inv-chg"><span>${U.esc(names.get(i.sku.toUpperCase()) || i.sku)} <span class="muted inv-sku">${U.esc(i.sku)}</span></span><span class="muted">stock</span><b class="num">${i.stock}</b></div>`).join('')}</div>
+        <p class="muted" style="margin:8px 0 0;font-size:.85rem;">Les commandes du site pas encore validées sont déjà retirées. Les prix ne sont pas touchés.</p>` });
+    return ok ? this.pushStock(this._toSend(), { src: 'rappel' }) : null;
   },
   /* Bouton « Envoyer le stock au site » : la sélection si elle existe, sinon toute la catégorie affichée */
   async pushAll() {

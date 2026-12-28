@@ -181,12 +181,10 @@ const Notif = {
     } catch (e) { /* agenda pas encore chargé */ }
     // 3. Stock bas et DLUO proches
     try {
-      let low = 0;
-      App.inventoryRows().forEach(r => r.vars.forEach(v => { if (v.low > 0 && v.qGen <= v.low) low++; }));
-      (st.materials || []).forEach(m => { if (U.num(m.low) > 0 && U.num(m.qty) <= U.num(m.low)) low++; });
-      (st.consumables || []).forEach(c => { if (U.num(c.low) > 0 && U.num(c.qty) <= U.num(c.low)) low++; });
-      App.accessoryRows().forEach(r => { if (r.low > 0 && r.total <= r.low) low++; });
-      if (low) out.push({ key: 'low:' + low, group: 'Stock', ico: 'package', title: low + ' produit' + (low > 1 ? 's' : '') + ' sous le seuil d\'alerte', sub: 'À réapprovisionner', go: "Stock.tab='faible';App.go('stock')" });
+      // Même règle et même liste que Stock → Stock faible (Antho 2026-12-28) ; les accessoires se fabriquent : ligne à part
+      const lc = Stock.lowCounts(), low = lc.M + lc.MT + lc.C;
+      if (low) out.push({ key: 'low:' + low, group: 'Stock', ico: 'package', title: low + ' produit' + (low > 1 ? 's' : '') + ' en stock bas', sub: 'À réapprovisionner', go: "Stock.openLow('all')" });
+      if (lc.A) out.push({ key: 'lowA:' + lc.A, group: 'Stock', ico: 'wrench', title: lc.A + ' accessoire' + (lc.A > 1 ? 's' : '') + ' en stock bas', sub: 'À fabriquer', go: "Stock.openLow('A')" });
       let dl = 0, worst = null;
       (st.stockM || []).forEach(p => (p.variants || []).forEach(v => (v.lots || []).forEach(l => {
         const q = U.num(l.qtyGeneral) + U.num(l.qtyEvent), d = U.daysTo(l.dluo);
@@ -195,6 +193,23 @@ const Notif = {
       if (dl) out.push({ key: 'dluo:' + dl, group: 'Stock', ico: 'hourglass', title: dl + ' lot' + (dl > 1 ? 's' : '') + ' à DLUO proche', sub: worst ? worst.name + (worst.d < 0 ? ' · dépassée' : ' · dans ' + worst.d + ' j') : '', go: "Stock.tab='peremptions';App.go('stock')" });
       if (typeof Sachets !== 'undefined') out.push(...Sachets.notifItems());
     } catch (e) { console.warn('Notif stock', e); }
+    // 4. Ce qui attend une action (Antho 2026-12-28) : stocks à envoyer au site, articles vendus à traiter, achats à ranger, rappels de lot arrivés à échéance
+    try { out.push(...this._waiting()); } catch (e) { console.warn('Notif à faire', e); }
+    return out;
+  },
+  _waiting() {
+    const out = [], s = n => n > 1 ? 's' : '';
+    const web = Woo._canPush() && Woo.stockMode() !== 'off' ? Woo.pendingItems().length : 0;
+    if (web) out.push({ key: 'web:' + web, group: 'À faire', ico: 'globe', title: web + ' stock' + s(web) + ' à envoyer au site', sub: 'Modifié' + s(web) + ' dans l\'appli depuis le dernier envoi', go: 'Woo.askPending()' });
+    const todo = Ventes.todoCount();
+    if (todo) out.push({ key: 'traiter:' + todo, group: 'À faire', ico: 'clipboard-list', title: todo + ' article' + s(todo) + ' vendu' + s(todo) + ' à traiter', sub: 'Pas encore sorti' + s(todo) + ' du stock', go: 'Ventes.openTodo()' });
+    const recv = App.isTeam ? [] : Achats.toSort();
+    if (recv.length) out.push({ key: 'ranger:' + recv.length, group: 'À faire', ico: 'arrow-down-to-line', title: recv.length + ' achat' + s(recv.length) + ' à ranger en stock', sub: recv.slice(0, 2).map(r => r.l.label).join(', ') + (recv.length > 2 ? '…' : ''), go: "App.go('achats')" });
+    const rem = [];
+    (Store.state.stockM || []).forEach(p => (p.variants || []).forEach(v => (v.lots || []).forEach(l => { if (Stock.reminderDue(l)) rem.push({ p, v, l }); })));
+    rem.sort((a, b) => b.l.reminder.date.localeCompare(a.l.reminder.date));
+    rem.slice(0, 5).forEach(({ p, v, l }) => out.push({ key: 'rappel:' + l.id + ':' + l.reminder.date, group: 'Rappels de lot', ico: 'bell-ring', title: l.reminder.note || 'Rappel', sub: p.name + ' · ' + Pricing.labelVariant(v) + ' · lot ' + (l.lotNumber || 'sans n°') + ' · ' + U.frDate(l.reminder.date), go: `location.hash='#/stock/mastication/${p.id}'` }));
+    if (rem.length > 5) out.push({ key: 'rappels:' + rem.length, group: 'Rappels de lot', ico: 'bell-ring', title: (rem.length - 5) + ' autre' + s(rem.length - 5) + ' rappel' + s(rem.length - 5), sub: 'Badge « Rappel » dans Stock', go: "Stock.tab='mastication';App.go('stock')" });
     return out;
   },
   _ago(ts) {
