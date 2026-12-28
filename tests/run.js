@@ -111,6 +111,10 @@ eq('0k la copie garde tous les produits, sans les partager', run(`(() => { const
 eq('0k produits retirés : il n’en reste rien', run(`Todo._setProds(__tp, [])`), { id: 't', productId: '', productName: '', lot: '' });
 run(`__toast = U.toast; U.toast = () => {}; Todo._fp = []; Todo._addProd('spratt'); Todo._addProd('Spratt'); Todo._addProd('Eglefin'); Todo._addProd(' '); U.toast = __toast`);
 eq('0k ajout dans la fenêtre : pas de doublon, texte libre accepté', run(`Todo._fp.map(p => Todo._prodName(p))`), ['Spratt', 'Eglefin']);
+eq('0k un produit déjà choisi n’est plus proposé', run(`Todo.productOptions().includes('Spratt')`), false);
+run(`__toast = U.toast; U.toast = () => {}; Todo._addProd('sprat'); U.toast = __toast`);
+eq('0k début du nom d’un produit déjà choisi : pas de ligne en plus', run(`Todo._fp.length`), 2);
+eq('0k retiré de la liste, il est de nouveau proposé', run(`(() => { const s = Todo._fp; Todo._fp = []; const r = Todo.productOptions().includes('Spratt'); Todo._fp = s; return r; })()`), true);
 run(`Todo._fp[0].lot = '12'; Todo._addProd('Spratt'); Todo._rmProd(1)`);
 eq('0k même produit pour un 2e lot, retrait d’une ligne', run(`Todo._fp.map(p => Todo._prodName(p) + p.lot)`), ['Spratt12', 'Spratt']);
 eq('0j une ancienne tâche (sans niveau) ou un niveau inconnu = normal', run(`[Todo.prio({}), Todo.prio({ prio: 'zz' }), Todo.prio({ prio: 'high' }), Todo.prio({ prio: 'urgent' })]`), ['', '', 'high', 'urgent']);
