@@ -605,7 +605,9 @@ const Inventaire = {
   /* ───── ＋ Autre lot (Antho 2026-12-20) ─────
      « Il n'y a pas que ce numéro de lot là, il y en a un autre » : pendant l'inventaire, on ajoute à un produit
      un lot qui n'était pas prévu dans ce stock (lot connu, à 0 ici) ou un tout nouveau n° de lot, avec sa quantité.
-     Un nouveau lot reste dans la saisie (draft.newLots) : il n'est créé dans le stock qu'à « Valider ». */
+     Un nouveau lot reste dans la saisie (draft.newLots) : il n'est créé dans le stock qu'à « Valider ».
+     (Antho 2026-12-28) Comme « ＋ Ajouter un lot » du Stock : il peut venir d'une réception d'achat à ranger (n.src),
+     et l'emballage utilisé est demandé juste après « Valider » (voir packNeed / _askPacks). */
 
   /* Variantes avec un stock propre (celles qu'on compte) */
   _countVars(p) { return (p.variants || []).filter(v => !(v.virtual && Stock.isVirtual(p, v))); },
@@ -635,6 +637,7 @@ const Inventaire = {
       else {
         id = U.uid();
         d.newLots[this._lotKey(v.id, id)] = { pId: p.id, vId: v.id, lot: { id, lotNumber: num, dluo, qtyGeneral: 0, qtyEvent: 0 } };
+        if (fields && fields.src) d.newLots[this._lotKey(v.id, id)].src = fields.src;
       }
     }
     const key = this._lotKey(v.id, id);
@@ -650,6 +653,8 @@ const Inventaire = {
     const vars = this._countVars(p);
     if (!vars.length) return;
     this._alP = p.id;
+    // Réceptions d'achat à ranger pour ce produit : n° de lot + DLUO proposés, comme dans le Stock
+    this._alPend = (typeof Achats !== 'undefined' && !App.isViewer && !App.isTeam) ? Achats.pendingFor(p.id) : [];
     const P = this.POOLS[this._draft.type];
     U.modal({
       title: '＋ Autre lot — ' + U.esc(p.name),
@@ -664,7 +669,7 @@ const Inventaire = {
         if (qty === '' || isNaN(parseFloat(qty))) { U.toast('Indique la quantité comptée.', true); return false; }
         const isNew = !pick || pick.value === '_new';
         if (isNew && !String(U.val('al_num')).trim()) { U.toast('Indique le n° du nouveau lot.', true); return false; }
-        const key = this.addLotEntry(p.id, vId, isNew ? null : pick.value, isNew ? { lotNumber: U.val('al_num'), dluo: U.val('al_dluo') } : null, qty);
+        const key = this.addLotEntry(p.id, vId, isNew ? null : pick.value, isNew ? { lotNumber: U.val('al_num'), dluo: U.val('al_dluo'), src: this._alSrc() } : null, qty);
         U.closeModal();
         this.render();
         if (key) {
@@ -683,14 +688,28 @@ const Inventaire = {
     const lots = this.otherLots(p.id, v.id);
     const other = this._draft.type === 'event' ? 'qtyGeneral' : 'qtyEvent', otherLbl = this._draft.type === 'event' ? 'box' : 'stock événement';
     const opt = (val, checked, html) => `<label class="inv-lotpick"><input type="radio" name="al_lot" value="${U.esc(val)}" ${checked ? 'checked' : ''} onchange="Inventaire._alNew()"> <span>${html}</span></label>`;
+    const pend = this._alPend || [];
     box.innerHTML = `<div class="fg"><label>Lot</label><div class="inv-lotpicks">
         ${lots.map((l, i) => opt(l.id, i === 0, `<b>Lot ${U.esc(l.lotNumber || 'sans n°')}</b>${l.dluo ? ' · DLUO ' + U.frDate(l.dluo) : ''}${U.num(l[other]) > 0 ? ` <span class="muted">· ${U.qty ? U.qty(l[other]) : l[other]} dans le ${otherLbl}</span>` : ''}`)).join('')}
-        ${opt('_new', !lots.length, `${U.icon('plus', { size: .9 })} <b>Nouveau n° de lot</b>`)}
+        ${opt('_new', !lots.length, `${U.icon('plus', { size: .9 })} <b>Nouveau n° de lot</b>${pend.length ? ` <span class="muted">· ${pend.length} réception${pend.length > 1 ? 's' : ''} à ranger</span>` : ''}`)}
       </div></div>
       <div id="al_newf" style="display:${lots.length ? 'none' : 'block'};">
+        ${pend.length ? `<div class="fg"><label>Provenance (achat à ranger)</label><select id="al_src" onchange="Inventaire._alRecv()"><option value="">— aucune —</option>${pend.map(r => `<option value="${U.esc(r.pid + '|' + r.lid)}" ${pend.length === 1 ? 'selected' : ''}>${U.esc(r.label)}</option>`).join('')}</select></div>` : ''}
         <div class="fg"><label>N° de lot</label><input id="al_num" placeholder="lot fournisseur" autocomplete="off" oninput="Inventaire._alSug()"><div id="al_sug" class="date-quick-btns" style="margin-top:6px;"></div></div>
         ${U.datePickerHTML('al_dluo', 'DLUO')}
       </div>`;
+    if (pend.length === 1) this._alRecv();
+  },
+  /* Réception choisie (val du menu « Provenance ») → { pid, lid }, ou null */
+  _alSrc() {
+    const val = String(U.val('al_src') || ''); if (!val) return null;
+    const [pid, lid] = val.split('|'); return { pid, lid };
+  },
+  _alRecv() {
+    const s = this._alSrc(), r = s && (this._alPend || []).find(x => x.pid === s.pid && x.lid === s.lid); if (!r) return;
+    const n = document.getElementById('al_num'), dl = document.getElementById('al_dluo');
+    if (n) n.value = r.lot || '';
+    if (dl) { dl.value = r.dluo || ''; dl.dispatchEvent(new Event('change')); }
   },
   _alNew() {
     const pick = document.querySelector('input[name="al_lot"]:checked'), f = document.getElementById('al_newf');
@@ -1300,16 +1319,48 @@ const Inventaire = {
         const r = this.commit();
         U.closeModal();
         this.render();
-        if (r && r.skus.length && Woo._canPush() && Woo.stockItems(r.skus).length) this._askSite(r);
-        else U.toast(`Inventaire enregistré : ${r.checked} ligne${r.checked > 1 ? 's' : ''} comptée${r.checked > 1 ? 's' : ''}, ${r.changes} écart${r.changes > 1 ? 's' : ''}.`);
+        this._askPacks(r.packs, () => this._afterCommit(r));
       }
     });
   },
+  _afterCommit(r) {
+    if (r && r.skus.length && Woo._canPush() && Woo.stockItems(r.skus).length) this._askSite(r);
+    else U.toast(`Inventaire enregistré : ${r.checked} ligne${r.checked > 1 ? 's' : ''} comptée${r.checked > 1 ? 's' : ''}, ${r.changes} écart${r.changes > 1 ? 's' : ''}.`);
+  },
 
-  /* Applique les lignes saisies du stock en cours. Renvoie { checked, changes, skus }. L'inventaire reste ouvert pour la suite. */
+  /* ───── Emballage des nouveaux lots (Antho 2026-12-28) ─────
+     « Je passe par l'inventaire pour renseigner les produits que j'ai conditionnés, mais il n'y a pas la question des sachets » :
+     après « Valider », la fenêtre de conditionnement du Stock (Stock.packLot) s'ouvre pour chaque lot qui vient d'ENTRER en stock.
+     packNeed = nombre de pièces à emballer pour une ligne validée (0 = pas de question), calculé AVANT d'écrire la quantité :
+       - lot vide partout et jamais conditionné (nouveau n° de lot) → tout ce qui est compté ;
+       - lot créé par un inventaire (lot.viaInv) et compté pour la 1re fois dans l'autre stock → ce qui s'ajoute ;
+       - sinon (simple écart de comptage) → rien. */
+  packNeed(v, lot, pool, delta) {
+    if (!(delta > 0) || v.noPack) return 0;
+    const before = U.num(lot.qtyGeneral) + U.num(lot.qtyEvent);
+    if (before <= 0 && !lot.pack) return delta;
+    return lot.viaInv && !lot[pool === 'qtyGeneral' ? 'lastInvG' : 'lastInvE'] ? delta : 0;
+  },
+  /* Une fenêtre par lot, l'une après l'autre (« Fermer » = passer ce lot), puis next(). */
+  _askPacks(list, next) {
+    const todo = Stock.packConsos().length ? (list || []) : [];
+    const step = i => {
+      while (i < todo.length) {   // lot disparu entre-temps, ou variante notée « sans conditionnement » à la fenêtre d'avant
+        const f = Stock.findLot(todo[i].pId, todo[i].vId, todo[i].lId);
+        if (f && !f.v.noPack) break;
+        i++;
+      }
+      if (i >= todo.length) return next();
+      const t = todo[i];
+      Stock.packLot(t.pId, t.vId, t.lId, false, { units: t.units, step: todo.length > 1 ? `${i + 1}/${todo.length}` : '', done: () => step(i + 1) });
+    };
+    step(0);
+  },
+
+  /* Applique les lignes saisies du stock en cours. Renvoie { checked, changes, skus, packs } (packs = lots dont l'emballage est à demander). L'inventaire reste ouvert pour la suite. */
   commit() {
     const d = this._draft;
-    if (!d || !d.touched.size) return { checked: 0, changes: 0, skus: [] };
+    if (!d || !d.touched.size) return { checked: 0, changes: 0, skus: [], packs: [] };
     const pool = this._pool(), stampK = this._stamp(), now = Date.now();
     // Nouveaux n° de lot saisis pendant l'inventaire : créés maintenant dans le stock (à 0), la quantité comptée s'applique ensuite
     Object.entries(d.newLots || {}).forEach(([key, n]) => {
@@ -1317,12 +1368,17 @@ const Inventaire = {
       const it = this._find(key);
       if (!it || !it.isNew) return;
       it.v.lots = it.v.lots || [];
-      it.v.lots.push({ id: n.lot.id, lotNumber: n.lot.lotNumber, dluo: n.lot.dluo, qtyGeneral: 0, qtyEvent: 0, costUnit: U.num(it.v.costUnit), costFinal: true });
+      it.v.lots.push({ id: n.lot.id, lotNumber: n.lot.lotNumber, dluo: n.lot.dluo, qtyGeneral: 0, qtyEvent: 0, costUnit: U.num(it.v.costUnit), costFinal: true, viaInv: true, ...(n.src ? { src: n.src } : {}) });
     });
     d.newLots = {};
     const list = this._changes();
     let changes = 0;
+    const packs = [];
     list.forEach(c => {
+      const units = this.packNeed(c.v, c.l, pool, c.delta);
+      if (units > 0) packs.push({ pId: c.p.id, vId: c.v.id, lId: c.l.id, units });
+      // Lot venu d'un achat à ranger : ce qui entre ici compte dans le tri de cet achat (coût réel par pièce)
+      if (c.l.viaInv && c.l.src && c.delta > 0 && !c.l[stampK] && Achats.pendingFor(c.p.id).some(r => r.pid === c.l.src.pid && r.lid === c.l.src.lid)) Achats.addDist(c.l.src.pid, c.l.src.lid, { lotId: c.l.id, vId: c.v.id, qty: c.delta });
       if (c.delta !== 0) { c.l[pool] = c.qty; changes++; }
       c.l[stampK] = now; c.l.lastInv = now;
     });
@@ -1341,7 +1397,7 @@ const Inventaire = {
     Store.save('inventory');
     Store.log('inventaire', `Inventaire ${pool === 'qtyEvent' ? 'stock événement' : 'box'} — ${list.length} ligne${list.length > 1 ? 's' : ''} comptée${list.length > 1 ? 's' : ''}, ${changes} écart${changes > 1 ? 's' : ''}`, null);
     this._saveDraft();
-    return { checked: list.length, changes, skus: keep };
+    return { checked: list.length, changes, skus: keep, packs };
   },
 
   /* ───── Envoi au site : uniquement les produits comptés ───── */

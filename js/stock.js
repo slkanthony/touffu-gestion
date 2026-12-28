@@ -2121,6 +2121,9 @@ const Stock = {
     if (sac) key = sac.type === 'blister' ? 'b:' + sac.id : (sac.consumableId ? 'c:' + sac.consumableId : 's:' + sac.id);
     return { cat, cv, calc, sachet: sac, key };
   },
+  /* Coût de l'emballage choisi sur la même base que la fiche prix (2026-12-28) : consommable HT + TVA d'achat tant que non assujetti.
+     Avant, on comparait le HT au TTC de la fiche : le même sachet affichait un faux gain. */
+  _packCostTTC(o) { return U.num(o.cost) * (o.conso ? Pricing.vatK() : 1); },
   _packImpact(info, newSacCost) {
     const S = Store.state.settings, c = info.calc;
     const thr = U.num(S.b2bCoeffThreshold);
@@ -2142,22 +2145,26 @@ const Stock = {
   },
   /* more = true : « ＋ Compléter » un conditionnement en cours (2026-11-06) → les sachets faits depuis s'AJOUTENT au stock du lot
      et au nombre déjà conditionné ; la case « pas terminé » reste cochée tant qu'Antho n'a pas fini. */
-  packLot(pId, vId, lId, more) {
+  /* inv = { units, step, done } : ouverte par l'inventaire (2026-12-28) après « Valider ». La quantité comptée fait foi : le nombre
+     de sachets ne change jamais le stock du lot (2 sachets ratés = 2 sachets de plus déduits, pas 2 produits de plus).
+     done() est appelé dans tous les cas (validé ou « Fermer ») pour passer au lot suivant. */
+  packLot(pId, vId, lId, more, inv) {
     const f = this.findLot(pId, vId, lId); if (!f) return;
     const { p, v, lot } = f;
     const po = this.packOptions();
     const info = this._packCatInfo(p, v);
     const def = v.lastPackKey || (v.lastSachetConsoId ? 'c:' + v.lastSachetConsoId : '') || (info && info.key) || '';
-    const units = more ? 0 : U.num(lot.qtyGeneral) + U.num(lot.qtyEvent);
-    this._packCtx = { pId, vId, lId, units, more: !!more };
+    const units = more ? 0 : inv ? U.num(inv.units) : U.num(lot.qtyGeneral) + U.num(lot.qtyEvent);
+    this._packCtx = { pId, vId, lId, units, more: !!more, inv: !!inv };
     const opt = o => `<option value="${o.key}" ${o.key === def ? 'selected' : ''} data-a="${U.esc((o.flag ? '🚩 ' : '') + o.label)}" data-b="stock ${U.esc(o.stock)}" data-c="${U.esc(U.eur(o.cost))}">${o.flag ? '🚩 ' : ''}${U.esc(o.label)} — ${U.eur(o.cost)} (stock ${U.esc(o.stock)})</option>`;
     const opts = (po.sachets.length ? `<optgroup label="Sachets">${po.sachets.map(opt).join('')}</optgroup>` : '')
       + (po.blisters.length ? `<optgroup label="Blisters (découpe)">${po.blisters.map(opt).join('')}</optgroup>` : '');
     U.modal({
-      title: (more ? '📦 Compléter le conditionnement — ' : '📦 Conditionnement — ') + U.esc(p.name) + ' › ' + U.esc(Pricing.labelVariant(v)),
+      title: (more ? '📦 Compléter le conditionnement — ' : '📦 Conditionnement — ') + U.esc(p.name) + ' › ' + U.esc(Pricing.labelVariant(v)) + (inv && inv.step ? ` <span class="muted num">(${inv.step})</span>` : ''),
       okLabel: 'Valider', wide: !!info,
       body: `<p class="muted mb0">${more
         ? `Déjà conditionnés : <b>${U.qty(U.num(lot.pack && lot.pack.qty))}</b>. Indique les sachets faits <b>depuis</b> : ils s'ajoutent au stock du lot et sont déduits du stock de sachets. <b>Fermer</b> = annuler.`
+        : inv ? `<b>Lot ${U.esc(lot.lotNumber || 'sans n°')}</b> : <b class="num">${U.qty(units)}</b> ${units > 1 ? 'entrés' : 'entré'} en stock par l'inventaire. Indique l'emballage utilisé : il est déduit du stock de sachets et compté dans les statistiques. La quantité comptée ne change pas. <b>Fermer</b> = passer ce lot.`
         : `Facultatif : indique l'emballage utilisé pour ce lot. <b>Fermer</b> = passer (déjà conditionné / pas nécessaire).`}</p>
         <div class="frow mt">
           <div class="fg" style="flex:3;"><label>Sachet / blister utilisé</label><select id="pk_conso" onchange="Stock._packRefresh()"><option value="">— choisir —</option><option value="none">✋ Sans conditionnement (produit tel quel)</option>${opts}</select></div>
@@ -2165,7 +2172,8 @@ const Stock = {
         </div>
         <label style="display:flex;align-items:center;gap:8px;margin:8px 0;cursor:pointer;text-transform:none;letter-spacing:normal;font-size:.92rem;white-space:nowrap;"><input type="checkbox" id="pk_partial" style="width:auto;flex:none;" ${more ? 'checked' : ''}> Conditionnement pas terminé <span class="muted" style="cursor:help;" title="Coché : la ligne du lot affiche « En cours » avec un bouton « ＋ Compléter » pour ajouter plus tard les sachets faits ensuite (le stock du lot et les sachets sont mis à jour).">ⓘ</span></label>
         <div id="pk_impact"></div>`,
-      onOk: () => this._packApply()
+      onOk: () => { const r = this._packApply(); if (r !== false && inv && inv.done) inv.done(); return r; },
+      onCancel: () => { if (inv && inv.done) inv.done(); }
     });
     this._packRefresh();
   },
@@ -2180,7 +2188,7 @@ const Stock = {
     if (o && o.flag) html += `<p style="color:var(--warn,#e0a040);">🚩 Emballage marqué « à ne plus racheter »${o.conso && o.conso.replaceNote ? ' — ' + U.esc(o.conso.replaceNote) : ''}.</p>`;
     if (o && o.type === 'sachet' && qty > U.num(o.conso.qty)) html += `<p style="color:var(--alerte);">⚠️ Stock de ce sachet insuffisant (${U.num(o.conso.qty)} dispo) — il sera mis à 0.</p>`;
     { const tot = U.num(f.lot.qtyGeneral) + U.num(f.lot.qtyEvent);
-      if (!this._packCtx.more && f.v.mode !== 'vrac' && qty > tot) html += `<p class="muted">ℹ️ Le lot n'a que ${U.qty(tot)} en stock : les ${U.qty(qty - tot)} sachets en plus seront ajoutés à son stock.</p>`; }
+      if (!this._packCtx.more && !this._packCtx.inv && f.v.mode !== 'vrac' && qty > tot) html += `<p class="muted">ℹ️ Le lot n'a que ${U.qty(tot)} en stock : les ${U.qty(qty - tot)} sachets en plus seront ajoutés à son stock.</p>`; }
     if (o && o.type === 'blister') {
       if (!o.conso) html += `<p style="color:var(--alerte);">⚠️ Aucun rouleau lié à la largeur ${U.esc(o.dims.widthStr)} (Paramètres → Blisters) : rien ne sera déduit.</p>`;
       else { const need = this._blisterRollQty(o.dims, o.conso, qty); html += `<p class="muted">Rouleau « ${U.esc(o.conso.name)} » : ${U.qty(need)} ${U.esc(o.conso.unit || 'm')} à déduire (stock ${U.qty(o.conso.qty)}).${need > U.num(o.conso.qty) ? ' <span style="color:var(--alerte);">⚠️ insuffisant — mis à 0.</span>' : ''}</p>`; }
@@ -2189,7 +2197,7 @@ const Stock = {
     const sacLbl = info && info.sachet ? info.sachet.name + (info.sachet.type !== 'blister' && info.sachet.dims ? ' · ' + info.sachet.dims : '') : 'aucun';
     if (!info) { box.innerHTML = html + `<p class="muted">Pas de fiche prix liée à cette variante : l'emballage est seulement déduit et mémorisé.</p>`; return; }
     if (!o) { box.innerHTML = html + `<p class="muted">Emballage de la fiche prix actuelle : <b>${U.esc(sacLbl)}</b> (${U.eur(info.calc.sacCost)}).</p>`; return; }
-    const im = this._packImpact(info, o.cost);
+    const oCost = this._packCostTTC(o), im = this._packImpact(info, oCost);
     const same = o.key === info.key;
     const dEur = (a, b, lowerIsGood) => { const x = b - a; if (Math.abs(x) < 0.0005) return '<span class="muted">=</span>'; const good = lowerIsGood ? x < 0 : x > 0; return `<b class="${good ? 'pos' : 'neg'}">${x > 0 ? '+' : ''}${U.eur(x)}</b>`; };
     const dCo = (a, b) => { const x = b - a; if (Math.abs(x) < 0.005) return '<span class="muted">=</span>'; return `<b class="${x > 0 ? 'pos' : 'neg'}">${x > 0 ? '+' : ''}${x.toFixed(2)}</b>`; };
@@ -2202,7 +2210,7 @@ const Stock = {
     else if (im.after.coeffB2B < im.thr) flags.push(`🟠 <b>Coeff pro critique</b> (sous ${im.thr} avec ta remise de ${im.disc} %) — pense à baisser la remise ou revoir le prix`);
     box.innerHTML = html + `
       <div class="table-wrap mt"><table>
-        <thead><tr><th></th><th class="num">Emballage de la fiche<br><span class="muted">${U.esc(sacLbl)} · ${U.eur(info.calc.sacCost)}</span></th><th class="num">Emballage choisi<br><span class="muted">${U.esc(o.label)} · ${U.eur(o.cost)}</span></th><th class="num">Écart</th></tr></thead>
+        <thead><tr><th></th><th class="num">Emballage de la fiche<br><span class="muted">${U.esc(sacLbl)} · ${U.eur(info.calc.sacCost)}</span></th><th class="num">Emballage choisi<br><span class="muted">${U.esc(o.label)} · ${U.eur(oCost)}</span></th><th class="num">Écart</th></tr></thead>
         <tbody>
           <tr><td>Prix de vente TTC</td><td class="num">${U.eur(im.priceTTC)}</td><td class="num">${U.eur(im.priceTTC)}</td><td class="num muted">inchangé</td></tr>
           <tr><td>Coût de revient / unité</td><td class="num">${U.eur(im.before.cost)}</td><td class="num">${U.eur(im.after.cost)}</td><td class="num">${dEur(im.before.cost, im.after.cost, true)}</td></tr>
@@ -2247,7 +2255,7 @@ const Stock = {
     delete v.noPack;
     // Les sachets faits sont des pièces EN STOCK : « Compléter » les ajoute au lot ; au 1er passage, si le lot en a moins (ex. créé à 0), on ajoute la différence.
     // S'il vient d'un achat « à ranger » non terminé, le tri de cet achat les compte aussi.
-    const grow = more ? qty : (v.mode === 'vrac' ? 0 : Math.max(0, qty - (U.num(lot.qtyGeneral) + U.num(lot.qtyEvent))));
+    const grow = more ? qty : ctx.inv ? 0 : (v.mode === 'vrac' ? 0 : Math.max(0, qty - (U.num(lot.qtyGeneral) + U.num(lot.qtyEvent))));
     const addSrc = grow > 0 && lot.src && (() => { const ps = Achats.list().find(x => x.id === lot.src.pid), pl = ps && ps.lines.find(x => x.id === lot.src.lid); return pl && pl.recv && !pl.recv.closed; })();
     if (addSrc) { const ps = Achats.snapPurchase(lot.src.pid); if (ps) snaps.push(ps); }
     if (o.conso) snaps.push(Store.snapshot('consumables', o.conso));
@@ -2276,7 +2284,7 @@ const Stock = {
     }
     // 3) historique (lot + variante, durable) + coût réel du lot
     const packNow = this._mkPack(o, qty);
-    lot.pack =more && lot.pack ? { ...packNow, qty: U.num(lot.pack.qty) + qty } : packNow;   // le lot cumule les sachets ; l'historique garde chaque passage
+    lot.pack = (more || ctx.inv) && lot.pack ? { ...packNow, qty: U.num(lot.pack.qty) + qty } : packNow;   // le lot cumule les sachets ; l'historique garde chaque passage
     if (partial) lot.packPartial = true; else delete lot.packPartial;
     if (info) { const fresh = this._packCatInfo(p, v); if (fresh) { lot.costUnit = fresh.calc.costBase; lot.costFinal = true; } }
     v.lastPackKey = o.key;
