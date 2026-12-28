@@ -460,7 +460,7 @@ const Ventes = {
      le ticket n'est pas validé. */
   loadFromBasket(rec, lines) {
     this.source = lines.some(l => l.src === 'event') ? 'event' : 'general'; this.kind = 'M';
-    this.cart = lines.map(({ u, qty, price, src, lotId, det }) => { const lot = lotId && !u.vLots ? (u.lots || []).find(l => l.id === lotId && this.lotQtyS(l, src) > 0) : null; return ({ key: u.key, kind: u.kind || 'M', pId: u.pId, vId: u.vId, lotId: lot ? lot.id : '', lotLabel: lot ? (lot.lotNumber || 'sans n°') + (lot.dluo ? ' · ' + U.frDate(lot.dluo) : '') : (u.vLots ? 'pris sur la variante principale' : ''), name: u.name, label: u.label, sku: u.sku, price, qty, src, needLot: u.kind !== 'A' && !u.vLots, ...(u.vLots ? { vLots: u.vLots } : {}), ...(det && det.length ? { det } : {}) }); });
+    this.cart = lines.map(({ u, qty, price, src, lotId, det, free, origPrice }) => { const lot = lotId && !u.vLots ? (u.lots || []).find(l => l.id === lotId && this.lotQtyS(l, src) > 0) : null; return ({ key: u.key, kind: u.kind || 'M', pId: u.pId, vId: u.vId, lotId: lot ? lot.id : '', lotLabel: lot ? (lot.lotNumber || 'sans n°') + (lot.dluo ? ' · ' + U.frDate(lot.dluo) : '') : (u.vLots ? 'pris sur la variante principale' : ''), name: u.name, label: u.label, sku: u.sku, price, qty, src, needLot: u.kind !== 'A' && !u.vLots, ...(u.vLots ? { vLots: u.vLots } : {}), ...(det && det.length ? { det } : {}), ...(free ? { free: true, origPrice } : {}) }); });
     this._basketOthers = rec.others || []; this._fromComposer = !!rec.fromComposer;
     this._woo = rec.woo && !rec.woo.cancelled ? { id: rec.woo.id, number: rec.woo.number, boxtal: rec.woo.boxtal || [], ship: U.num(rec.livraison), delivery: rec.mode === 'clickcollect' ? 'clickcollect' : 'livraison',
       pay: /virement|bacs|transfer/i.test(rec.woo.payment || '') ? 'virement' : /esp[eè]ces|cash|cod/i.test(rec.woo.payment || '') ? 'cash' : 'stripe' } : null;   // commande du site (2026-12-09) : port réellement payé + n° de commande
@@ -1189,6 +1189,25 @@ const Ventes = {
     const l = this._agendaEvents().filter(e => e.date === key && e.nom && e.nom !== cur);
     return l.map(e => `<button class="btn-ghost btn-sm fit" title="Événement trouvé dans l\'agenda à cette date${e.partenaire ? ' (partenaire : ' + U.esc(e.partenaire) + ')' : ''}" onclick="Ventes.useAgendaName('${key}','${encodeURIComponent(e.nom)}')">📅 Agenda : ${U.esc(e.nom)} — utiliser</button>`).join('');
   },
+  /* Emplacement et km notés sur l'événement de l'agenda (même date, même nom) → frais du retour (Antho 2026-12-28). Prioritaires sur la fiche habituelle
+     du marché : c'est le vrai montant de CETTE édition. L'agenda compte l'emplacement en centimes. null = rien de noté pour ce champ ('0' noté = 0, gratuit). */
+  _agendaFees(day, name) {
+    const n = Ventes._evKey(name), out = { stand: null, km: null };
+    if (!n || typeof StoreAg === 'undefined') return out;
+    StoreAg.actifs().filter(e => (!e.kind || e.kind === 'evenement') && e.date === day && Ventes._evKey(e.nom) === n).forEach(e => {
+      if (out.stand === null && CalcCaisse.rempli(e.emplacement)) out.stand = Number(e.emplacement) / 100;
+      if (out.km === null && CalcCaisse.rempli(e.km)) out.km = Number(e.km);
+    });
+    return out;
+  },
+  _evKey(s) { return U.normSearch(String(s || '')).trim().replace(/\s+/g, ' '); },
+  /* Frais proposés pour un événement ce jour-là : l'agenda d'abord, la fiche pour le reste (péages, champs vides) */
+  _eventFees(day, name) {
+    const a = this._agendaFees(day, name), det = this._travelFromFiche(name);
+    if (a.km !== null) det.km = a.km || '';
+    return { stand: a.stand !== null ? a.stand : U.num(Store.eventInfo(name).stand), det, agenda: [a.stand !== null ? 'emplacement' : '', a.km !== null ? 'km' : ''].filter(Boolean) };
+  },
+  _saidAgenda(what) { if (what.length) U.toast(`Repris de l'agenda : ${what.join(' et ')}.`); },
   useAgendaName(key, enc) {
     const name = decodeURIComponent(enc);
     if (!(Store.state.settings.events || []).includes(name)) Params.addEvent(name);
@@ -1201,13 +1220,15 @@ const Ventes = {
     d.eventNames[key] = name;
     const already = name && Object.keys(d.eventNames).some(k => k !== key && d.eventNames[k] === name);
     if (name && !already) {
-      const e = Store.eventInfo(name);
-      if (!U.num(d.standFees[key]) && U.num(e.stand)) d.standFees[key] = U.num(e.stand);
+      const e = this._eventFees(key, name), said = [];
+      if (!U.num(d.standFees[key])) { if (e.stand) d.standFees[key] = e.stand; if (e.agenda.includes('emplacement')) said.push('emplacement'); }
       if (!U.num(d.travel[key])) {
         d.travelDet = d.travelDet || {};
-        d.travelDet[key] = this._travelFromFiche(name);
+        d.travelDet[key] = e.det;
         d.travel[key] = this.travelOf(d.travelDet[key]);
+        if (e.agenda.includes('km')) said.push('km');
       }
+      this._saidAgenda(said);
     }
     this.render();
   },
@@ -1266,13 +1287,15 @@ const Ventes = {
     d.cashEventName = String(val || '').trim();
     const onDay = d.cashEventName && Object.values(d.eventNames || {}).includes(d.cashEventName);
     if (d.cashEventName && !onDay) {
-      const e = Store.eventInfo(d.cashEventName);
-      if (!U.num(d.cashStandFee) && U.num(e.stand)) d.cashStandFee = U.num(e.stand);
+      const e = this._eventFees(d.cashDate, d.cashEventName), said = [];
+      if (!U.num(d.cashStandFee)) { if (e.stand) d.cashStandFee = e.stand; if (e.agenda.includes('emplacement')) said.push('emplacement'); }
       if (!U.num(d.cashTravel)) {
         d.travelDet = d.travelDet || {};
-        d.travelDet.__cash = this._travelFromFiche(d.cashEventName);
+        d.travelDet.__cash = e.det;
         d.cashTravel = this.travelOf(d.travelDet.__cash);
+        if (e.agenda.includes('km')) said.push('km');
       }
+      this._saidAgenda(said);
     }
     this.render();
   },

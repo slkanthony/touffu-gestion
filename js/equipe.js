@@ -360,6 +360,15 @@ const Etiq = {
     const bg = document.getElementById('modalBg'); if (bg) bg.querySelector('.modal').classList.add('etq-modal');
     this.draw();
   },
+  /* Raccourci depuis une ligne de lot du Stock (Antho 2026-12-28) : produit et lot déjà choisis, on arrive sur les quantités. Lot sans numéro : choix du lot. */
+  openLot(pId, vId, lId) {
+    if (window.App && App.isViewer) return;
+    const p = this.product(pId), v = p && (p.variants || []).find(x => x.id === vId), l = v && (v.lots || []).find(x => x.id === lId); if (!l) return;
+    this.open();
+    const k = this._norm(l.lotNumber), known = k && this.lotsFor(p).find(x => this._norm(x.lot) === k);
+    Object.assign(this._s, { pId, qty: {}, extra: [] }, k ? { step: 'qty', lot: String(l.lotNumber).trim(), dluo: l.dluo || (known && known.dluo) || '', src: (known && known.src) || null } : { step: 'lot' });
+    this.draw();
+  },
   draw() {
     const box = document.getElementById('etqBody'); if (!box) return;
     const s = this._s, p = s.pId ? this.product(s.pId) : null;

@@ -821,16 +821,78 @@ const Achats = {
     if (l.cat !== c.id) { if (l.cat === 'mastication' && l.unit === 'kg') l.unit = ''; l.cat = c.id; l.ref = ''; if (!c.detail) { l.qty = 1; l.unit = ''; } else if (!l.unit && c.id === 'mastication') l.unit = 'kg'; }
     delete l.tot; if (l.unit === 'rouleau' || l.unit === 'lot') l.unit = c.id === 'mastication' ? 'kg' : c.detail ? 'pièce' : ''; l.catManual = true; this._lastCat = c.id; this._touch(); this.render();
   },
-  pickLink(i, v) {
-    const l = this._d.lines[i], c = this.cat(l.cat); l.ref = v;
-    l.toStock = !!v && (c.link === 'C' || c.link === 'T' || c.id === 'mastication') && this._recent(this._d.date);   // d'office (sauf facture ancienne)
+  pickLink(i, v) { this._link(this._d.lines[i], v, this._d.date); this._touch(); this.render(); },
+  _link(l, v, date) {   // relie une ligne à une fiche du stock : désignation, unité d'achat, taille
+    const c = this.cat(l.cat); l.ref = v;
+    l.toStock = !!v && (c.link === 'C' || c.link === 'T' || c.id === 'mastication') && this._recent(date);   // d'office (sauf facture ancienne)
     l.vId = c.id === 'mastication' ? this._soleVariant(v) : '';   // achat à la pièce : la taille est proposée d'office quand le produit n'en a qu'une
     if (v) {
       const name = this.itemName(c.link, v); if (name && (!String(l.label || '').trim() || l.label === l._auto)) { l.label = name; l._auto = name; }   // la désignation suit le produit choisi tant que tu ne l'as pas retapée
       if (c.link === 'T') { const m = Store.state.materials.find(x => x.id === v); if (m) { if (this._rollLen(m)) l.unit = 'rouleau'; else if (this._lotLen(m)) l.unit = 'lot'; else if (!l.unit || l.unit === 'rouleau' || l.unit === 'lot') l.unit = this.unitFrom(m.unit); } }   // sangle au rouleau : on saisit un nombre de rouleaux
       if (c.link === 'C') { const k = Store.state.consumables.find(x => x.id === v); if (k) { if (U.num(k.costQtyPer) > 1) l.unit = 'lot'; else if (!l.unit || l.unit === 'lot') l.unit = this.unitFrom(k.unit); } }   // fiche « prix / 100 » : on achète des lots de 100
     }
-    this._touch(); this.render();
+  },
+  /* ---------- Stock faible → commande « à recevoir » (Antho 2026-12-28) ----------
+     clés = celles de Stock.ftKey : « M|produit|variante », « MT|matière », « C|consommable ». */
+  /* Commande pas encore reçue qui contient déjà ce produit (mastication : la même taille, ou un achat au kilo / sans taille choisie) */
+  pendingOf(key) {
+    const [k, id, vId] = String(key).split('|'), cat = { M: 'mastication', MT: 'matiere', C: 'conso' }[k];
+    const sp = k === 'M' && (Store.state.stockM || []).find(p => p.id === id), v = sp && sp.variants.find(x => x.id === vId), real = v && Stock.isVirtual(sp, v) ? Stock.parentOf(sp, v).id : vId;
+    return this.list().find(p => p.pending && (p.lines || []).some(l => l.cat === cat && l.ref === id && (k !== 'M' || !l.vId || l.vId === real))) || null;
+  },
+  async openPending(id) {
+    this._loadDraft();
+    if (this.mode === 'edit' && this._editId === id || await this._ifFree(() => this.edit(id))) App.go('achats');
+  },
+  /* Une facture en cours de saisie n'est jamais remplacée sans demander */
+  async _ifFree(fn) {
+    if (this.mode === 'edit' && this._d && this._dirty && !await U.confirm('Une facture est en cours de saisie dans Achats et n\'est pas enregistrée. L\'abandonner ?', { okLabel: 'Abandonner' })) return false;
+    fn(); return true;
+  },
+  /* Lignes de commande pour ces produits : { supplierId, line }. Quantité proposée = ce qu'il manque pour remonter au seuil (1 au minimum), dans l'unité d'achat ;
+     au kilo elle ne se déduit pas du nombre de sachets : 1 kg, à corriger. Prix laissé vide : c'est la facture qui le donne. */
+  _orderLines(keys) {
+    const out = [];
+    keys.forEach(key => {
+      const [k, id, vId] = String(key).split('|'), S = Store.state;
+      if (k === 'M') {
+        const p = (S.stockM || []).find(x => x.id === id), v0 = p && p.variants.find(x => x.id === vId); if (!v0) return;
+        const v = Stock.isVirtual(p, v0) ? Stock.parentOf(p, v0) : v0, n = v !== v0 ? Math.max(1, U.num(v0.value)) : 1;
+        const fId = Stock.ficheOf(p, v0), cat = fId && (S.catalogM || []).find(c => c.id === fId), e = cat && Pricing.mainEntry(cat), supplierId = (e && e.supplierId) || '';
+        const kg = !e || e.unit === 'kilo', same = out.find(o => o.line.ref === id && o.supplierId === supplierId && (kg ? o.line.unit === 'kg' : o.line.vId === v.id));
+        const need = Math.max(1, Math.ceil(U.num(v0.low) - (v0.lots || []).reduce((a, l) => a + U.num(l.qtyGeneral) + U.num(l.qtyEvent), 0))) * n;
+        if (same) { if (!kg) same.line.qty += need; return; }   // 100G et 250G d'un produit acheté au kilo = une seule ligne
+        const l = this._newLine('mastication'); this._link(l, id);
+        l.toStock = true; l.unit = kg ? 'kg' : 'pièce'; l.vId = kg ? '' : v.id; l.qty = kg ? 1 : need;
+        out.push({ supplierId, line: l });
+      } else {
+        const it = (k === 'MT' ? S.materials : S.consumables || []).find(x => x.id === id); if (!it) return;
+        const l = this._newLine(k === 'MT' ? 'matiere' : 'conso'); if (k === 'C') l.unit = ''; this._link(l, id); l.toStock = true;
+        l.qty = Math.max(1, Math.ceil((U.num(it.low) - U.num(it.qty)) / this._packOf(l, it)));
+        out.push({ supplierId: it.supplierId || '', line: l });
+      }
+    });
+    return out;
+  },
+  async orderFrom(keys) {
+    if (App.isTeam || App.isViewer) return;
+    const got = this._orderLines(keys); if (!got.length) return;
+    const known = id => (Store.state.settings.suppliers || []).some(s => s.id === id), supplierId = (got.find(g => known(g.supplierId)) || {}).supplierId || '';
+    this._loadDraft();
+    const d = this._d, same = this.mode === 'edit' && d && !this._editId && d.pending && (!supplierId || !d.supplierId || d.supplierId === supplierId);
+    if (same) {   // commande déjà en préparation chez ce fournisseur : on complète
+      d.lines = d.lines.filter(l => l.ref || String(l.label || '').trim() || U.num(l.price));
+      const add = got.filter(g => !d.lines.some(l => l.cat === g.line.cat && l.ref === g.line.ref && (l.vId || '') === (g.line.vId || '')));
+      d.lines.push(...add.map(g => g.line)); if (!d.supplierId) d.supplierId = supplierId;
+      U.toast(add.length ? 'Ajouté à la commande en préparation : pense à l\'enregistrer.' : 'Déjà dans la commande en préparation.');
+    } else if (!await this._ifFree(() => {
+      this._d = Object.assign(this._newPurchase(), { supplierId, pending: true, lines: got.map(g => g.line) });
+      this._editId = ''; this._lineQ = ''; this.mode = 'edit';
+      const s = (Store.state.settings.suppliers || []).find(x => x.id === supplierId), tv = s && [s.vatRate, s.purchaseVatRate].find(x => x !== undefined && x !== '');
+      if (tv !== undefined && tv !== '' && s) this._d.vatRate = U.num(tv);   // même reprise du taux que le choix du fournisseur
+      U.toast('Commande préparée : vérifie les quantités, puis enregistre.');
+    })) return;
+    this._touch(); App.go('achats'); window.scrollTo({ top: 0 });
   },
   /* Mastication : le lot et la DLUO sont TOUJOURS suivis (Antho 2026-10-29, plus de case « À ranger »).
      Acheté à la PIÈCE (ou à la taille) → la quantité entre tout de suite en stock, dans la taille choisie, avec n° de lot et DLUO (`_directOf`).
