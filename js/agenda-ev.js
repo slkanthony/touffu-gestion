@@ -61,6 +61,19 @@ const Ag = {
     }
     return Object.keys(n).sort((a, b) => n[b] - n[a] || a.localeCompare(b, 'fr')).map(k => ({ nom: nom[k], n: n[k], src: src[k] }));
   },
+  /* Même événement déjà connu (Antho 2026-12-28) : emplacement et km de la dernière édition où ils étaient notés, sinon la fiche du marché
+     (Répertoire → Événements). Renvoie les valeurs prêtes pour les champs ('' = rien de connu). */
+  habitude(nom, sauf) {
+    const k = Ag.norm(nom), out = { km: '', emplacement: '' }; if (!k) return out;
+    StoreAg.actifs().filter(e => e.id !== sauf && Ag.kind(e) === 'evenement' && Ag.norm(e.nom) === k).sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).forEach(e => {
+      if (out.km === '' && CalcCaisse.rempli(e.km)) out.km = String(e.km).replace('.', ',');
+      if (out.emplacement === '' && CalcCaisse.rempli(e.emplacement)) out.emplacement = _U.inputEuros(e.emplacement);
+    });
+    const nf = Store.eventList().find(n => Ag.norm(n) === k), f = nf ? Store.eventInfo(nf) : {};
+    if (out.km === '' && U.num(f.km)) out.km = String(U.num(f.km)).replace('.', ',');
+    if (out.emplacement === '' && U.num(f.stand)) out.emplacement = _U.inputEuros(Math.round(U.num(f.stand) * 100));
+    return out;
+  },
   combo(input, getList, onPick) {
     const fg = input.parentNode; fg.classList.add('combo');
     const ul = document.createElement('ul'); ul.className = 'combo-list'; ul.id = input.id + '-list'; ul.setAttribute('role', 'listbox'); ul.hidden = true;
@@ -352,6 +365,18 @@ Object.assign(Caisse, {
     const d = base ? { kind: Ag.kind(base), nom: base.nom || '', date: base.date || U.today(), heure: base.heure || '', type: base.type || 'petit', partenaire: base.partenaire || '', lieu: base.lieu || '', adresse: base.adresse || '', lien: base.lien || '',
       km: CalcCaisse.rempli(base.km) ? String(base.km).replace('.', ',') : '', emplacement: _U.inputEuros(base.emplacement), notes: base.notes || '' }
       : { kind: 'evenement', nom: '', date: date || U.today(), heure: '', type: 'petit', partenaire: '', lieu: '', adresse: '', lien: '', km: '', emplacement: '', notes: '' };
+    /* Nouvel événement au nom connu : km et emplacement repris, sans jamais écraser ce qui a été tapé à la main */
+    let repris = { km: '', emplacement: '' };
+    const reprendre = () => {
+      if (base || d.kind !== 'evenement') return;
+      const h = Ag.habitude(d.nom), mis = [];
+      [['km', '#f-km', 'km'], ['emplacement', '#f-emp', 'emplacement']].forEach(([k, sel, lib]) => {
+        if (String(d[k]) !== '' && d[k] !== repris[k]) return;
+        if (d[k] === h[k]) return;
+        d[k] = repris[k] = h[k]; const i = U.$(sel); if (i) i.value = h[k]; if (h[k] !== '') mis.push(lib);
+      });
+      if (mis.length) U.toast('Repris de la dernière fois : ' + mis.join(' et ') + '.');
+    };
     const draw = () => {
       const isEv = d.kind === 'evenement';
       v.innerHTML = '<a class="muted" href="' + (base ? '#/evenement/' + id : '#/agenda') + '">← Annuler</a><h1 class="view-title" style="margin-top:6px">' + (base ? 'Modifier' : 'Nouveau rendez-vous') + '</h1><div class="card">' +
@@ -371,7 +396,8 @@ Object.assign(Caisse, {
       bind('#f-nom', 'nom'); bind('#f-date', 'date'); bind('#f-heure', 'heure'); bind('#f-lieu', 'lieu'); bind('#f-part', 'partenaire'); bind('#f-adresse', 'adresse'); bind('#f-lien', 'lien'); bind('#f-km', 'km'); bind('#f-notes', 'notes');
       if (U.$('#f-emp')) bind('#f-emp', 'emplacement');
       Caisse.chargerGestion();
-      Ag.combo(U.$('#f-nom'), () => Ag.noms(d.kind || 'evenement'), nom => { d.nom = nom; });
+      Ag.combo(U.$('#f-nom'), () => Ag.noms(d.kind || 'evenement'), nom => { d.nom = nom; reprendre(); });
+      U.$('#f-nom').addEventListener('change', reprendre);
       const chips = () => { const q = d.partenaire.trim().toLowerCase(); const l = Ag.partenaires().filter(p => p.toLowerCase() !== q && (!q || p.toLowerCase().indexOf(q) >= 0)).slice(0, 6);
         U.$('#f-partchips').innerHTML = l.map(p => '<button type="button" class="btn-ghost btn-sm" data-p="' + U.esc(p) + '">' + U.esc(p) + '</button>').join(''); };
       chips(); U.$('#f-part').addEventListener('input', chips);

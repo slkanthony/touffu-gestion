@@ -234,6 +234,12 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 ### Saisie groupée (sachets)
 - `Sachets.open(list)` : une fenêtre, une ligne par élément (`.sac-row` : libellé, choix prérempli, nombre), un récapitulatif des totaux et **un seul « Valider »**. À préférer à plusieurs fenêtres l'une après l'autre. L'effet sur les prix ne s'affiche que s'il y en a un.
 
+### Raccourcis d'une page à l'autre (2026-12-28)
+- **Stock faible → Achats** : bouton icône par ligne, `shopping-cart` = créer la commande « à recevoir », `truck` en `--ok` = déjà commandé (ouvre la commande). Toujours une info-bulle qui dit l'action. Dans « Commande à passer », bouton caramel « Créer dans Achats » par fournisseur.
+- **Cadeau** : même pastille `.tk-gift` sous le prix dans le ticket (Ventes) et dans le panier composé (Paniers) ; une fois offert : pastille verte « Offert », 0,00 € et valeur barrée. Sur le devis partagé, la ligne dit « Offert ».
+- **Étiquettes d'un lot** : bouton icône `tag` sur la ligne du lot (`Etiq.openLot`), arrive directement sur les quantités.
+- **Valeur reprise d'une autre page** (agenda, dernière édition) : champ pré-rempli modifiable + message court « Repris de… » ; ne jamais écraser ce qui a été tapé.
+
 ### Caisse / Calculette
 - Mêmes cartes, mêmes boutons, mêmes champs que le reste de l'appli : la Caisse ne doit pas avoir son propre style.
 - Grands boutons tactiles (≥ 48px de haut), total bien visible en gros chiffres, bouton de validation caramel pleine largeur.

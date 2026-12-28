@@ -834,6 +834,7 @@ const Stock = {
                 ${isVrac?`<button class="btn-ghost btn-sm" onclick="Stock.conditionner('${p.id}','${v.id}','${l.id}')">🎁 Conditionner</button>`:''}
                 ${l.pack && l.packPartial ? `<span class="tag" style="border-color:var(--warn);color:var(--warn);" title="Conditionnement en cours : ${l.pack.qty} déjà faits (dernier : ${U.esc(l.pack.name)} ${U.esc(l.pack.dims||'')}, ${U.esc(U.frDate(l.pack.date))})">📦 En cours · ${U.qty(l.pack.qty)} faits</span> <button class="btn-ghost btn-sm" title="Ajouter les sachets conditionnés depuis (ajoute au stock du lot et déduit les sachets)" onclick="Stock.packLot('${p.id}','${v.id}','${l.id}',true)">＋ Compléter</button> <button class="btn-icon" title="Conditionnement terminé" onclick="Stock.packDone('${p.id}','${v.id}','${l.id}')">✔</button>` : l.pack ? `<span class="tag" title="Conditionné le ${U.esc(U.frDate(l.pack.date))} : ${l.pack.qty} × ${U.esc(l.pack.name)} ${U.esc(l.pack.dims||'')} (${U.eur(l.pack.unitCost)}/u)">📦 ${U.esc(l.pack.dims||l.pack.name)}</span>` : `<button class="btn-icon" title="Indiquer le sachet utilisé pour ce lot" onclick="Stock.packLot('${p.id}','${v.id}','${l.id}')">📦</button>`}
                 </span><span class="act-row">
+                ${App.isViewer ? '' : `<button class="btn-icon" title="Demander des étiquettes pour ce lot" aria-label="Demander des étiquettes pour ce lot" onclick="Etiq.openLot('${p.id}','${v.id}','${l.id}')">${U.icon('tag')}</button>`}
                 <button class="btn-ghost btn-sm" title="Modifier le lot" onclick="Stock.editLot('${p.id}','${v.id}','${l.id}')">Modifier</button>
                 <button class="btn-icon" title="Supprimer le lot" onclick="Stock.delLot('${p.id}','${v.id}','${l.id}')">🗑️</button>
               </span></div></td></tr>`;
@@ -2840,7 +2841,7 @@ const Stock = {
           <td>${U.esc(r.variante)}</td>
           <td class="num">${U.qty(minOf(r))}</td>
           <td class="num">${U.qty(stockOf(r))}</td>
-          <td style="white-space:nowrap;">${this._faibleStatus(r, stockOf(r), minOf(r))}${r.kind === 'M' ? this._reoBtn(r) : ''}</td>
+          <td style="white-space:nowrap;">${this._faibleStatus(r, stockOf(r), minOf(r))}${r.kind === 'M' ? this._reoBtn(r) : ''}${this._buyBtn(r)}</td>
         </tr>`).join('') + '</tbody>';
         }).join('') || '<tbody><tr><td colspan="8" class="muted">Aucun résultat pour ces filtres.</td></tr></tbody>'}
       </table>`;
@@ -2856,13 +2857,13 @@ const Stock = {
         const s = stockOf(r);
         const sub = `seuil ${U.qty(minOf(r))} · stock ${viewLabel} ${U.qty(s)}${eventView ? ` · gén. dispo ${U.qty(r.qg)}` : ''}`;
         return `<div class="pm-row${eventView && !on ? ' off' : ''}"><input type="checkbox" ${on ? 'checked' : ''} onchange="${eventView ? 'Stock.faibleToggleExcluded' : 'Stock.faibleToggleSel'}('${r.key}')" aria-label="${eventView ? 'Inclure dans l\'impression' : 'Ajouter à la commande'}">
-          <div class="pm-main">${r.variante && r.variante !== '—' ? `<div><b>${U.esc(r.variante)}</b></div>` : ''}<div class="pm-sub">${sub}</div></div><span style="display:flex;align-items:center;gap:4px;">${eventView ? (s <= 0 ? '<span class="badge bad">Rupture</span>' : '<span class="badge warn">Stock faible</span>') : this._faibleStatus(r, s, minOf(r))}${!eventView && r.kind === 'M' ? this._reoBtn(r) : ''}</span></div>`;
+          <div class="pm-main">${r.variante && r.variante !== '—' ? `<div><b>${U.esc(r.variante)}</b></div>` : ''}<div class="pm-sub">${sub}</div></div><span style="display:flex;align-items:center;gap:4px;">${eventView ? (s <= 0 ? '<span class="badge bad">Rupture</span>' : '<span class="badge warn">Stock faible</span>') : this._faibleStatus(r, s, minOf(r))}${!eventView && r.kind === 'M' ? this._reoBtn(r) : ''}${eventView ? '' : this._buyBtn(r)}</span></div>`;
       }).join('')}</div>`;
     }).join('');
 
     const hint = eventView
       ? `<p class="muted help mb0">Avant un marché : vérifie que ton stock événement respecte le seuil. La colonne « général dispo » indique ce que tu peux transférer depuis le général.</p>`
-      : `<p class="muted help mb0">Coche les produits à recommander puis « Générer la commande ». En vue « total », le stock général + événement est comparé au <b>mini général</b> (le mini événement sert seulement à recharger ta boîte de marché). Le bouton 🚫 d'une ligne retire ce format des commandes (ex. 250G / 500G d'un produit acheté au kilo) ; la même case est dans Stock → Mastication.</p>`;
+      : `<p class="muted help mb0">Coche les produits à recommander puis « Générer la commande ». En vue « total », le stock général + événement est comparé au <b>mini général</b> (le mini événement sert seulement à recharger ta boîte de marché). Le chariot crée la commande « à recevoir » dans Achats (un camion = déjà commandé). Le bouton 🚫 d'une ligne retire ce format des commandes (ex. 250G / 500G d'un produit acheté au kilo) ; la même case est dans Stock → Mastication.</p>`;
 
     document.getElementById('stockBody').innerHTML = `
       <div class="print-only print-head"><h2>📉 Faible stock — ${view === 'event' ? 'stock événement' : view === 'total' ? 'stock total (général + événement)' : 'stock général'}</h2><p>Imprimé le ${U.frDate(new Date().toISOString().slice(0, 10))}</p></div>
@@ -2927,6 +2928,13 @@ const Stock = {
   },
   _reoBtn(r) {
     return `<button class="btn-icon" style="vertical-align:middle;width:30px;padding:0;text-align:center;" title="${r.noReo ? 'Hors commande — cliquer pour remettre ce format dans les commandes' : 'Ce format ne doit plus déclencher de commande'}" onclick="Stock.toggleReorder('${r.pid}','${r.vid}')">${r.noReo ? '↩' : '🚫'}</button>`;
+  },
+  /* Stock faible → Achats (Antho 2026-12-28) : crée la commande « à recevoir » du produit, ou ouvre celle qui l'attend déjà. Achats est réservé à l'admin. */
+  _buyBtn(r) {
+    if (App.isTeam || App.isViewer) return '';
+    const on = Achats.pendingOf(r.key);
+    return on ? `<button class="btn-icon no-print" style="vertical-align:middle;color:var(--ok);" title="Déjà commandé le ${U.frDate(on.date)} (${U.esc(Achats.supplierLabel(on))}), à recevoir : ouvrir la commande" aria-label="Commande à recevoir" onclick="Achats.openPending('${on.id}')">${U.icon('truck')}</button>`
+      : `<button class="btn-icon no-print" style="vertical-align:middle;" title="Créer la commande « à recevoir » dans Achats" aria-label="Commander dans Achats" onclick="Achats.orderFrom(['${r.key}'])">${U.icon('shopping-cart')}</button>`;
   },
   /* Case « compte pour la commande » d'un format (Antho 2026-10-19) : décochée = ce format n'apparaît plus dans « Stock faible » ni dans la commande (ex. 250G / 500G d'un produit acheté au kilo) */
   toggleReorder(pId, vId) {
@@ -2997,7 +3005,7 @@ const Stock = {
       if (seen.has(ukey)) return; seen.add(ukey);
       if (hide) { ref = ''; supplierUrl = ''; supNotes = []; }
       else if (!ref && !supplier && !supplierUrl) missing++;
-      items.push({ pKey, pName, fmt, meat, ref, supNotes, supplier, supplierUrl });
+      items.push({ key: ukey, pKey, pName, fmt, meat, ref, supNotes, supplier, supplierUrl });
     });
     this._orderProds = this._orderBuild(items);
     this._orderSel = new Set(this._orderProds.map(g => g.k));
@@ -3066,9 +3074,10 @@ const Stock = {
     this._orderHeads = keys.map(k => ({ label: k || (by === 'sup' ? 'Fournisseur non identifié' : 'Autre'), groups: vis.filter(g => label(g) === k).sort((a, b) => U.sortFr(a.pName, b.pName)) }));
     return this._orderHeads.map((h, hi) => {
       const nUrl = new Set(h.groups.filter(g => this._orderSel.has(g.k)).flatMap(g => g.urls)).size;
-      const header = `<div style="display:flex;align-items:center;gap:8px;margin:14px 0 8px;background:var(--card-bg);padding:8px 10px;border-radius:6px;border-left:4px solid var(--caramel);">
-        <h3 style="margin:0;font-size:1.05rem;font-weight:700;color:var(--caramel);flex:1;">${U.esc(h.label)} <span style="font-size:.8rem;font-weight:400;color:var(--gris);">(${h.groups.length})</span></h3>
-        ${hide ? '' : `<button type="button" class="btn-ghost btn-sm" style="flex:0 0 auto;" ${nUrl ? '' : 'disabled'} onclick="Stock.orderOpenLinks(${hi})" title="Ouvre un onglet par lien pour les produits cochés de ce groupe">🔗 Ouvrir les liens (${nUrl})</button>`}</div>`;
+      const header = `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:14px 0 8px;background:var(--card-bg);padding:8px 10px;border-radius:6px;border-left:4px solid var(--caramel);">
+        <h3 style="margin:0;font-size:1.05rem;font-weight:700;color:var(--caramel);flex:1 1 160px;">${U.esc(h.label)} <span style="font-size:.8rem;font-weight:400;color:var(--gris);">(${h.groups.length})</span></h3>
+        ${hide ? '' : `<button type="button" class="btn-ghost btn-sm" style="flex:0 0 auto;" ${nUrl ? '' : 'disabled'} onclick="Stock.orderOpenLinks(${hi})" title="Ouvre un onglet par lien pour les produits cochés de ce groupe">🔗 Ouvrir les liens (${nUrl})</button>`}
+        ${by === 'sup' && !App.isTeam && !App.isViewer ? `<button type="button" class="btn-cta btn-sm" style="flex:0 0 auto;" ${h.groups.some(g => this._orderSel.has(g.k)) ? '' : 'disabled'} onclick="Stock.orderToAchats(${hi})" title="Crée une commande « à recevoir » dans Achats avec les produits cochés de ce groupe">${U.icon('shopping-cart')} Créer dans Achats</button>` : ''}</div>`;
       const rows = h.groups.map(g => {
         const refsSame = g.refs.length <= 1;
         return `<div style="padding:6px 0;border-bottom:1px solid var(--card-border);display:flex;gap:10px;align-items:flex-start;">
@@ -3127,6 +3136,13 @@ Sans réglage : utilise le bouton « ▶ Ouvrir le suivant » (un clic = un lien
     if (!(this._orderQueue || []).length) U.toast('Tous les liens sont ouverts.');
   },
   orderQueueClear() { this._orderQueue = []; const q = document.getElementById('order_queue'); if (q) q.innerHTML = ''; },
+  /* « Créer dans Achats » d'un groupe fournisseur : produits cochés → une commande « à recevoir » */
+  orderToAchats(hi) {
+    const h = (this._orderHeads || [])[hi]; if (!h) return;
+    const keys = h.groups.filter(g => this._orderSel.has(g.k)).flatMap(g => g.items.map(x => x.key));
+    if (!keys.length) { U.toast('Rien de coché pour ce fournisseur.', true); return; }
+    U.closeModal(); Achats.orderFrom(keys);
+  },
   copyOrderList() {
     const heads = this._orderHeads; if (!heads) return;
     const text = heads.map(h => {
