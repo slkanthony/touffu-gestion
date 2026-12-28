@@ -1,0 +1,35 @@
+/* SACHETS & BLISTERS (2026-12-28, js/sachets.js) : mise en page seulement, couleurs et rayons par variables. */
+.sac-list { display: grid; gap: 8px; }
+.sac-row {
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.5fr) 96px; gap: 8px 12px; align-items: end;
+  padding: 10px 12px; border-radius: var(--radius-sm, 12px); background: var(--well);
+}
+.sac-row.off .sac-n { opacity: .45; }
+.sac-what { align-self: center; min-width: 0; overflow-wrap: anywhere; }
+.sac-what .muted { font-size: .85rem; }
+.sac-pk { min-width: 0; }
+.sac-n input { width: 100%; min-height: 44px; text-align: center; font-weight: 700; }
+.sac-note { grid-column: 1 / -1; font-size: .86rem; }
+.sac-note:empty { display: none; }
+.sac-tot { margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-sm, 12px); border: 1px solid var(--line); }
+.sac-tot > div { display: flex; flex-wrap: wrap; gap: 2px 14px; padding-top: 4px; font-size: .92rem; }
+.sac-tot > div > span:first-child { flex: 1 1 180px; min-width: 0; }
+
+.sac-card h2 { margin-top: 0; }
+.sac-sec + .sac-sec { margin-top: 16px; }
+.sac-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.sac-head h3 { margin: 0; font-size: 1rem; }
+.sac-lot, .sac-buy { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.sac-lot > span:first-child, .sac-buy > span:first-child { flex: 1 1 220px; min-width: 0; }
+.sac-acts { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: .9rem; }
+details.sac-sec > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+
+@media (max-width: 860px) {
+  .sac-row { grid-template-columns: minmax(0, 1fr) 84px; }
+  .sac-what { grid-column: 1 / -1; }
+  .sac-acts .btn { min-height: 44px; }
+}
+/* Champ fermé : les dimensions doivent rester lisibles ; stock et coût se lisent dans la liste ouverte et dans « À déduire ». */
+.sac-pk .nsel-trig .nsel-x { display: none; }
+details.sac-sec > summary::before { content: '▸'; color: var(--caramel); }
+details.sac-sec[open] > summary::before { content: '▾'; }
