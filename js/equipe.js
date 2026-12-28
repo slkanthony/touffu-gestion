@@ -207,7 +207,8 @@ const Todo = {
     if (!await U.confirm('Supprimer la tâche « ' + t.title + ' » ?')) return;
     Store.state.todos = this.list().filter(x => x.id !== id); Store.save('todos'); U.closeModal(); App.rerender();
   },
-  productOptions() { return (Store.state.stockM || []).slice().sort((a, b) => U.sortFr(a.name, b.name)).map(p => `<option value="${U.esc(p.name)}"></option>`).join(''); },
+  /* Produits proposés dans la recherche : ceux déjà dans la liste n'y sont plus (Antho 2026-12-28, « je vais avoir tendance à le cliquer deux fois »). Pour un 2e lot du même produit, taper son nom en entier. */
+  productOptions() { const on = new Set(this._fp.map(p => this._prodName(p).trim().toLowerCase())); return (Store.state.stockM || []).filter(p => !on.has(String(p.name || '').trim().toLowerCase())).sort((a, b) => U.sortFr(a.name, b.name)).map(p => `<option value="${U.esc(p.name)}"></option>`).join(''); },
   lotOptions(pId) { const p = (Store.state.stockM || []).find(x => x.id === pId); return p ? Etiq.lotsFor(p).map(l => `<option value="${U.esc(l.lot)}">${l.inStock ? 'en stock' : 'achat'}${l.dluo ? ' · DLUO ' + U.frDate(l.dluo) : ''}</option>`).join('') : ''; },
   _pid(name) { const n = String(name || '').trim().toLowerCase(); const p = n && (Store.state.stockM || []).find(x => String(x.name || '').trim().toLowerCase() === n); return p ? p.id : ''; },
   /* Nom affiché dans le champ « Produit lié » : produit du stock, sinon le texte libre gardé sur la tâche. */
@@ -230,12 +231,13 @@ const Todo = {
       <input data-clcombo="dl:tdLots${i}" placeholder="N° de lot" aria-label="N° de lot (facultatif)" value="${U.esc(p.lot)}" autocomplete="off" oninput="Todo._fp[${i}].lot=this.value"><datalist id="tdLots${i}">${this.lotOptions(p.productId)}</datalist>
       <button type="button" class="btn-icon" title="Retirer ce produit" aria-label="Retirer ce produit" onclick="Todo._rmProd(${i})">${U.icon('x')}</button></div>`).join('');
   },
-  _drawProds() { const b = document.getElementById('tdProds'), i = document.getElementById('tdProd'); if (b) b.innerHTML = this._prodRows(); if (i) i.placeholder = this._phProd(); },
+  _drawProds() { const b = document.getElementById('tdProds'), i = document.getElementById('tdProd'); if (b) b.innerHTML = this._prodRows(); if (i) i.placeholder = this._phProd(); const l = document.getElementById('tdProdList'); if (l) l.innerHTML = this.productOptions(); },
   _addProd(txt) {
     const i = document.getElementById('tdProd'); if (i) i.value = '';
     if (!String(txt || '').trim()) return;
     const p = Object.assign(this._prodOf(txt), { lot: '' }), n = this._prodName(p).toLowerCase();
-    if (this._fp.some(x => !String(x.lot).trim() && this._prodName(x).toLowerCase() === n)) { U.toast('Ce produit est déjà dans la liste.'); return; }   // le même produit reste possible pour un 2e lot
+    // … et un début de nom qui ne désigne plus qu'un produit déjà choisi (« boud ») n'ajoute pas une ligne « boud »
+    if (this._fp.some(x => !String(x.lot).trim() && this._prodName(x).toLowerCase() === n) || (!p.productId && this._fp.some(x => U.has(this._prodName(x), n)))) { U.toast('Ce produit est déjà dans la liste.'); return; }   // le même produit reste possible pour un 2e lot
     this._fp.push(p); this._drawProds();
   },
   _rmProd(i) { this._fp.splice(i, 1); this._drawProds(); },
