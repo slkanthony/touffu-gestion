@@ -13,6 +13,7 @@ const Gaspi = {
   HORIZON: 90,      // « date courte » : DLUO dans 3 mois ou moins
   PCT: 30,          // remise proposée
   _f: null,         // fenêtre ouverte : { p, v, l, mode, qty, pct, price, until, ref }
+  _flt: { q: '', meat: '' },   // filtres des lots à date courte
   _busy: new Set(),
 
   list() { const I = Store.state.inventory; if (!Array.isArray(I.gaspi)) I.gaspi = []; return I.gaspi; },
@@ -52,7 +53,7 @@ const Gaspi = {
   /* ---------- fenêtre : lancer depuis un lot ---------- */
   btn(p, v, l) {
     if (!this.can() || v.mode === 'vrac') return '';
-    return `<button class="btn-ghost btn-sm" onclick="Gaspi.open('${p.id}','${v.id}','${l.id}')" title="Anti-gaspi (quelques sachets de ce lot) ou promo sur la variante">${U.icon('tag')} Promo</button>`;
+    return `<button class="btn-ghost btn-sm" onclick="Gaspi.open('${p.id}','${v.id}','${l.id}')" title="Anti-gaspi (quelques sachets de ce lot), promo sur la variante ou sur tout le produit">${U.icon('tag')} Promo</button>`;
   },
   open(pId, vId, lId) {
     const f = Stock.findLot(pId, vId, lId); if (!f || !this.can()) return;
@@ -64,15 +65,15 @@ const Gaspi = {
   },
   _draw() {
     const f = this._f, box = document.getElementById('gs_body'); if (!f || !box) return;
-    const g = f.mode === 'gaspi', lab = U.esc(Pricing.labelVariant(f.v));
+    const g = f.mode === 'gaspi', all = f.mode === 'prod', lab = U.esc(Pricing.labelVariant(f.v));
     box.innerHTML = `<p class="gs-lot"><span class="tag">Lot ${U.esc(f.l.lotNumber || 'sans n°')}</span> ${U.dluoTag(f.l.dluo)} <span class="muted">${U.qty(this._lotQty(f.l))} en stock${f.free < this._lotQty(f.l) ? `, ${U.qty(f.free)} libre${f.free > 1 ? 's' : ''}` : ''}</span></p>
-      ${U.seg([{ l: 'Anti-gaspi (ce lot)', on: g, js: "Gaspi._mode('gaspi')" }, { l: 'Promo sur la variante', on: !g, js: "Gaspi._mode('var')" }], { full: true, wrap: true, label: 'Type de promo' })}
+      ${U.seg([{ l: 'Anti-gaspi (ce lot)', on: g, js: "Gaspi._mode('gaspi')" }, { l: 'Cette variante', on: f.mode === 'var', js: "Gaspi._mode('var')" }, { l: 'Tout le produit', on: all, js: "Gaspi._mode('prod')" }], { full: true, wrap: true, label: 'Type de promo' })}
       <p class="muted help gs-help">${g ? `Une fiche « ${U.esc(f.p.name)} ${lab} (anti-gaspi) » est créée sur le site avec seulement cette quantité. La fiche normale et ses autres formats gardent leur prix.`
-        : `Le prix baisse sur la fiche normale pour <b>toute</b> la variante ${lab}, entre deux dates. Le site ne connaît pas les lots. Tu choisis les dates à l’étape suivante.`}</p>
+        : `Le prix baisse sur la fiche normale pour ${all ? '<b>toutes</b> les variantes du produit' : `<b>toute</b> la variante ${lab}`}, entre deux dates. Le site ne connaît pas les lots. Tu choisis les dates à l’étape suivante.`}</p>
       <div class="grid c3 gs-grid">
         ${g ? `<div class="fg"><label>Quantité</label><input id="gs_qty" type="number" inputmode="numeric" min="1" max="${f.free}" step="1" value="${f.qty}" oninput="Gaspi._set('qty',this.value)"></div>` : ''}
         <div class="fg"><label>Remise</label><div class="promo-pct-in"><span>−</span><input id="gs_pct" type="number" inputmode="numeric" min="1" max="90" step="1" value="${f.pct}" oninput="Gaspi._set('pct',this.value)"><span>%</span></div></div>
-        <div class="fg"><label>Prix promo (€)</label><input id="gs_price" type="number" inputmode="decimal" min="0.01" step="0.01" value="${f.price ? f.price.toFixed(2) : ''}" oninput="Gaspi._set('price',this.value)"></div>
+        ${all ? '' : `<div class="fg"><label>Prix promo (€)</label><input id="gs_price" type="number" inputmode="decimal" min="0.01" step="0.01" value="${f.price ? f.price.toFixed(2) : ''}" oninput="Gaspi._set('price',this.value)"></div>`}
       </div>
       ${g ? `<div class="fg"><label>Retirer du site après le ${U.info('Le soir de cette date, la fiche anti-gaspi quitte le site toute seule, même s’il reste des sachets. Ils reviennent alors dans le stock normal.')}</label><input id="gs_until" type="date" min="${U.today()}" value="${f.until}" onchange="Gaspi._set('until',this.value)"></div>` : ''}
       <div id="gs_sum" class="gs-sum"></div>`;
@@ -90,6 +91,7 @@ const Gaspi = {
     this._sum();
   },
   _check(f) {
+    if (f.mode === 'prod') return Number.isInteger(f.pct) && f.pct >= 1 && f.pct <= 90 ? '' : 'Indique une remise entre 1 et 90 %.';
     if (!(f.price > 0)) return 'Indique le prix promo.';
     if (f.ref > 0 && f.price >= f.ref) return 'Le prix promo doit être plus bas que le prix normal.';
     if (f.mode !== 'gaspi') return '';
@@ -98,9 +100,15 @@ const Gaspi = {
     if (!f.until || f.until < U.today()) return 'La date de retrait est déjà passée.';
     return '';
   },
+  /* Variantes du produit connues du site (avec un SKU), hors vrac */
+  _variants(p) { return (p.variants || []).filter(v => v.mode !== 'vrac' && String(v.sku || '').trim()); },
   _sum() {
     const f = this._f, box = document.getElementById('gs_sum'); if (!f || !box) return;
     const err = this._check(f), cost = Stock.lotCost(f.p, f.v, f.l), g = f.mode === 'gaspi';
+    if (f.mode === 'prod' && !err) {
+      box.innerHTML = this._variants(f.p).map(v => { const r = this.priceOf(f.p, v), x = Promos.prixPromo(r, f.pct); return `<div>${U.esc(Pricing.labelVariant(v))} : <s class="muted">${U.eur(r)}</s> <b class="num">${U.eur(x)}</b></div>`; }).join('') + '<div class="muted">Tous les lots sont concernés. Les prix exacts du site s’affichent à l’étape suivante.</div>';
+      return;
+    }
     const others = g ? [] : (f.v.lots || []).filter(l => l.id !== f.l.id && this._lotQty(l) > 0);
     box.innerHTML = err ? `<span class="warn-txt">${U.esc(err)}</span>`
       : `<div><s class="muted">${U.eur(f.ref)}</s> <b class="num">${U.eur(f.price)}</b>${g ? ` × ${U.qty(f.qty)} = <b class="num">${U.eur(f.price * f.qty)}</b>` : ''}</div>
@@ -111,7 +119,7 @@ const Gaspi = {
   _ok() {
     const f = this._f; if (!f) return false;
     const err = this._check(f); if (err) { U.toast(err, true); return false; }
-    if (f.mode === 'var') { U.closeModal(); this._f = null; Promos.startVariant({ sku: f.v.sku, name: f.p.name + ' ' + Pricing.labelVariant(f.v), pct: f.pct, price: f.price, ref: f.ref, lot: { n: f.l.lotNumber || '', dluo: f.l.dluo || '' } }); return; }
+    if (f.mode !== 'gaspi') { const whole = f.mode === 'prod'; U.closeModal(); this._f = null; Promos.startVariant({ sku: f.v.sku, name: f.p.name + (whole ? '' : ' ' + Pricing.labelVariant(f.v)), whole, pct: f.pct, price: f.price, ref: f.ref, lot: { n: f.l.lotNumber || '', dluo: f.l.dluo || '' } }); return; }
     if (!Store.sb || !Store.remote) { U.toast('Il faut être connecté à Supabase pour créer la fiche sur le site.', true); return false; }
     const e = { id: U.uid(), pId: f.p.id, vId: f.v.id, lId: f.l.id, lot: f.l.lotNumber || '', dluo: f.l.dluo || '', name: f.p.name, label: Pricing.labelVariant(f.v), sku: String(f.v.sku).trim(), qty: f.qty, regular: f.ref, sale: f.price, until: f.until, ts: Date.now(), status: 'creating', orders: {} };
     e.agSku = this.skuOf(e.sku, e.id);
@@ -236,15 +244,28 @@ const Gaspi = {
         ${closed || e.status === 'error' ? `<button class="btn-ghost btn-sm" onclick="Gaspi.forget('${e.id}')">${U.icon('trash-2')} Effacer</button>` : ''}
       </div></article>`;
   },
+  _filterRows(rows) {
+    const { q, meat } = this._flt, words = U.normSearch(q).split(' ').filter(Boolean);
+    return rows.filter(r => (!meat || r.p.meatType === meat) && words.every(w => U.normSearch([r.p.name, r.label, r.p.meatType, r.l.lotNumber, r.v.sku].join(' ')).includes(w)));
+  },
+  _lotsHtml(all) {
+    const rows = this._filterRows(all);
+    return rows.length ? U.fold('gaspiLots', rows.length, `<div class="gs-rows">${rows.map(r => `<div class="gs-row"><div class="gs-main"><b>${U.esc(r.p.name)} ${U.esc(r.label)}</b><div class="muted"><span class="tag">${U.esc(r.l.lotNumber || 'sans n°')}</span> ${U.frDate(r.l.dluo)} · ${U.qty(this.free(r.l))} libre${this.free(r.l) > 1 ? 's' : ''}</div></div>${Stock.dluoStatusBadge(r.days)}${this.btn(r.p, r.v, r.l)}</div>`).join('')}</div>`, { limit: 6, unit: 'lots' }) : '<p class="muted">Aucun lot ne correspond à ces filtres.</p>';
+  },
+  _filter(k, v) { this._flt[k] = v; const box = document.getElementById('gs_lots'); if (box) box.innerHTML = this._lotsHtml(this.lots()); },
   /* Sections de la page : en ligne, puis lots à date courte, puis (à part) les terminées */
   sections() {
     const cur = this.list().filter(e => ['creating', 'live', 'error'].includes(e.status)), rows = this.lots();
+    const meats = [...new Set(rows.map(r => r.p.meatType).filter(Boolean))].sort(U.sortFr);
+    if (this._flt.meat && !meats.includes(this._flt.meat)) this._flt.meat = '';
     return `<section class="card mt"><header class="card-head"><div><h2>Anti-gaspi ${cur.length ? `<span class="badge ok">${cur.length}</span>` : ''}</h2><p class="muted help mb0">Quelques sachets d’un lot à date courte, sur leur propre fiche du site. Elle disparaît quand tout est vendu.</p></div></header>
         ${cur.length ? `<div class="promo-list gs-list">${cur.map(e => this.card(e)).join('')}</div>` : '<p class="muted">Rien en anti-gaspi pour le moment. Choisis un lot ci-dessous.</p>'}
       </section>
       <section class="card mt" id="gaspiLots"><header class="card-head"><div><h2>Lots à date courte <span class="badge ${rows.length ? 'warn' : 'info'}">${rows.length}</span></h2><p class="muted help mb0">DLUO dans 3 mois ou moins, la plus proche en premier.</p></div>
         <button class="btn-ghost btn-sm" onclick="Stock.tab='peremptions';App.go('stock')">Toutes les péremptions</button></header>
-        ${rows.length ? U.fold('gaspiLots', rows.length, `<div class="gs-rows">${rows.map(r => `<div class="gs-row"><div class="gs-main"><b>${U.esc(r.p.name)} ${U.esc(r.label)}</b><div class="muted"><span class="tag">${U.esc(r.l.lotNumber || 'sans n°')}</span> ${U.frDate(r.l.dluo)} · ${U.qty(this.free(r.l))} libre${this.free(r.l) > 1 ? 's' : ''}</div></div>${Stock.dluoStatusBadge(r.days)}${this.btn(r.p, r.v, r.l)}</div>`).join('')}</div>`, { limit: 6, unit: 'lots' }) : '<p class="muted">Aucun lot à date courte avec un SKU.</p>'}
+        ${rows.length ? `<div class="grid c2 gs-filters"><div class="fg"><label>Recherche</label><input type="search" value="${U.esc(this._flt.q)}" placeholder="Produit, lot, SKU…" autocomplete="off" oninput="Gaspi._filter('q',this.value)"></div>
+          <div class="fg"><label>Type de viande</label><select onchange="Gaspi._filter('meat',this.value)"><option value="">Tous (${rows.length})</option>${meats.map(m => `<option ${m === this._flt.meat ? 'selected' : ''} value="${U.esc(m)}">${U.esc(m)} (${rows.filter(r => r.p.meatType === m).length})</option>`).join('')}</select></div></div>
+          <div id="gs_lots">${this._lotsHtml(rows)}</div>` : '<p class="muted">Aucun lot à date courte avec un SKU.</p>'}
       </section>`;
   },
   oldSection() {
