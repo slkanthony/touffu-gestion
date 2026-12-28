@@ -18,7 +18,7 @@ const Store = {
     return {
       panLearn: { p: {} },
       team: { members: [] },   // membres de l'équipe : {id (= email en minuscules), email, name, color, photo} — equipe.js
-      todos: [],       // to-do list de l'équipe : {id, title, desc, productId, lot, to ('*' = toute l'équipe | id membre), due, prio ''|high|urgent, status todo|doing|done, by, ts, upd, updBy} — equipe.js
+      todos: [],       // to-do list de l'équipe : {id, title, desc, productId, productName, lot, more [autres produits liés], to ('*' = toute l'équipe | id membre), due, prio ''|high|urgent, status todo|doing|done, by, ts, upd, updBy} — equipe.js
       labels: [],      // demandes d'étiquettes : {id, ts, by, productId, productName, lot, dluo, src, lines:[{vId,label,qty}], note, status todo|done, applied} — equipe.js
       settings: {
         portRates: { mastication: 0, matiere: 0, conso: 0 },   // port à l'achat (%) ajouté au coût de revient pour fixer les prix

@@ -85,6 +85,11 @@
 :root[data-theme] .todo-lvl.high { background: color-mix(in srgb, var(--warn) 78%, #000); color: #fff; box-shadow: none; }
 :root[data-theme] .todo-lvl.urgent { background: color-mix(in srgb, var(--alerte) 92%, #000); color: #fff; box-shadow: none; }
 .todo-col h2 .todo-lvl .ico { width: 1em; height: 1em; vertical-align: -2px; }
+.td-prods { display: flex; flex-direction: column; gap: 6px; }
+.td-prods:not(:empty) { margin-bottom: 8px; }
+.td-prod { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(110px, 170px) auto; gap: 8px; align-items: center; padding: 6px 6px 6px 12px; border-radius: var(--radius-sm); background: var(--well); border: 1px solid var(--line); }
+.td-prod > .ico { width: 16px; height: 16px; color: var(--caramel-2); }
+.td-prod b { font-size: .92rem; line-height: 1.25; }
 .todo-form-act { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- Demandes d'étiquettes : liste ---------- */
@@ -138,6 +143,7 @@
 @media (max-width: 860px) {
   .todo-board { grid-template-columns: 1fr; }
   :root[data-theme] .todo-prio .nsel-trig { min-height: 40px; }
+  .td-prod { grid-template-columns: auto minmax(0, 1fr) 118px auto; }
   .etq-card { grid-template-columns: auto minmax(0, 1fr); }
   .etq-acts { grid-column: 1 / -1; justify-content: flex-start; }
   .etq-qty { grid-template-columns: minmax(0, 1fr) 52px 80px 52px; }
