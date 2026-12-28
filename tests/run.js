@@ -1217,6 +1217,15 @@ async function t44() {
   run(`__pl = Stock.packLot; __seen = []; Stock.packLot = (p, v, l, m, o) => { __seen.push(o.step); if (v === 'av') __st.stockM[0].variants[0].noPack = true; o.done(); };
     Inventaire._askPacks([{ pId: 'a', vId: 'av', lId: __lot.id, units: 1 }, { pId: 'a', vId: 'av', lId: 'al', units: 1 }, { pId: 'b', vId: 'bv', lId: 'bl', units: 1 }], () => __seen.push('site'));
     Stock.packLot = __pl;`);
+  /* Profil équipe : même déduction, mais la fiche prix ne bouge pas ; seul le coût du lot suit l'emballage réel.
+     Fiche : sachet 0,10 ; choisi : 0,30 € HT × 1,20 = 0,36 → coût du lot = coût de base + 0,26. */
+  run(`__sv = Store.save; __saved = []; Store.save = (...d) => __saved.push(...d); __ci = Stock._packCatInfo; App.isTeam = true; __st.consumables.push({ id: 'cx', name: 'Grand', category: 'Sachets', qty: 50, costUnit: 0.3 });
+    __cv = { sachetId: 'sc' }; Stock._packCatInfo = () => ({ cat: { id: 'zz' }, cv: __cv, key: 'c:cs', calc: { costBase: 1, sacCost: 0.1, priceTTC: 4 } });
+    __va = [__st.settings.vatActive, __st.settings.vatRate]; __st.settings.vatActive = false; __st.settings.vatRate = 20;
+    __f = { pk_conso: 'c:cx', pk_qty: '4' }; Stock._packCtx = { pId: 'a', vId: 'av', lId: __lot.id, units: 4, inv: true }; Stock._packApply();`);
+  eq('44k équipe : sachets déduits, fiche prix intacte', run(`[__st.consumables[1].qty, __cv, __saved]`), [46, { sachetId: 'sc' }, ['stockM', 'consumables']]);
+  eq('44k équipe : coût du lot = emballage réellement utilisé', run(`__lot.costUnit`), 1.26, 1e-9);
+  run(`App.isTeam = false; Stock._packCatInfo = __ci; Store.save = __sv; [__st.settings.vatActive, __st.settings.vatRate] = __va;`);
   /* Sachet à 0,10 € HT, TVA d'achat 20 % non récupérée → 0,12 € dans la fiche prix ET dans la comparaison (même sachet = écart 0). */
   const __vat = run(`[Store.state.settings.vatActive, Store.state.settings.vatRate]`); run(`Store.state.settings.vatActive = false; Store.state.settings.vatRate = 20;`);
   eq('44k coût du sachet comparé TVA comprise, comme la fiche', run(`Stock._packCostTTC({ cost: 0.1, conso: {} })`), 0.12, 1e-9);

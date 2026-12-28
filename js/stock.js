@@ -1982,6 +1982,7 @@ const Stock = {
     const add = (lot, dluo, src) => { lot = String(lot || '').trim(); dluo = String(dluo || '').trim(); if (!lot) return; const k = lot.toLowerCase() + '|' + dluo; if (seen.has(k)) return; seen.add(k); out.push({ lot, dluo, src }); };
     Store.state.stockM.forEach(p => p.variants.forEach(v => (v.lots || []).forEach(l => add(l.lotNumber, l.dluo, 'stock'))));
     try { if (typeof Achats !== 'undefined') Achats.list().forEach(pu => (pu.lines || []).forEach(l => add(l.lot, l.dluo, 'achat'))); } catch (e) {}
+    (Store.state.receptions || []).forEach(r => (r.lines || []).forEach(l => add(l.lot, l.dluo, 'achat')));   // l'équipe ne lit pas les achats : n° de lot notés à la réception
     return out;
   },
   _lotSug() {
@@ -2123,6 +2124,9 @@ const Stock = {
   },
   /* Coût de l'emballage choisi sur la même base que la fiche prix (2026-12-28) : consommable HT + TVA d'achat tant que non assujetti.
      Avant, on comparait le HT au TTC de la fiche : le même sachet affichait un faux gain. */
+  /* Profil équipe (Antho 2026-12-28 : « mon équipe doit pouvoir le faire ») : il choisit l'emballage et le nombre comme l'admin (sachets déduits, statistiques),
+     mais ne voit ni coûts ni marges, et la fiche prix n'est jamais modifiée (il n'a pas le droit de l'enregistrer). */
+  _packTeam() { return typeof App !== 'undefined' && !!App.isTeam; },
   _packCostTTC(o) { return U.num(o.cost) * (o.conso ? Pricing.vatK() : 1); },
   _packImpact(info, newSacCost) {
     const S = Store.state.settings, c = info.calc;
@@ -2156,12 +2160,13 @@ const Stock = {
     const def = v.lastPackKey || (v.lastSachetConsoId ? 'c:' + v.lastSachetConsoId : '') || (info && info.key) || '';
     const units = more ? 0 : inv ? U.num(inv.units) : U.num(lot.qtyGeneral) + U.num(lot.qtyEvent);
     this._packCtx = { pId, vId, lId, units, more: !!more, inv: !!inv };
-    const opt = o => `<option value="${o.key}" ${o.key === def ? 'selected' : ''} data-a="${U.esc((o.flag ? '🚩 ' : '') + o.label)}" data-b="stock ${U.esc(o.stock)}" data-c="${U.esc(U.eur(o.cost))}">${o.flag ? '🚩 ' : ''}${U.esc(o.label)} — ${U.eur(o.cost)} (stock ${U.esc(o.stock)})</option>`;
+    const team = this._packTeam();
+    const opt = o => `<option value="${o.key}" ${o.key === def ? 'selected' : ''} data-a="${U.esc((o.flag ? '🚩 ' : '') + o.label)}" data-b="stock ${U.esc(o.stock)}" ${team ? '' : `data-c="${U.esc(U.eur(o.cost))}"`}>${o.flag ? '🚩 ' : ''}${U.esc(o.label)}${team ? '' : ' — ' + U.eur(o.cost)} (stock ${U.esc(o.stock)})</option>`;
     const opts = (po.sachets.length ? `<optgroup label="Sachets">${po.sachets.map(opt).join('')}</optgroup>` : '')
       + (po.blisters.length ? `<optgroup label="Blisters (découpe)">${po.blisters.map(opt).join('')}</optgroup>` : '');
     U.modal({
       title: (more ? '📦 Compléter le conditionnement — ' : '📦 Conditionnement — ') + U.esc(p.name) + ' › ' + U.esc(Pricing.labelVariant(v)) + (inv && inv.step ? ` <span class="muted num">(${inv.step})</span>` : ''),
-      okLabel: 'Valider', wide: !!info,
+      okLabel: 'Valider', wide: !!info && !team,
       body: `<p class="muted mb0">${more
         ? `Déjà conditionnés : <b>${U.qty(U.num(lot.pack && lot.pack.qty))}</b>. Indique les sachets faits <b>depuis</b> : ils s'ajoutent au stock du lot et sont déduits du stock de sachets. <b>Fermer</b> = annuler.`
         : inv ? `<b>Lot ${U.esc(lot.lotNumber || 'sans n°')}</b> : <b class="num">${U.qty(units)}</b> ${units > 1 ? 'entrés' : 'entré'} en stock par l'inventaire. Indique l'emballage utilisé : il est déduit du stock de sachets et compté dans les statistiques. La quantité comptée ne change pas. <b>Fermer</b> = passer ce lot.`
@@ -2193,6 +2198,7 @@ const Stock = {
       if (!o.conso) html += `<p style="color:var(--alerte);">⚠️ Aucun rouleau lié à la largeur ${U.esc(o.dims.widthStr)} (Paramètres → Blisters) : rien ne sera déduit.</p>`;
       else { const need = this._blisterRollQty(o.dims, o.conso, qty); html += `<p class="muted">Rouleau « ${U.esc(o.conso.name)} » : ${U.qty(need)} ${U.esc(o.conso.unit || 'm')} à déduire (stock ${U.qty(o.conso.qty)}).${need > U.num(o.conso.qty) ? ' <span style="color:var(--alerte);">⚠️ insuffisant — mis à 0.</span>' : ''}</p>`; }
     }
+    if (this._packTeam()) { box.innerHTML = html; return; }
     const info = this._packCatInfo(f.p, f.v);
     const sacLbl = info && info.sachet ? info.sachet.name + (info.sachet.type !== 'blister' && info.sachet.dims ? ' · ' + info.sachet.dims : '') : 'aucun';
     if (!info) { box.innerHTML = html + `<p class="muted">Pas de fiche prix liée à cette variante : l'emballage est seulement déduit et mémorisé.</p>`; return; }
@@ -2263,7 +2269,7 @@ const Stock = {
       lot.qtyGeneral = Math.round((U.num(lot.qtyGeneral) + grow) * 1000) / 1000;
       if (addSrc) Achats.addDist(lot.src.pid, lot.src.lid, { lotId: lot.id, vId: v.id, qty: grow });
     }
-    const changeFiche = !!info && o.key !== info.key;
+    const otherPack = !!info && o.key !== info.key, changeFiche = otherPack && !this._packTeam();
     if (changeFiche) snaps.push(Store.snapshot('catalogM', info.cat));
     // 1) déduction (jamais négatif) : sachet à la pièce, blister = longueur sur le rouleau
     this._packMove(o, qty, -1);
@@ -2286,12 +2292,12 @@ const Stock = {
     const packNow = this._mkPack(o, qty);
     lot.pack = (more || ctx.inv) && lot.pack ? { ...packNow, qty: U.num(lot.pack.qty) + qty } : packNow;   // le lot cumule les sachets ; l'historique garde chaque passage
     if (partial) lot.packPartial = true; else delete lot.packPartial;
-    if (info) { const fresh = this._packCatInfo(p, v); if (fresh) { lot.costUnit = fresh.calc.costBase; lot.costFinal = true; } }
+    if (info) { const fresh = this._packCatInfo(p, v); if (fresh) { lot.costUnit = fresh.calc.costBase + (otherPack && !changeFiche ? this._packCostTTC(o) - fresh.calc.sacCost : 0); lot.costFinal = true; } }
     v.lastPackKey = o.key;
     if (o.type === 'sachet') v.lastSachetConsoId = o.conso.id;
     // Historique durable sur la VARIANTE (les lots vides sont supprimés après vente).
     (v.packHistory = v.packHistory || []).push({ ...packNow, lotNumber: lot.lotNumber || '', lotId: lot.id });
-    const entry = Store.log('stock', `${more ? 'Conditionnement complété' : 'Lot conditionné'} — ${p.name}/${Pricing.labelVariant(v)} : ${more ? '+' : ''}${qty} × ${o.label}` + (partial ? ' (en cours)' : '') + (changeFiche ? ' (fiche prix mise à jour)' : ''), { type: 'restoreBatch', data: snaps });
+    const entry = Store.log('stock', `${more ? 'Conditionnement complété' : 'Lot conditionné'} — ${p.name}/${Pricing.labelVariant(v)} : ${more ? '+' : ''}${qty} × ${o.label}` + (partial ? ' (en cours)' : '') + (changeFiche ? ' (fiche prix mise à jour)' : otherPack ? ' (autre emballage que la fiche prix, fiche non modifiée)' : ''), { type: 'restoreBatch', data: snaps });
     Store.save(...(addSrc ? ['stockM', 'consumables', 'purchases'] : ['stockM', 'consumables'])); U.closeModal(); App.rerender();
     U.toast((grow > 0 ? `+${grow} ajoutés au stock du lot, ` : '') + 'conditionnement enregistré' + (partial ? ' (en cours)' : '') + (changeFiche ? ' — fiche prix passée sur cet emballage (prix TTC inchangé).' : '.'), false, entry.id);
   },
