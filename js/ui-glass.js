@@ -193,6 +193,7 @@ const Notif = {
         if (q > 0 && l.dluo && d !== null && d <= U.num(S.dluoAlertDays || 30)) { dl++; if (!worst || d < worst.d) worst = { d, name: p.name }; }
       })));
       if (dl) out.push({ key: 'dluo:' + dl, group: 'Stock', ico: 'hourglass', title: dl + ' lot' + (dl > 1 ? 's' : '') + ' à DLUO proche', sub: worst ? worst.name + (worst.d < 0 ? ' · dépassée' : ' · dans ' + worst.d + ' j') : '', go: "Stock.tab='peremptions';App.go('stock')" });
+      if (typeof Sachets !== 'undefined') out.push(...Sachets.notifItems());
     } catch (e) { console.warn('Notif stock', e); }
     return out;
   },

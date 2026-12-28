@@ -607,7 +607,7 @@ const Inventaire = {
      un lot qui n'était pas prévu dans ce stock (lot connu, à 0 ici) ou un tout nouveau n° de lot, avec sa quantité.
      Un nouveau lot reste dans la saisie (draft.newLots) : il n'est créé dans le stock qu'à « Valider ».
      (Antho 2026-12-28) Comme « ＋ Ajouter un lot » du Stock : il peut venir d'une réception d'achat à ranger (n.src),
-     et l'emballage utilisé est demandé juste après « Valider » (voir packNeed / _askPacks). */
+     et l'emballage utilisé est demandé juste après « Valider » (voir packNeed, puis Sachets.open). */
 
   /* Variantes avec un stock propre (celles qu'on compte) */
   _countVars(p) { return (p.variants || []).filter(v => !(v.virtual && Stock.isVirtual(p, v))); },
@@ -1319,18 +1319,18 @@ const Inventaire = {
         const r = this.commit();
         U.closeModal();
         this.render();
-        this._askPacks(r.packs, () => this._afterCommit(r));
+        Sachets.open(r.packs, pk => this._afterCommit(r, pk));
       }
     });
   },
-  _afterCommit(r) {
+  _afterCommit(r, pk) {   // pk = emballages enregistrés : leur « Annuler » reste proposé dans le message
     if (r && r.skus.length && Woo._canPush() && Woo.stockItems(r.skus).length) this._askSite(r);
-    else U.toast(`Inventaire enregistré : ${r.checked} ligne${r.checked > 1 ? 's' : ''} comptée${r.checked > 1 ? 's' : ''}, ${r.changes} écart${r.changes > 1 ? 's' : ''}.`);
+    else U.toast(`Inventaire enregistré : ${r.checked} ligne${r.checked > 1 ? 's' : ''} comptée${r.checked > 1 ? 's' : ''}, ${r.changes} écart${r.changes > 1 ? 's' : ''}.${pk ? ' ' + pk.msg : ''}`, false, pk ? pk.entry.id : null);
   },
 
   /* ───── Emballage des nouveaux lots (Antho 2026-12-28) ─────
      « Je passe par l'inventaire pour renseigner les produits que j'ai conditionnés, mais il n'y a pas la question des sachets » :
-     après « Valider », la fenêtre de conditionnement du Stock (Stock.packLot) s'ouvre pour chaque lot qui vient d'ENTRER en stock.
+     après « Valider », UNE fenêtre (Sachets.open) liste les lots qui viennent d'ENTRER en stock.
      packNeed = nombre de pièces à emballer pour une ligne validée (0 = pas de question), calculé AVANT d'écrire la quantité :
        - lot vide partout et jamais conditionné (nouveau n° de lot) → tout ce qui est compté ;
        - lot créé par un inventaire (lot.viaInv) et compté pour la 1re fois dans l'autre stock → ce qui s'ajoute ;
@@ -1341,22 +1341,6 @@ const Inventaire = {
     if (before <= 0 && !lot.pack) return delta;
     return lot.viaInv && !lot[pool === 'qtyGeneral' ? 'lastInvG' : 'lastInvE'] ? delta : 0;
   },
-  /* Une fenêtre par lot, l'une après l'autre (« Fermer » = passer ce lot), puis next(). */
-  _askPacks(list, next) {
-    const todo = Stock.packConsos().length ? (list || []) : [];
-    const step = i => {
-      while (i < todo.length) {   // lot disparu entre-temps, ou variante notée « sans conditionnement » à la fenêtre d'avant
-        const f = Stock.findLot(todo[i].pId, todo[i].vId, todo[i].lId);
-        if (f && !f.v.noPack) break;
-        i++;
-      }
-      if (i >= todo.length) return next();
-      const t = todo[i];
-      Stock.packLot(t.pId, t.vId, t.lId, false, { units: t.units, step: todo.length > 1 ? `${i + 1}/${todo.length}` : '', done: () => step(i + 1) });
-    };
-    step(0);
-  },
-
   /* Applique les lignes saisies du stock en cours. Renvoie { checked, changes, skus, packs } (packs = lots dont l'emballage est à demander). L'inventaire reste ouvert pour la suite. */
   commit() {
     const d = this._draft;
@@ -1377,6 +1361,7 @@ const Inventaire = {
     list.forEach(c => {
       const units = this.packNeed(c.v, c.l, pool, c.delta);
       if (units > 0) packs.push({ pId: c.p.id, vId: c.v.id, lId: c.l.id, units });
+      if (units > 0) Sachets.mark(c.l, units);
       // Lot venu d'un achat à ranger : ce qui entre ici compte dans le tri de cet achat (coût réel par pièce)
       if (c.l.viaInv && c.l.src && c.delta > 0 && !c.l[stampK] && Achats.pendingFor(c.p.id).some(r => r.pid === c.l.src.pid && r.lid === c.l.src.lid)) Achats.addDist(c.l.src.pid, c.l.src.lid, { lotId: c.l.id, vId: c.v.id, qty: c.delta });
       if (c.delta !== 0) { c.l[pool] = c.qty; changes++; }

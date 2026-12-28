@@ -28,7 +28,7 @@ const sandbox = {
 sandbox.document.readyState = 'complete';
 sandbox.window = sandbox; sandbox.globalThis = sandbox;
 const ctx = vm.createContext(sandbox);
-const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'mouvements', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe', 'promos', 'push'];
+const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'mouvements', 'sachets', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe', 'promos', 'push'];
 FILES.forEach(f => { const p = path.join(root, 'js', f + '.js'); vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: 'js/' + f + '.js' }); });
 const run = code => vm.runInContext(code, ctx);
 run(`Store.__save = Store.save;`);   // le vrai enregistrement, remis en place pour les cas « deux appareils »
@@ -1203,26 +1203,46 @@ async function t44() {
     __r = Inventaire.commit(); __lot = __st.stockM[0].variants[0].lots.find(l => l.lotNumber === 'N1');`);
   eq('44k question pour le nouveau lot seulement (pas pour un écart de comptage)', run(`__r.packs.map(x => [x.pId, x.vId, x.lId === __lot.id, x.units])`), [['a', 'av', true, 12]]);
   eq('44k réception d\'achat : les 12 sont comptés dans son tri', run(`__st.purchases[0].lines[0].recv.dist.map(x => [x.lotId === __lot.id, x.qty])`), [[true, 12]]);
-  run(`__f = { pk_conso: 'c:cs', pk_qty: '13' }; Stock._packCtx = { pId: 'a', vId: 'av', lId: __lot.id, units: 12, inv: true }; Stock._packApply();`);
+  run(`__f = { pk_conso: 'c:cs', pk_qty: '13' }; Stock._packCtx = { pId: 'a', vId: 'av', lId: __lot.id, units: 12, inv: true }; Sachets.apply([{ ...Stock._packCtx, key: __f.pk_conso, o: Stock._packSel(), qty: U.num(__f.pk_qty) }]);`);
   eq('44k 13 sachets déduits, quantité comptée inchangée', run(`[__st.consumables[0].qty, __lot.qtyGeneral, __lot.pack.qty]`), [87, 12, 13]);
   eq('44k historique lu par Statistiques → Emballages', run(`__st.stockM[0].variants[0].packHistory.map(e => [e.consoId, e.qty, e.lotNumber])`), [['cs', 13, 'N1']]);
   run(`Inventaire.setQty(__k, '14'); __r = Inventaire.commit();`);
   eq('44k recompté plus tard dans le même stock : simple écart, pas de question', run(`__r.packs`), []);
   run(`Inventaire.switchPool('event'); Inventaire.addLotEntry('a', 'av', __lot.id, null, '5'); __r = Inventaire.commit();`);
   eq('44k même lot trouvé aussi à la maison : question pour ces 5', run(`__r.packs.map(x => x.units)`), [5]);
-  run(`__f.pk_qty = '5'; Stock._packCtx = { pId: 'a', vId: 'av', lId: __lot.id, units: 5, inv: true }; Stock._packApply();`);
+  run(`__f.pk_qty = '5'; Stock._packCtx = { pId: 'a', vId: 'av', lId: __lot.id, units: 5, inv: true }; Sachets.apply([{ ...Stock._packCtx, key: __f.pk_conso, o: Stock._packSel(), qty: U.num(__f.pk_qty) }]);`);
   eq('44k sachets cumulés sur le lot, stock intact', run(`[__st.consumables[0].qty, __lot.qtyGeneral, __lot.qtyEvent, __lot.pack.qty]`), [82, 14, 5, 18]);
   eq('44k variante « sans conditionnement » : pas de question', run(`Inventaire.packNeed({ noPack: true }, { qtyGeneral: 0, qtyEvent: 0 }, 'qtyGeneral', 6)`), 0);
-  /* Enchaînement : une fenêtre par lot, puis la suite (site) ; une variante notée « sans conditionnement » entre-temps est sautée. */
-  run(`__pl = Stock.packLot; __seen = []; Stock.packLot = (p, v, l, m, o) => { __seen.push(o.step); if (v === 'av') __st.stockM[0].variants[0].noPack = true; o.done(); };
-    Inventaire._askPacks([{ pId: 'a', vId: 'av', lId: __lot.id, units: 1 }, { pId: 'a', vId: 'av', lId: 'al', units: 1 }, { pId: 'b', vId: 'bv', lId: 'bl', units: 1 }], () => __seen.push('site'));
-    Stock.packLot = __pl;`);
+  /* Fenêtre unique : deux lots, même sachet → un total, une écriture, un seul « Annuler » qui garde l'état d'AVANT (82 sachets). */
+  run(`__ch = [{ pId: 'a', vId: 'av', lId: __lot.id, key: 'c:cs', o: Stock.packOptions().all[0], qty: 10 }, { pId: 'b', vId: 'bv', lId: 'bl', key: 'c:cs', o: Stock.packOptions().all[0], qty: 90 }]; __logs = []; Store.log = (a, l, u) => { __logs.push(u); return { id: 'e' }; };`);
+  eq('44l total par sachet, manque signalé : 82 − 100 = −18', run(`Sachets.totals(__ch).map(t => [t.need, t.left])`), [[100, -18]]);
+  run(`__ap = Sachets.apply(__ch);`);
+  eq('44l un seul enregistrement, stock jamais négatif', run(`[__ap.nPack, __logs.length, __st.consumables[0].qty]`), [2, 1, 0]);
+  eq('44l annulation : sachets tels qu\'avant la fenêtre', run(`__logs[0].data.filter(x => x.domain === 'consumables').map(x => x.before.qty)`), [82]);
+  /* Lots sans sachet : marqué à l'entrée, plus tard = reste ; déjà compté = parti ; nombre d'origine gardé même si une partie est vendue. */
+  run(`__st.stockM.forEach(p => p.variants.forEach(v => v.lots.forEach(l => { delete l.packWait; if (l !== __lot) l.packSkip = l.id !== 'al' && l.id !== 'bl'; })));
+    __l2 = { id: 'l2', lotNumber: 'W', qtyGeneral: 3, qtyEvent: 0 }; Sachets.mark(__l2, 8); __st.stockM[1].variants[0].lots.push(__l2, { id: 'l3', lotNumber: 'V', qtyGeneral: 4, qtyEvent: 0 });`);
+  eq('44l à renseigner : le lot marqué, pour ses 8 pièces', run(`Sachets.waiting().map(x => [x.lId, x.units])`), [['l2', 8]]);
+  eq('44l « plus tard » : il reste dans la liste', run(`[Sachets.apply([{ pId: 'b', vId: 'bv', lId: 'l2', key: '', qty: 8 }]), Sachets.waiting().length]`), [null, 1]);
+  eq('44l autres lots sans sachet noté : V, et l\'ancien lot du box', run(`Sachets.older().map(x => x.lId)`), ['al', 'l3']);
+  run(`Sachets.skip(['l2', 'l3']);`);
+  eq('44l « déjà compté » : partis des listes, rien déduit', run(`[Sachets.waiting().length, Sachets.older().map(x => x.lId), __st.consumables[0].qty]`), [0, ['al'], 0]);
+  /* Prévision : 90 sachets en 45 jours de suivi = 2 par jour ; 40 en stock → 20 jours, 60 par mois, racheter 2 × 90 − 40 = 140.
+     Un seul conditionnement de 30 aujourd'hui (suivi < 30 jours) : compté sur 30 jours = 1 par jour, pas 30. */
+  run(`__dayAgo = n => { const d = new Date(U.today() + 'T12:00:00'); d.setDate(d.getDate() - n); return d.toISOString().slice(0, 10); };
+    __st.stockM.forEach(p => p.variants.forEach(v => { v.packHistory = []; })); __st.consumables = [{ id: 'cs', name: 'S', category: 'Sachets', qty: 40, costUnit: 0.1 }, { id: 'cz', name: 'Z', category: 'Sachets', qty: 5, low: 0 }];
+    __st.stockM[0].variants[0].packHistory = [{ type: 'sachet', consoId: 'cs', qty: 50, date: __dayAgo(44) }, { type: 'sachet', consoId: 'cs', qty: 40, date: __dayAgo(3) }];`);
+  eq('44l prévision : 60 par mois, 20 jours, 140 à racheter', run(`(r => [r.c.id, r.perMonth, r.days, r.buy])(Sachets.forecast()[0])`), ['cs', 60, 20, 140]);
+  eq('44l alerte : seulement celui qui se vide', run(`Sachets.toBuy().map(r => r.c.id)`), ['cs']);
+  run(`__st.stockM[0].variants[0].packHistory = [{ type: 'sachet', consoId: 'cs', qty: 30, date: __dayAgo(0) }];`);
+  eq('44l début de suivi : une grosse journée ne fait pas une fausse alerte', run(`[Sachets.forecast()[0].perMonth, Sachets.forecast()[0].days, Sachets.toBuy().length]`), [30, 40, 0]);
+  run(`__st.consumables = [{ id: 'cs', name: 'Sachet kraft', category: 'Sachets', qty: 82, costUnit: 0.1 }]; Store.log = () => ({ id: 'e' });`);
   /* Profil équipe : même déduction, mais la fiche prix ne bouge pas ; seul le coût du lot suit l'emballage réel.
      Fiche : sachet 0,10 ; choisi : 0,30 € HT × 1,20 = 0,36 → coût du lot = coût de base + 0,26. */
   run(`__sv = Store.save; __saved = []; Store.save = (...d) => __saved.push(...d); __ci = Stock._packCatInfo; App.isTeam = true; __st.consumables.push({ id: 'cx', name: 'Grand', category: 'Sachets', qty: 50, costUnit: 0.3 });
     __cv = { sachetId: 'sc' }; Stock._packCatInfo = () => ({ cat: { id: 'zz' }, cv: __cv, key: 'c:cs', calc: { costBase: 1, sacCost: 0.1, priceTTC: 4 } });
     __va = [__st.settings.vatActive, __st.settings.vatRate]; __st.settings.vatActive = false; __st.settings.vatRate = 20;
-    __f = { pk_conso: 'c:cx', pk_qty: '4' }; Stock._packCtx = { pId: 'a', vId: 'av', lId: __lot.id, units: 4, inv: true }; Stock._packApply();`);
+    __f = { pk_conso: 'c:cx', pk_qty: '4' }; Stock._packCtx = { pId: 'a', vId: 'av', lId: __lot.id, units: 4, inv: true }; Sachets.apply([{ ...Stock._packCtx, key: __f.pk_conso, o: Stock._packSel(), qty: U.num(__f.pk_qty) }]);`);
   eq('44k équipe : sachets déduits, fiche prix intacte', run(`[__st.consumables[1].qty, __cv, __saved]`), [46, { sachetId: 'sc' }, ['stockM', 'consumables']]);
   eq('44k équipe : coût du lot = emballage réellement utilisé', run(`__lot.costUnit`), 1.26, 1e-9);
   run(`App.isTeam = false; Stock._packCatInfo = __ci; Store.save = __sv; [__st.settings.vatActive, __st.settings.vatRate] = __va;`);
@@ -1230,7 +1250,6 @@ async function t44() {
   const __vat = run(`[Store.state.settings.vatActive, Store.state.settings.vatRate]`); run(`Store.state.settings.vatActive = false; Store.state.settings.vatRate = 20;`);
   eq('44k coût du sachet comparé TVA comprise, comme la fiche', run(`Stock._packCostTTC({ cost: 0.1, conso: {} })`), 0.12, 1e-9);
   run(`[Store.state.settings.vatActive, Store.state.settings.vatRate] = ${JSON.stringify(__vat)};`);
-  eq('44k une fenêtre par lot, puis l\'envoi au site', run(`__seen`), ['1/3', '3/3', 'site']);
   run(`[__st.stockM, __st.consumables, __st.purchases, __st.inventory] = JSON.parse(__keep); U.val = __uv; U.numVal = __un; Store.log = function () {};`);
   /* 44j (Antho 2026-12-20) Bouton vert « = » : un 2e toucher annule ; 3 listes À compter / Comptés, à valider / Validés ;
      une ligne touchée reste à sa place tant que la saisie n'est pas calmée (pas de ligne qui saute sous le doigt). */

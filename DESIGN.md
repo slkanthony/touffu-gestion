@@ -231,6 +231,9 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 ### Suivi de colis
 - `WooCmd.trackCard(id)` dans un `[data-bx-card]` : dernière étape en badge, référence et lien du colis, puis frise verticale (`.bx-list`, étape en cours en vert). Version une ligne : `WooCmd.trackChip(id)` dans un `[data-bx-chip]`.
 
+### Saisie groupée (sachets)
+- `Sachets.open(list)` : une fenêtre, une ligne par élément (`.sac-row` : libellé, choix prérempli, nombre), un récapitulatif des totaux et **un seul « Valider »**. À préférer à plusieurs fenêtres l'une après l'autre. L'effet sur les prix ne s'affiche que s'il y en a un.
+
 ### Caisse / Calculette
 - Mêmes cartes, mêmes boutons, mêmes champs que le reste de l'appli : la Caisse ne doit pas avoir son propre style.
 - Grands boutons tactiles (≥ 48px de haut), total bien visible en gros chiffres, bouton de validation caramel pleine largeur.
