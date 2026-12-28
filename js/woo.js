@@ -256,6 +256,8 @@ const Woo = {
       if (i.todo !== 'open' || i.kind === 'C') return;
       add(i, i.deducted ? U.num(i.missing) : U.num(i.qty));
     }); });
+    // Sachets mis de côté sur une fiche anti-gaspi du site (gaspi.js, 2026-12-28) : la fiche normale ne doit pas les vendre aussi
+    if (typeof Gaspi !== 'undefined') Gaspi.reserved().forEach((q, k) => out.set(k, (out.get(k) || 0) + q));
     return out;
   },
   /* STOCK PARTAGÉ (2026-12-15, ex. sabot de bœuf : unité, lot de 2 et lot de 5 sans stock propre prennent leurs pièces sur la même variante).
@@ -410,7 +412,7 @@ const Woo = {
      inventory.wooPushLog (partagé entre appareils, 80 derniers). Ce que le site fait tout seul (commande du site, relais Supabase) n'y est pas.
      Un SKU reçu (ou inconnu du site : il ne passerait jamais) quitte aussi la liste « comptés à l'inventaire, pas encore envoyés » ;
      un inventaire validé dont tous les SKU sont partis est marqué « envoyé au site » (siteAt). */
-  PUSH_SRC: { inventaire: 'Inventaire', vente: 'Après une vente', ajout: 'Stock ajouté', produit: 'Bouton globe (un produit)', rappel: 'Stocks modifiés', force: 'Forcer tout le stock', synchro: 'Synchro → Site', auto: 'Automatique', reessai: 'Réessai des SKU introuvables' },
+  PUSH_SRC: { inventaire: 'Inventaire', vente: 'Après une vente', ajout: 'Stock ajouté', produit: 'Bouton globe (un produit)', rappel: 'Stocks modifiés', force: 'Forcer tout le stock', synchro: 'Synchro → Site', gaspi: 'Anti-gaspi', auto: 'Automatique', reessai: 'Réessai des SKU introuvables' },
   PUSH_LOG_MAX: 80,
   pushLog() { const S = Store.state.inventory || {}; return Array.isArray(S.wooPushLog) ? S.wooPushLog : []; },
   lastSitePush() { return this.pushLog().find(e => !e.err && (e.updated + e.unchanged) > 0) || null; },

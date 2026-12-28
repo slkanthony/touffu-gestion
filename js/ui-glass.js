@@ -203,6 +203,7 @@ const Notif = {
     if (web) out.push({ key: 'web:' + web, group: 'À faire', ico: 'globe', title: web + ' stock' + s(web) + ' à envoyer au site', sub: 'Modifié' + s(web) + ' dans l\'appli depuis le dernier envoi', go: 'Woo.askPending()' });
     const todo = Ventes.todoCount();
     if (todo) out.push({ key: 'traiter:' + todo, group: 'À faire', ico: 'clipboard-list', title: todo + ' article' + s(todo) + ' vendu' + s(todo) + ' à traiter', sub: 'Pas encore sorti' + s(todo) + ' du stock', go: 'Ventes.openTodo()' });
+    out.push(...Gaspi.notifItems());
     const recv = App.isTeam ? [] : Achats.toSort();
     if (recv.length) out.push({ key: 'ranger:' + recv.length, group: 'À faire', ico: 'arrow-down-to-line', title: recv.length + ' achat' + s(recv.length) + ' à ranger en stock', sub: recv.slice(0, 2).map(r => r.l.label).join(', ') + (recv.length > 2 ? '…' : ''), go: "App.go('achats')" });
     const rem = [];

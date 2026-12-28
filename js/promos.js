@@ -2,7 +2,8 @@
    Antho prépare à l'avance ses semaines promo (« −20 % sur le Bœuf », « −15 % spécial seniors », « gros masticateurs »…) et l'appli
    les pose sur WooCommerce : prix promo + date de début + date de fin sur chaque produit / variante. Le site affiche l'ancien prix barré
    et active / retire la promo tout seul aux bonnes dates.
-   · Données : Store.state.promos = [{ id, name, label (texte de la pastille du site, facultatif), pct, from, to, cats: [id catégorie], extra: [id article], off: [id article],
+   · Données : Store.state.promos = [{ id, name, label (texte de la pastille du site, facultatif), pct, from, to, cats: [id catégorie], extra: [id produit OU variante], off: [id article],
+       prices: { id article: prix tapé à la main }, lot: { n, dluo } (promo lancée depuis un lot, 2026-12-28),
        lines: [{ id, parent, sku, name, regular, sale }], ts, upd, cancelled, sent: { at, n } }]   (admin seulement)
    · Le relais Supabase (woo-commandes, actions « promos-catalogue » et « promos-envoyer ») lit le site et écrit les prix ; un réveil
      quotidien (supabase_promos_2026-12-15.sql) enchaîne les promos qui se suivent sur les mêmes articles, car WooCommerce n'accepte
@@ -95,6 +96,7 @@ const Promos = {
       const byId = new Map(res.cats.map(c => [c.id, c]));
       this._cat = { cats: res.cats, items: res.items, today: res.today, at: Date.now(), byId, erreurs: res.erreurs || [] };
       this._cat.items = res.items.map(i => ({ ...i, panier: this._isPanier(i.cats) }));
+      this._resolve();
       if (res.erreurs && res.erreurs.length) U.toast('Certains produits n’ont pas pu être lus : ' + res.erreurs.slice(0, 2).join(' · '), true);
     } catch (e) { U.toast('Lecture des produits du site impossible : ' + ((e && e.message) || e), true); }
     this._loading = false; App.rerender();
@@ -146,6 +148,7 @@ const Promos = {
     App.mount(`<div class="view-title"><h1>Promotions</h1><span class="sub">prix promo programmés sur le site, semaine par semaine</span></div>
       <div class="toolbar promo-bar">
         <button class="btn-cta" onclick="Promos.create()">${U.icon('plus')} Nouvelle promo</button>
+        <button class="btn-ghost" onclick="document.getElementById('gaspiLots').scrollIntoView({behavior:'smooth'})">${U.icon('hourglass')} Depuis un lot</button>
         <button class="btn-ghost" onclick="Promos.send()" ${this._busy ? 'disabled' : ''}>${U.icon('refresh-cw')} ${this._busy ? 'Envoi…' : 'Renvoyer au site'}</button>
         ${U.info('L’appli pose sur chaque article du site un prix promo avec sa date de début et de fin : le site affiche l’ancien prix barré et retire la promo tout seul à la fin. WooCommerce n’accepte qu’une promo à la fois par article : si deux promos se suivent, la deuxième part sur le site quand la première est finie (réveil automatique chaque nuit). « Renvoyer au site » remet tout d’aplomb à la main.')}
       </div>
@@ -156,9 +159,12 @@ const Promos = {
       </div>
       ${live.length + next.length ? `<div class="promo-list">${live.concat(next).map(card).join('')}</div>`
         : `<section class="card promo-empty"><p>${U.icon('sparkles')} Aucune promo prévue. Crée ta première semaine promo : choisis les catégories du site (viande, âge, résistance, gabarit…), la remise et les dates, l’appli s’occupe du reste.</p></section>`}
+      ${Gaspi.sections()}
       ${old.length ? `<section class="card mt"><header class="card-head"><div><h2>Promos passées <span class="badge info">${old.length}</span></h2><p class="muted help mb0">Bilan = ventes du site sur les articles de la promo pendant la période, comparées à la même durée juste avant.</p></div></header>
-        ${U.fold('promoOld', old.length, `<div class="promo-list">${old.map(card).join('')}</div>`, { limit: 4, unit: 'promos' })}</section>` : ''}`);
+        ${U.fold('promoOld', old.length, `<div class="promo-list">${old.map(card).join('')}</div>`, { limit: 4, unit: 'promos' })}</section>` : ''}
+      ${Gaspi.oldSection()}`);
     this._autoSend();
+    Gaspi.tick();
   },
   card(p, today, plan) {
     const s = this.status(p, today), n = (p.lines || []).length;
@@ -169,10 +175,12 @@ const Promos = {
     const delta = b && prev && prev.ca > 0 ? Math.round((b.ca - prev.ca) / prev.ca * 100) : null;
     const catNames = (p.catNames || []).join(' · ');
     return `<article class="card promo-card st-${s.k}">
-      <div class="promo-pct num">−${U.esc(String(p.pct))} %</div>
+      <div class="promo-pct num">−${this.pctOf(p)} %</div>
       <div class="promo-main">
         <div class="promo-top"><b class="promo-name">${U.esc(p.name)}</b><span class="badge ${s.tone}">${s.l}</span>${p.label ? `<span class="badge promo-pastille" title="Texte de la pastille sur le site">${U.icon('tag')} ${U.esc(p.label)}</span>` : ''}</div>
         <div class="muted">${U.icon('calendar')} du ${U.frDate(p.from)} au ${U.frDate(p.to)} · ${days} jour${days > 1 ? 's' : ''} · ${n} article${n > 1 ? 's' : ''}</div>
+        ${n === 1 ? `<div class="promo-cats">${U.esc(p.lines[0].name)} · <s>${U.eur(p.lines[0].regular)}</s> <b class="num">${U.eur(p.lines[0].sale)}</b></div>` : ''}
+        ${p.lot ? `<div class="promo-cats">Pour écouler le lot ${U.esc(p.lot.n || 'sans n°')}${p.lot.dluo ? ` (DLUO ${U.frDate(p.lot.dluo)})` : ''}</div>` : ''}
         ${catNames ? `<div class="promo-cats">${U.esc(catNames)}</div>` : ''}
         ${queued ? `<div class="promo-note">${U.icon('hourglass')} ${queued} article${queued > 1 ? 's' : ''} encore pris par une promo précédente : ${queued > 1 ? 'ils partiront' : 'il partira'} sur le site à la fin de celle-ci.</div>` : ''}
         ${b ? `<div class="promo-bilan sensitive">${U.icon('chart-column')} ${b.orders} commande${b.orders > 1 ? 's' : ''} · ${U.qty(b.qty)} article${b.qty > 1 ? 's' : ''} · <b>${U.eur(b.ca)}</b>${delta !== null ? ` <span class="delta ${delta >= 0 ? 'up' : 'down'}">${delta >= 0 ? '↗ +' : '↘ '}${delta} %</span> <span class="muted">vs ${days} j avant</span>` : prev ? ` <span class="muted">(aucune vente de ces articles les ${days} j avant)</span>` : ''}</div>` : ''}
@@ -185,22 +193,45 @@ const Promos = {
       </div></article>`;
   },
 
+  /* Remise à afficher : celle de la promo, ou la plus forte quand des prix ont été tapés à la main (même règle que promo.ts) */
+  pctOf(p) {
+    const pr = p.prices || {}, ls = p.lines || [], pct = Math.round(U.num(p.pct));
+    if (!ls.some(l => pr[l.id] !== undefined)) return pct;
+    return Math.max(...ls.map(l => pr[l.id] !== undefined && l.regular > 0 ? Math.round((1 - l.sale / l.regular) * 100) : pct));
+  },
+
   /* ---------- éditeur ---------- */
+  /* Promo sur UNE variante, lancée depuis un lot (gaspi.js). L'article du site est retrouvé par son SKU dès que le catalogue est lu. */
+  startVariant({ sku, name, pct, price, ref, lot }) {
+    const today = U.today();
+    this.draft = { id: '', name, label: '', pct: Math.max(1, Math.min(90, pct || 20)), from: today, to: this._shift(today, 13), cats: [], extra: [], off: [], prices: {}, lot, want: { sku: String(sku).trim().toUpperCase(), price, ref } };
+    this._q = '';
+    if (App.current !== 'promos') App.go('promos');
+    this._resolve(); this.loadCatalogue(); App.rerender(); window.scrollTo(0, 0);
+  },
+  _resolve() {
+    const d = this.draft; if (!d || !d.want || !this._cat) return;
+    const w = d.want, it = this._cat.items.find(i => String(i.sku || '').trim().toUpperCase() === w.sku);
+    delete d.want;
+    if (!it) { U.toast(`Le SKU ${w.sku} n’existe pas sur le site : cherche l’article à la main.`, true); return; }
+    d.extra = [it.id];
+    if (w.price > 0 && w.price < it.regular && this.prixPromo(it.regular, d.pct) !== w.price) d.prices = { [it.id]: w.price };
+  },
   create() {
     const w = this.week();
-    this.draft = { id: '', name: '', label: '', pct: 20, from: w.from, to: w.to, cats: [], extra: [], off: [] };
+    this.draft = { id: '', name: '', label: '', pct: 20, from: w.from, to: w.to, cats: [], extra: [], off: [], prices: {} };
     this._q = ''; this.loadCatalogue(); App.rerender(); window.scrollTo(0, 0);
   },
   edit(id) {
     const p = this.list().find(x => x.id === id); if (!p) return;
-    this.draft = JSON.parse(JSON.stringify({ id: p.id, name: p.name, label: p.label || '', pct: p.pct, from: p.from, to: p.to, cats: p.cats || [], extra: p.extra || [], off: p.off || [] }));
+    this.draft = JSON.parse(JSON.stringify({ id: p.id, name: p.name, label: p.label || '', pct: p.pct, from: p.from, to: p.to, cats: p.cats || [], extra: p.extra || [], off: p.off || [], prices: p.prices || {}, lot: p.lot }));
     this._q = ''; this.loadCatalogue(); App.rerender(); window.scrollTo(0, 0);
   },
   duplicate(id) {
     const p = this.list().find(x => x.id === id); if (!p) return;
     const len = this._days(p.from, p.to), today = U.today();
     let from = this._shift(p.from, 7); while (from < today) from = this._shift(from, 7);
-    this.draft = JSON.parse(JSON.stringify({ id: '', name: p.name, label: p.label || '', pct: p.pct, from, to: this._shift(from, len - 1), cats: p.cats || [], extra: p.extra || [], off: p.off || [] }));
+    this.draft = JSON.parse(JSON.stringify({ id: '', name: p.name, label: p.label || '', pct: p.pct, from, to: this._shift(from, len - 1), cats: p.cats || [], extra: p.extra || [], off: p.off || [], prices: p.prices || {} }));
     this._q = ''; this.loadCatalogue(); App.rerender(); window.scrollTo(0, 0);
   },
   close() { this.draft = null; App.rerender(); },
@@ -208,6 +239,7 @@ const Promos = {
     const d = this.draft; if (!d) return;
     if (k === 'pct') v = Math.max(0, Math.min(90, Math.round(U.num(v))));
     d[k] = v;
+    if (k === 'pct') d.prices = {};   // nouvelle remise = tous les prix recalculés
     if (k === 'from' && d.to < v) d.to = v;
     App.rerender();
     if (k === 'name') U.refocus('promo_name');
@@ -229,11 +261,20 @@ const Promos = {
   },
   addExtra(id) { const d = this.draft; if (!d.extra.includes(id)) d.extra.push(id); d.off = d.off.filter(x => x !== id); this._q = ''; App.rerender(); },
   removeExtra(id) { const d = this.draft; d.extra = d.extra.filter(x => x !== id); App.rerender(); },
+  /* Prix promo tapé à la main pour un article (vide = retour à la remise de la promo) */
+  setPrice(id, v) {
+    const d = this.draft, it = this._cat && this._cat.items.find(i => i.id === id); if (!d || !it) return;
+    const n = Math.round(U.num(v) * 100) / 100; d.prices = d.prices || {};
+    if (String(v).trim() && !(n > 0 && n < it.regular)) U.toast(`Le prix promo doit être entre 0,01 € et ${U.eur(it.regular)}.`, true);
+    else if (!String(v).trim() || n === this.prixPromo(it.regular, d.pct)) delete d.prices[id];
+    else d.prices[id] = n;
+    App.rerender();
+  },
   setQ(v) { this._q = v; App.rerender(); U.refocus('promo_q'); },
   /* Lignes de la promo en cours d'édition : article, prix normal, prix promo, et pourquoi il ne part pas (chevauchement) */
   rows(d) {
     const items = this.target(d), off = new Set(d.off || []);
-    const lines = items.map(i => ({ id: i.id, parent: i.parent, sku: i.sku, name: i.name, regular: i.regular, sale: this.prixPromo(i.regular, d.pct) }));
+    const lines = items.map(i => ({ id: i.id, parent: i.parent, sku: i.sku, name: i.name, regular: i.regular, sale: (d.prices || {})[i.id] || this.prixPromo(i.regular, d.pct) }));
     const ov = this.overlaps(this.list(), { ...d, lines });
     return lines.map(l => ({ ...l, on: !off.has(l.id) && !ov.has(l.id) && l.sale > 0, taken: ov.get(l.id) || '', item: items.find(i => i.id === l.id) }));
   },
@@ -260,9 +301,14 @@ const Promos = {
     const rows = this.rows(d), on = rows.filter(r => r.on);
     // Ajout d'un produit précis (en plus des catégories)
     const q = U.normSearch(this._q || ''), byProd = new Map();
-    C.items.forEach(i => { const k = i.parent || i.id; if (!byProd.has(k)) byProd.set(k, { id: k, name: i.name.split(' — ')[0] }); });
-    const hits = q ? [...byProd.values()].filter(p => U.normSearch(p.name).includes(q)).slice(0, 8) : [];
-    const extraNames = (d.extra || []).map(id => byProd.get(id)).filter(Boolean);
+    C.items.forEach(i => { const k = i.parent || i.id; if (!byProd.has(k)) byProd.set(k, { id: k, name: i.name.split(' — ')[0], n: 0 }); byProd.get(k).n++; });
+    // La recherche propose le produit entier, puis chacune de ses variantes (nom, grammage ou SKU)
+    const words = q.split(' ').filter(Boolean), match = t => words.every(w => t.includes(w));
+    const picks = [...byProd.values()].map(p => ({ id: p.id, name: p.name, all: p.n > 1 }));
+    C.items.forEach(i => { if (i.parent) picks.push({ id: i.id, name: i.name, sku: i.sku }); });
+    const hits = q ? picks.filter(p => match(U.normSearch(p.name + ' ' + (p.sku || '')))).slice(0, 12) : [];
+    const extraNames = (d.extra || []).map(id => picks.find(p => p.id === id)).filter(Boolean);
+    const priceCell = r => `<input class="promo-price num${(d.prices || {})[r.id] ? ' own' : ''}" type="number" inputmode="decimal" min="0.01" step="0.01" value="${r.sale ? r.sale.toFixed(2) : ''}" ${r.on ? '' : 'disabled'} aria-label="Prix promo de ${U.esc(r.name)}" onchange="Promos.setPrice(${r.id},this.value)">`;
     // Aperçu groupé par produit
     const prods = new Map();
     rows.forEach(r => { const k = r.parent || r.id; if (!prods.has(k)) prods.set(k, { id: k, name: r.name.split(' — ')[0], rows: [] }); prods.get(k).rows.push(r); });
@@ -270,24 +316,24 @@ const Promos = {
     const preview = [...prods.values()].sort((a, b) => U.sortFr(a.name, b.name)).map(p => {
       if (p.rows.length === 1 && !p.rows[0].parent) { const r = p.rows[0];   // produit simple : une seule ligne
         return `<tbody class="promo-prod"><tr class="promo-prod-head${r.on ? '' : ' off'}"><td><label class="promo-row"><input type="checkbox" ${r.on ? 'checked' : ''} ${r.taken ? 'disabled' : ''} onchange="Promos.toggleItem(${r.id},this.checked)"><span><b>${U.esc(r.name)}</b>${r.sku ? ` <span class="muted">${U.esc(r.sku)}</span>` : ''}</span></label>${badges(r)}</td>
-          <td class="num"><s class="muted">${U.eur(r.regular)}</s></td><td class="num"><b>${U.eur(r.sale)}</b></td></tr></tbody>`; }
+          <td class="num"><s class="muted">${U.eur(r.regular)}</s></td><td class="num">${priceCell(r)}</td></tr></tbody>`; }
       const allOn = p.rows.every(r => r.on), anyOn = p.rows.some(r => r.on);
       const sub = p.rows.map(r => `<tr class="${r.on ? '' : 'off'}"><td><label class="promo-row"><input type="checkbox" ${r.on ? 'checked' : ''} ${r.taken ? 'disabled' : ''} onchange="Promos.toggleItem(${r.id},this.checked)"><span>${U.esc(r.parent ? (r.name.split(' — ')[1] || 'variante') : r.name)}${r.sku ? ` <span class="muted">${U.esc(r.sku)}</span>` : ''}</span></label>
           ${badges(r)}</td>
-        <td class="num"><s class="muted">${U.eur(r.regular)}</s></td><td class="num"><b>${U.eur(r.sale)}</b></td></tr>`).join('');
+        <td class="num"><s class="muted">${U.eur(r.regular)}</s></td><td class="num">${priceCell(r)}</td></tr>`).join('');
       return `<tbody class="promo-prod"><tr class="promo-prod-head"><td colspan="3"><label class="promo-row"><input type="checkbox" ${allOn ? 'checked' : ''} ${anyOn && !allOn ? 'data-mixed="1"' : ''} onchange="Promos.toggleProduct(${p.id},this.checked)"><b>${U.esc(p.name)}</b></label></td></tr>${sub}</tbody>`;
     }).join('');
     const ca = on.reduce((a, r) => a + r.regular, 0), cb = on.reduce((a, r) => a + r.sale, 0);
     App.mount(`${head}${form}
-      <section class="card mt"><header class="card-head"><div><h2>Ce qui est en promo</h2><p class="muted help mb0">Choisis une ou plusieurs catégories du site. Dans un même groupe, c’est l’une <b>ou</b> l’autre (Bœuf ou Agneau) ; entre deux groupes, il faut les deux (Bœuf <b>et</b> Très Forte). « Le panier sur mesure » n’est pris que si tu le choisis exprès (catégorie Paniers ou « Ajouter un produit précis »), jamais par « Tout accessoires ».</p></div>
+      <section class="card mt"><header class="card-head"><div><h2>Ce qui est en promo</h2><p class="muted help mb0">Choisis une ou plusieurs catégories du site. Dans un même groupe, c’est l’une <b>ou</b> l’autre (Bœuf ou Agneau) ; entre deux groupes, il faut les deux (Bœuf <b>et</b> Très Forte). « Le panier sur mesure » n’est pris que si tu le choisis exprès (catégorie Paniers ou « Ajouter un produit »), jamais par « Tout accessoires ».</p></div>
         <button class="btn-ghost btn-sm" onclick="Promos.loadCatalogue(true)" title="Relire les produits et les prix du site">${U.icon('refresh-cw')} Relire le site</button></header>
         <div class="promo-groups">${groups}</div>
-        <div class="fg mt"><label>Ajouter un produit précis</label><input id="promo_q" value="${U.esc(this._q)}" placeholder="Rechercher un produit du site…" autocomplete="off" oninput="Promos.setQ(this.value)">
-          ${hits.length ? `<div class="promo-hits">${hits.map(h => `<button type="button" class="wl-row" onclick="Promos.addExtra(${h.id})">${U.icon('plus')} ${U.esc(h.name)}</button>`).join('')}</div>` : ''}
+        <div class="fg mt"><label>Ajouter un produit ou une variante précise</label><input id="promo_q" value="${U.esc(this._q)}" placeholder="Sprats 100g, oreille de bœuf, SKU…" autocomplete="off" oninput="Promos.setQ(this.value)">
+          ${hits.length ? `<div class="promo-hits">${hits.map(h => `<button type="button" class="wl-row" onclick="Promos.addExtra(${h.id})"><span>${U.icon('plus')} ${U.esc(h.name)}${h.all ? ' <span class="muted">toutes les variantes</span>' : ''}</span>${h.sku ? `<span class="muted num">${U.esc(h.sku)}</span>` : ''}</button>`).join('')}</div>` : ''}
           ${extraNames.length ? `<div class="promo-chips mt">${extraNames.map(p => `<button type="button" class="promo-chip on" onclick="Promos.removeExtra(${p.id})" title="Retirer">${U.esc(p.name)} ${U.icon('x')}</button>`).join('')}</div>` : ''}</div>
       </section>
       <section class="card mt"><header class="card-head"><div><h2>Aperçu des prix <span class="badge ${on.length ? 'ok' : 'info'}">${on.length} article${on.length > 1 ? 's' : ''}</span></h2>
-        <p class="muted help mb0">Prix arrondi au centime : la remise est exactement de ${d.pct} %. Décoche ce qui ne doit pas être en promo.</p></div></header>
+        <p class="muted help mb0">Prix arrondi au centime : la remise est exactement de ${d.pct} %. Tu peux taper un autre prix sur une ligne, ou décocher ce qui ne doit pas être en promo.</p>${d.lot ? `<p class="promo-note mb0">${U.icon('hourglass')} Pour écouler le lot ${U.esc(d.lot.n || 'sans n°')}. Le site ne connaît pas les lots : le prix baisse pour toute la variante.</p>` : ''}</div></header>
         ${rows.length ? `<div class="table-wrap promo-table"><table class="keep-table"><thead><tr><th>Article</th><th class="num">Prix normal</th><th class="num">Prix promo</th></tr></thead>${preview}</table></div>`
           : `<p class="muted">Choisis au moins une catégorie ou un produit.</p>`}
       </section>
@@ -315,8 +361,10 @@ const Promos = {
     const keep = new Set(lines.map(l => l.id));
     const retirer = prev ? (prev.lines || []).filter(l => !keep.has(Number(l.id))).map(l => ({ id: l.id, parent: l.parent, sale: l.sale })) : [];
     const p = prev || { id: U.uid(), ts: Date.now() };
+    const prices = {}; lines.forEach(l => { if ((d.prices || {})[l.id]) prices[l.id] = l.sale; });
     const label = String(d.label || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-    Object.assign(p, { name, label, pct: d.pct, from: d.from, to: d.to, cats: d.cats.slice(), extra: d.extra.slice(), off: d.off.slice(), catNames: this._catNames(d), lines, upd: Date.now() });
+    Object.assign(p, { name, label, pct: d.pct, from: d.from, to: d.to, cats: d.cats.slice(), extra: d.extra.slice(), off: d.off.slice(), catNames: this._catNames(d), lines, prices, upd: Date.now() });
+    if (d.lot) p.lot = d.lot;
     if (!prev) this.list().push(p);
     Store.save('promos');
     this.draft = null;

@@ -4,7 +4,7 @@
 // Calcul pur (aucun appel réseau) : testé par tests/run.js. La page Promotions (js/promos.js) reprend les mêmes règles.
 
 export type Ligne = { id: number; parent: number; sku?: string; name?: string; regular: number; sale: number };
-export type Promo = { id: string; name?: string; label?: string; pct: number; from: string; to: string; cancelled?: boolean; lines: Ligne[] };
+export type Promo = { id: string; name?: string; label?: string; pct: number; from: string; to: string; cancelled?: boolean; prices?: Record<string, number>; lines: Ligne[] };   // prices : prix tapés à la main, par article (2026-12-28)
 export type Voulu = { promo: string; id: number; parent: number; sale: number; from: string; to: string };
 export type Site = { sale: string; from: string; to: string };   // état actuel de l'article sur le site (chaînes telles que lues)
 
@@ -81,6 +81,14 @@ export type Pastille = { label: string; pct: string; until: string };
 export const META_PASTILLE = { label: "_touffu_promo_label", pct: "_touffu_promo_pct", until: "_touffu_promo_until" } as const;
 const labelOf = (p: Promo | undefined) => String(p?.label ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
 
+// Remise affichée sur un produit : celle de la promo, ou la plus forte remise réelle quand des prix ont été tapés à la main sur ses variantes.
+export function remise(p: Promo, prod: number): number {
+  const main = (l: Ligne) => p.prices?.[String(l.id)] !== undefined;
+  const ls = (p.lines || []).filter((l) => (Number(l.parent) || Number(l.id)) === prod);
+  if (!ls.some(main)) return Math.round(Number(p.pct)) || 0;
+  return Math.max(...ls.map((l) => main(l) && Number(l.regular) > 0 ? Math.round((1 - Number(l.sale) / Number(l.regular)) * 100) : Math.round(Number(p.pct)) || 0));
+}
+
 // Pastille voulue par produit. Pour chaque produit, la promo qui compte est celle en cours (sinon la prochaine) parmi celles posées
 // sur ses articles : une promo ponctuelle en cours ne prend jamais le label d'une promo de la semaine qui suit.
 export function pastilles(promos: Promo[], voulu: Map<number, Voulu>, today: string): Map<number, Pastille> {
@@ -94,7 +102,7 @@ export function pastilles(promos: Promo[], voulu: Map<number, Voulu>, today: str
   const out = new Map<number, Pastille>();
   for (const [prod, v] of win) {
     const p = byId.get(v.promo), label = labelOf(p);
-    if (p && label) out.set(prod, { label, pct: String(Math.round(Number(p.pct)) || ""), until: v.to });
+    if (p && label) out.set(prod, { label, pct: String(remise(p, prod) || ""), until: v.to });
   }
   return out;
 }

@@ -28,7 +28,7 @@ const sandbox = {
 sandbox.document.readyState = 'complete';
 sandbox.window = sandbox; sandbox.globalThis = sandbox;
 const ctx = vm.createContext(sandbox);
-const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'mouvements', 'sachets', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe', 'promos', 'push'];
+const FILES = ['config', 'icons', 'utils', 'store', 'pricing', 'visite', 'catalogue', 'accessoires', 'stock', 'mouvements', 'sachets', 'inventaire', 'ventes', 'paniers', 'b2b', 'woo', 'params', 'achats', 'compta', 'ship', 'devis', 'facture', 'races', 'clients', 'partners', 'stats', 'calc', 'backup', 'woo-commandes', 'calc-caisse', 'caisse-app', 'equipe', 'promos', 'gaspi', 'push'];
 FILES.forEach(f => { const p = path.join(root, 'js', f + '.js'); vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: 'js/' + f + '.js' }); });
 const run = code => vm.runInContext(code, ctx);
 run(`Store.__save = Store.save;`);   // le vrai enregistrement, remis en place pour les cas « deux appareils »
@@ -2210,7 +2210,90 @@ async function t76() {
   run(`(k => { U.toast = k.toast; U.closeModal = k.close; U.modal = k.modal; U.val = k.val; U.numVal = k.num; U.confirm = k.conf; Sachets.open = k.open; Ventes.render = k.vr; Achats.render = k.ar; Stock.render = k.sr; })(__keep76); Moves._base = null; Moves._pend = [];`);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => t76()).catch(e => { ko++; fails.push('✗ 76 liaisons : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => t67()).catch(e => { ko++; fails.push('✗ 67 suivi Boxtal du site : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 78. PROMO SUR UNE VARIANTE ET ANTI-GASPI (gaspi.js, gaspi.ts, Antho 2026-12-28) ══════════
+   Sprats 100G, lot A (DLUO courte) : 3 en box + 1 en événement = 4 ; lot B : 10. SKU SPR100. Prix 5,00 €, soit 14 en vente sur le site. */
+async function t78() {
+  const G = await import(path.join(__dirname, '..', 'supabase', 'functions', 'woo-commandes', 'gaspi.ts'));
+  const P = await import(path.join(__dirname, '..', 'supabase', 'functions', 'woo-commandes', 'promo.ts'));
+  reset();
+  // --- relais : règles pures
+  const dem = { ref: 'mabc12xyz9k', sku: 'spr100', qty: 2, sale: 3.5, dluo: '2027-01-15', fin: '2027-01-15' };
+  eq('78a demande complète', G.demande(dem), dem);
+  eq('78a demandes refusées', [G.demande({ ...dem, qty: 0 }), G.demande({ ...dem, qty: 1.5 }), G.demande({ ...dem, sale: 0 }), G.demande({ ...dem, sku: ' ' }), G.demande({ ...dem, ref: 'a b' })], ['quantité invalide', 'quantité invalide', 'prix invalide', 'SKU manquant', 'référence invalide']);
+  eq('78a SKU de la copie : différent de l’original, stable, même règle dans l’appli', [G.skuGaspi('spr100', dem.ref), run(`Gaspi.skuOf('spr100', 'mabc12xyz9k')`)], ['AG-SPR100-XYZ9K', 'AG-SPR100-XYZ9K']);
+  const at = o => [{ id: 23, name: 'Conditionnement Poids', option: o }];
+  eq('78b bonne variante de la copie', G.bonneVariante({ attributes: at('100g') }, [{ id: 71, attributes: at('250g') }, { id: 72, attributes: at('100g') }, { id: 73, attributes: at('500g') }]), 72);
+  eq('78b doute = on ne devine pas', [G.bonneVariante({ attributes: at('100g') }, [{ id: 1, attributes: at('100g') }, { id: 2, attributes: at('100g') }]), G.bonneVariante({ attributes: [] }, [{ id: 1, attributes: [] }])], [null, null]);
+  const src = { name: 'Sprats', slug: 'sprats', short_description: '<p>Bon.</p>', categories: [{ id: 44 }, { id: 455 }], attributes: [{ id: 23, name: 'Conditionnement Poids', position: 0, visible: true, variation: true, options: ['50g', '100g', '250g'] }, { id: 5, name: 'Origine', visible: true, variation: false, options: ['UE'] }] };
+  const fi = G.fiche(dem, src, { attributes: at('100g') }, 5, 900);
+  eq('78c fiche : nom, adresse, publiée, catégories d’origine + anti-gaspi', [fi.name, fi.slug, fi.status, fi.categories], ['Sprats 100g (anti-gaspi)', 'sprats-100g-anti-gaspi', 'publish', [{ id: 44 }, { id: 455 }, { id: 900 }]]);
+  eq('78c une seule option, déjà choisie ; les autres attributs restent', [fi.attributes.map(a => a.options), fi.default_attributes[0].option], [[['100g'], ['UE']], '100g']);
+  eq('78c date courte écrite pour le client, texte d’origine gardé', fi.short_description, '<p><strong>Anti-gaspi : date courte.</strong> À consommer de préférence avant le 15/01/2027. Quantité limitée.</p><p>Bon.</p>');
+  eq('78c repère, retrait et pastille −30 % (3,50 / 5,00)', fi.meta_data.map(m => m.value), ['mabc12xyz9k', '2027-01-15', 'Anti-gaspi', '30', '2027-01-15']);
+  eq('78c prix et stock', (x => [x.sku, x.regular_price, x.sale_price, x.manage_stock, x.stock_quantity, x.backorders])(G.prixStock(dem, 5)), ['AG-SPR100-XYZ9K', '5.00', '3.50', true, 2, 'no']);
+  const R = (ref, fin, stock) => G.aRetirer({ ref, fin, stock }, '2027-01-10');
+  eq('78d à retirer : épuisé, date passée ; pas le dernier jour, ni stock inconnu, ni un produit qui n’est pas une copie', [R('x', '', 0), R('x', '2027-01-09', 2), R('x', '2027-01-10', 2), R('x', '', null), R('', '2027-01-01', 0)], [true, true, false, false, false]);
+  eq('78d copies d’une commande', G.copiesCommandees({ line_items: [{ sku: 'AG-SPR100-XYZ9K', product_id: 700 }, { sku: 'SPR100', product_id: 50 }, { sku: null, product_id: 3 }] }), [700]);
+  eq('78d catégorie déjà là, quelle que soit l’écriture', [{ name: 'Anti-Gaspi' }, { name: 'ANTI GASPI' }, { name: 'Promo', slug: 'anti-gaspi' }, { name: 'Gaspacho' }].map(G.estCategorie), [true, true, true, false]);
+
+  // --- appli : réservation, commande, vente
+  const J = n => { const d = new Date(); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  sandbox.__d20 = J(20); sandbox.__d200 = J(200);
+  run(`App.current = 'x'; App.go = () => {}; Paniers.render = Ventes.render = Stock.render = Promos.render = () => {};
+    Store.state.stockM = [{ id: 'sp', name: 'Sprats', meatType: 'Poisson', variants: [
+      { id: 'v1', mode: 'gram', value: 100, sku: 'SPR100', costUnit: 1, priceTTC: 5, lots: [{ id: 'A', lotNumber: 'LA', dluo: __d20, qtyGeneral: 3, qtyEvent: 1, costUnit: 1 }, { id: 'B', lotNumber: 'LB', dluo: __d200, qtyGeneral: 10, qtyEvent: 0, costUnit: 1 }] },
+      { id: 'v2', mode: 'gram', value: 250, sku: '', costUnit: 1, priceTTC: 11, lots: [{ id: 'C', lotNumber: 'LC', dluo: __d20, qtyGeneral: 2, qtyEvent: 0 }] }] }];
+    __site = () => Woo.stockItems(['SPR100'])[0].stock; __pushed = []; Woo.pushStock = async s => { __pushed.push(s[0] + ':' + __site()); return null; };`);
+  eq('78e lots proposés : date courte, avec SKU', run(`Gaspi.lots().map(r => r.l.id)`), ['A']);
+  eq('78e stock du site avant', run(`__site()`), 14);
+  run(`__e = { id: 'mabc12xyz9k', pId: 'sp', vId: 'v1', lId: 'A', lot: 'LA', dluo: __d20, name: 'Sprats', label: '100G', sku: 'SPR100', agSku: 'AG-SPR100-XYZ9K', qty: 2, regular: 5, sale: 3.5, until: __d20, ts: 1, status: 'creating', orders: {} };
+    Store.state.inventory.gaspi = [__e]; Store.sb = {}; Store.remote = true; Store.session = {}; __calls = [];
+    WooCmd._invoke = async b => { __calls.push(b); return b.action === 'gaspi-creer' ? { ok: true, id: 700, sku: 'AG-SPR100-XYZ9K', url: 'https://x/y', regular: 5 } : { ok: true }; };`);
+  await run(`Gaspi.create('mabc12xyz9k')`);
+  eq('78f en ligne : 2 réservés, la fiche normale passe à 12, le lot ne bouge pas', run(`[__e.status, __e.siteId, __pushed.pop(), Gaspi.free(Store.state.stockM[0].variants[0].lots[0]), Store.state.stockM[0].variants[0].lots[0].qtyGeneral]`), ['live', 700, 'SPR100:12', 2, 3]);
+  // Commande : 1 anti-gaspi + 1 normal du même article
+  run(`__o = { id: 9001, number: '9001', status: 'processing', total: 8.5, billing: { first_name: 'Léa', last_name: 'T' }, items: [
+      { name: 'Sprats 100g (anti-gaspi)', sku: 'AG-SPR100-XYZ9K', product_id: 700, qty: 1, subtotal: 3.5, total: 3.5 }, { name: 'Sprats - 100g', sku: 'SPR100', product_id: 50, qty: 1, subtotal: 5, total: 5 }] };
+    __rec = WooCmd.toBasket(__o).rec; Store.state.baskets = [__rec]; Gaspi.record(9001, __o.items); Gaspi.record(9001, __o.items);`);
+  eq('78g panier : lot déjà choisi pour l’anti-gaspi, libre pour l’autre', run(`__rec.items.map(i => [i.sku, i.price, i.lotId, !!i.gaspi])`), [['SPR100', 3.5, 'A', true], ['SPR100', 5, '', false]]);
+  eq('78g reste 1 ; commande relue deux fois = comptée une fois', run(`[Gaspi.sold(__e), Gaspi.left(__e), WooCmd.missingLines(__rec).length]`), [1, 1, 0]);
+  eq('78g site : 14 − 2 commandés − 1 encore réservé = 11', run(`__site()`), 11);
+  run(`U.ask = async () => true; U.confirm = async () => true; Ventes.loadFromBasket = (r, l) => { __lines = l; };`);
+  await run(`Paniers._sendRecToSale(__rec)`);
+  eq('78h ticket : deux lignes séparées (prix et lot), anti-gaspi pris où est le lot', run(`__lines.map(l => [l.qty, l.price, l.src, l.lotId])`), [[1, 3.5, 'event', 'A'], [1, 5, 'event', '']]);
+  run(`__s = { id: 's', ts: Date.now(), items: [], total: 0, undoOps: [] }; Ventes._deductSale(__s, [{ kind: 'M', pId: 'sp', vId: 'v1', name: 'Sprats', label: '100G', qty: 1, price: 3.5, src: 'event', lotId: 'A' }, { kind: 'M', pId: 'sp', vId: 'v1', name: 'Sprats', label: '100G', qty: 1, price: 5, src: 'general', lotId: 'B' }], 'event'); Store.state.baskets = [];`);
+  eq('78h vente validée : le vrai lot baisse, le stock du site ne change pas (11)', run(`[Gaspi._lotQty(Store.state.stockM[0].variants[0].lots[0]), __site()]`), [3, 11]);
+  // Dernier sachet vendu → la fiche quitte le site, plus rien de réservé
+  run(`Gaspi.record(9002, [{ sku: 'AG-SPR100-XYZ9K', product_id: 0, qty: 1 }]); __calls = []`);
+  await run(`Gaspi.tick()`);
+  eq('78i épuisé : retrait demandé pour NOTRE copie, ligne fermée', run(`[__calls, __e.status, Gaspi.reserved().size]`), [[{ action: 'gaspi-retirer', ref: 'mabc12xyz9k', id: 700 }], 'sold', 0]);
+  run(`__pushed = []; Gaspi.record(9002, [], true)`);
+  eq('78i commande annulée après le retrait : le stock normal est renvoyé (14 − 2 sortis = 12)', run(`[Gaspi.sold(__e), __pushed]`), [1, ['SPR100:12']]);
+  // Date passée : les invendus reviennent ; le site ne répond pas : rien n'est fermé
+  run(`__e2 = { ...__e, id: 'e2zzzz', status: 'live', siteId: 701, until: '2020-01-01', orders: {}, qty: 2 }; Store.state.inventory.gaspi = [__e2]; __pushed = []; __ok = false; WooCmd._invoke = async () => __ok ? { ok: true } : { ok: false, error: 'panne' };`);
+  await run(`Gaspi.tick()`);
+  eq('78j site en panne : toujours en ligne, toujours réservé (12 − 2 = 10)', run(`[__e2.status, __site()]`), ['live', 10]);
+  run(`__ok = true; __e2.triedAt = 0`); await run(`Gaspi.tick()`);
+  eq('78j date passée : fermée, 2 invendus rendus au stock normal (10 → 12)', run(`[__e2.status, __pushed]`), ['expired', ['SPR100:12']]);
+  run(`__e3 = { ...__e2, id: 'e3zzzz', status: 'live', until: __d200, qty: 3 }; Store.state.inventory.gaspi = [__e3]; Store.state.stockM[0].variants[0].lots[0].qtyGeneral = 1; Store.state.stockM[0].variants[0].lots[0].qtyEvent = 0`);
+  eq('78j lot vendu ailleurs : il manque 2 sachets', run(`Gaspi.missing(__e3)`), 2);
+
+  // --- étape 1 : promo sur UNE variante, prix tapé à la main
+  run(`Promos._cat = { cats: [], byId: new Map(), items: [{ id: 72, parent: 50, name: 'Sprats — 100g', sku: 'spr100', regular: 5, cats: [] }, { id: 73, parent: 50, name: 'Sprats — 250g', sku: 'SPR250', regular: 11, cats: [] }] }; Promos.loadCatalogue = () => {}; Store.state.promos = []; window.scrollTo = () => {};
+    Promos.startVariant({ sku: 'SPR100', name: 'Sprats 100G', pct: 22, price: 3.9, ref: 5, lot: { n: 'LA', dluo: __d20 } });`);
+  eq('78k seule la variante du lot, au prix tapé (3,90) et pas à −22 % (3,90 = 5 × 0,78)', run(`Promos.rows(Promos.draft).map(r => [r.id, r.sale])`), [[72, 3.9]]);
+  run(`Promos.setPrice(72, '3.75')`);
+  eq('78k prix tapé gardé, prix impossible refusé', run(`(Promos.setPrice(72, '6'), Promos.rows(Promos.draft)[0].sale)`), 3.75);
+  run(`Promos.send = async () => {}`); await run(`Promos.save()`);
+  sandbox.__P1 = run(`Store.state.promos[0]`);
+  eq('78l promo enregistrée : une ligne, lot noté, remise réelle 25 % (3,75 / 5)', run(`[__P1.lines.length, __P1.lines[0].sale, __P1.prices, __P1.lot.n, Promos.pctOf(__P1)]`), [1, 3.75, { 72: 3.75 }, 'LA', 25]);
+  eq('78l pastille du site : même remise que l’appli', P.remise(JSON.parse(JSON.stringify(sandbox.__P1)), 50), 25);
+  run(`Promos.edit(__P1.id); Promos.set('pct', 10)`);
+  eq('78l nouvelle remise : prix recalculé (5 × 0,9)', run(`Promos.rows(Promos.draft)[0].sale`), 4.5);
+  run(`Promos.draft = null`);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => t76()).catch(e => { ko++; fails.push('✗ 76 liaisons : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => t67()).catch(e => { ko++; fails.push('✗ 67 suivi Boxtal du site : ' + (e && e.stack || e)); }).then(() => t78()).catch(e => { ko++; fails.push('✗ 78 anti-gaspi : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
