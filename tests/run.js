@@ -100,8 +100,12 @@ eq('0h champ vidé : plus de produit', run(`Todo._prodOf('', { productId: 'sp' }
 eq('0h le champ de la fenêtre affiche le produit libre', run(`Todo._prodName({ productId: '', productName: 'Eglefin' })`), 'Eglefin');
 eq('0h le champ affiche le nom du stock', run(`Todo._prodName({ productId: 'sp' })`), 'Spratt');
 /* Dupliquer : même contenu, nouvelle tâche « à faire », sans l'historique de la tâche d'origine. */
-eq('0i copie d’une tâche', run(`Todo._copy({ id: 't1', ts: 1, by: 'a@x.fr', title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', status: 'done', doneAt: 5, doneBy: 'b@x.fr', upd: 5, updBy: 'b@x.fr' })`),
-  { title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', status: 'todo' });
+eq('0i copie d’une tâche', run(`Todo._copy({ id: 't1', ts: 1, by: 'a@x.fr', title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', prio: 'urgent', status: 'done', doneAt: 5, doneBy: 'b@x.fr', upd: 5, updBy: 'b@x.fr' })`),
+  { title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', prio: 'urgent', status: 'todo' });
+/* Importance (2026-12-28) : urgente, importante, puis normale ; à niveau égal la date butoir, puis la plus récente. Une ancienne tâche sans niveau = normale. */
+eq('0j ordre des tâches', run(`[{ id: 'n', ts: 9 }, { id: 'nd', ts: 1, due: '2026-12-01' }, { id: 'h', ts: 1, prio: 'high' }, { id: 'u', ts: 1, prio: 'urgent' }, { id: 'ud', ts: 1, prio: 'urgent', due: '2027-01-05' }, { id: 'n2', ts: 10 }].sort((a, b) => Todo._cmp(a, b)).map(t => t.id)`), ['ud', 'u', 'h', 'nd', 'n2', 'n']);
+eq('0j niveau absent ou inconnu = normale', run(`[Todo.prio({}), Todo.prio({ prio: 'zz' }), Todo.prioBadge({})]`), ['', '', '']);
+eq('0j notification d’une tâche urgente', run(`Equipe.pushMsg('todo', { id: 't9', title: 'Colis', by: 'a@x.fr', to: '*', prio: 'urgent' }).titre`), 'Tâche urgente : Colis');
 eq('0g prénom deviné depuis l’adresse', run(`Team.guessName('clemence.dupont@exemple.fr')`), 'Clemence');
 
 /* ══════════ 66. HISTORIQUE DES MOUVEMENTS DE STOCK (mouvements.js, Antho 2026-12-21) ══════════

@@ -3,8 +3,9 @@
    · Store.state.team   = { members: [{ id, email, name, color, photo, role }] }
        id = email en minuscules (membre qui s'est connecté) ou « m_… » (ajouté à la main par l'admin, sans compte).
        Plusieurs membres peuvent partager un même compte (ex. un compte « équipe ») : chacun choisit « c'est moi » sur son appareil (localStorage touffu_teamMe).
-   · Store.state.todos  = [{ id, title, desc, productId, lot, to, due, status, by, ts, upd, updBy, doneAt, doneBy }]
+   · Store.state.todos  = [{ id, title, desc, productId, lot, to, due, prio, status, by, ts, upd, updBy, doneAt, doneBy }]
        to = '*' (toute l'équipe) | id d'un membre ; vide = la personne qui l'a créée. status = todo | doing | done.
+       prio = '' (normale) | 'high' (importante) | 'urgent' (2026-12-28).
    · Store.state.labels = [{ id, ts, by, productId, productName, lot, dluo, src, lines: [{ vId, label, qty }], note, status, upd, updBy, doneAt, doneBy, applied }]
        src = { pid, lid } : lot venu d'un achat pas encore rangé en stock. applied = { vId: { lotId, qty } } : ce qui a été entré en stock en marquant « faites ».
    Les étiquettes elles-mêmes se font hors de l'appli (skill Claude / Canva) : l'appli ne sert qu'à demander, prévenir et suivre. */
@@ -118,6 +119,12 @@ const Team = {
 /* ---------------- To-do list de l'équipe ---------------- */
 const Todo = {
   STATUS: [['todo', 'À faire'], ['doing', 'En cours'], ['done', 'Terminé']],
+  /* Niveau d'importance (Antho 2026-12-28) : les tâches urgentes, puis importantes, passent en haut de leur colonne ; à niveau égal, la date butoir décide. */
+  PRIO: [['', 'Normale'], ['high', 'Importante'], ['urgent', 'Urgente']],
+  prio(t) { return t && (t.prio === 'urgent' || t.prio === 'high') ? t.prio : ''; },
+  _rank(t) { return { urgent: 0, high: 1, '': 2 }[this.prio(t)]; },
+  _cmp(a, b) { return (this._rank(a) - this._rank(b)) || (a.due || '9999').localeCompare(b.due || '9999') || (b.ts || 0) - (a.ts || 0); },
+  prioBadge(t) { const p = this.prio(t); return p ? `<span class="badge ${p === 'urgent' ? 'bad' : 'warn'}">${U.icon(p === 'urgent' ? 'triangle-alert' : 'star')} ${p === 'urgent' ? 'Urgente' : 'Importante'}</span>` : ''; },
   filter: 'me',   // me | team | all
   list() { return Store.state.todos || (Store.state.todos = []); },
   get(id) { return this.list().find(t => t.id === id); },
@@ -134,7 +141,7 @@ const Todo = {
     const rows = this.visible();
     const col = st => {
       let r = rows.filter(t => (t.status || 'todo') === st);
-      r.sort((a, b) => st === 'done' ? (b.doneAt || b.upd || 0) - (a.doneAt || a.upd || 0) : ((a.due || '9999') .localeCompare(b.due || '9999')) || (b.ts || 0) - (a.ts || 0));
+      r.sort((a, b) => st === 'done' ? (b.doneAt || b.upd || 0) - (a.doneAt || a.upd || 0) : this._cmp(a, b));
       const lab = this.STATUS.find(s => s[0] === st)[1];
       const body = r.map(t => this.card(t)).join('') || `<p class="muted todo-empty">${st === 'done' ? 'Rien de terminé pour l’instant.' : 'Rien ici.'}</p>`;
       return `<section class="card todo-col st-${st}"><header class="card-head"><div><h2>${lab} <span class="badge info">${r.length}</span></h2></div></header>${st === 'done' ? U.fold('todoDone', r.length, body, { limit: 6, unit: 'tâches' }) : body}</section>`;
@@ -156,6 +163,7 @@ const Todo = {
         <span class="todo-who" title="De ${U.esc(Team.name(t.by))} pour ${U.esc(Team.name(this.to(t)))}">${Team.dot(t.by, { size: 'sm' })}<span class="arr">›</span>${Team.dot(this.to(t))}</span></div>
       ${t.desc ? `<p class="todo-desc">${U.esc(t.desc)}</p>` : ''}
       <div class="todo-meta">
+        ${this.prioBadge(t)}
         ${p || t.productName ? `<span class="badge info">${U.icon('package')} ${U.esc(p ? p.name : t.productName)}${t.lot ? ' · lot ' + U.esc(t.lot) : ''}</span>` : t.lot ? `<span class="badge info">lot ${U.esc(t.lot)}</span>` : ''}
         ${t.due ? `<span class="badge ${late ? 'bad' : d !== null && d <= 1 && st !== 'done' ? 'warn' : 'info'}">${U.icon('calendar')} ${late ? 'en retard · ' : ''}${U.frDate(t.due)}</span>` : ''}
         ${st === 'done' && t.doneBy ? `<span class="muted">terminé par ${U.esc(Team.name(t.doneBy))}</span>` : ''}
@@ -191,11 +199,11 @@ const Todo = {
     const pid = this._pid(txt); return { productId: pid, productName: pid ? '' : txt };
   },
   /* Contenu d'une tâche à dupliquer : nouvelle tâche « à faire », sans l'historique d'origine. */
-  _copy(t) { return { title: t.title || '', desc: t.desc || '', productId: t.productId || '', productName: t.productName || '', lot: t.lot || '', to: t.to || '', due: t.due || '', status: 'todo' }; },
+  _copy(t) { return { title: t.title || '', desc: t.desc || '', productId: t.productId || '', productName: t.productName || '', lot: t.lot || '', to: t.to || '', due: t.due || '', prio: this.prio(t), status: 'todo' }; },
   dup(id) { const t = this.get(id); if (!t) return; U.closeModal(); this.form('', this._copy(t)); },
   form(id, preset) {
     const t = id ? this.get(id) : null; if (id && !t) return;
-    const me = Team.meId(), v = Object.assign({ title: '', desc: '', productId: '', lot: '', to: me, due: '', status: 'todo' }, t || {}, preset || {});
+    const me = Team.meId(), v = Object.assign({ title: '', desc: '', productId: '', lot: '', to: me, due: '', prio: '', status: 'todo' }, t || {}, preset || {});
     if (t && !t.to) v.to = t.by;
     const opts = [{ id: '*', name: 'Toute l’équipe' }].concat(Team.members().map(m => ({ id: m.id, name: m.name + (m.id === me ? ' (moi)' : '') })));
     if (v.to && !opts.some(o => o.id === v.to)) opts.push({ id: v.to, name: Team.name(v.to) });
@@ -204,6 +212,7 @@ const Todo = {
       body: `<div class="fg"><label>Titre</label><input id="tdTitle" value="${U.esc(v.title)}" placeholder="Ex. : conditionner le lot de trachées" autocomplete="off"></div>
         <div class="fg"><label>Description (facultatif)</label><textarea id="tdDesc" rows="3">${U.esc(v.desc)}</textarea></div>
         <div class="fg"><label>Pour qui ?</label><div class="todo-assign" id="tdTo">${opts.map(o => `<button type="button" class="team-chip${o.id === v.to ? ' on' : ''}" data-to="${U.esc(o.id)}" onclick="Todo._pickTo(this)">${Team.dot(o.id)}<span><b>${U.esc(o.name)}</b></span></button>`).join('')}</div></div>
+        <div class="fg"><label>Importance</label>${U.seg(this.PRIO.map(s => ({ l: s[1], on: s[0] === this.prio(v), js: `Todo._pickSt(this,'${s[0]}','tdPrio')` })), { full: true, label: 'Importance' })}<input type="hidden" id="tdPrio" value="${this.prio(v)}"></div>
         <div class="frow">
           <div class="fg" style="flex:2 1 220px"><label>Produit lié (facultatif)</label><input id="tdProd" data-clcombo="dl:tdProdList" value="${U.esc(this._prodName(v))}" placeholder="Rechercher un produit du stock" autocomplete="off" onchange="document.getElementById('tdLotList').innerHTML=Todo.lotOptions(Todo._pid(this.value))"><datalist id="tdProdList">${this.productOptions()}</datalist></div>
           <div class="fg" style="flex:1 1 140px"><label>N° de lot (facultatif)</label><input id="tdLot" data-clcombo="dl:tdLotList" placeholder="Choisir ou taper un lot" value="${U.esc(v.lot)}" autocomplete="off"><datalist id="tdLotList">${this.lotOptions(v.productId)}</datalist></div>
@@ -220,7 +229,7 @@ const Todo = {
         const prod = this._prodOf(U.val('tdProd'), t || preset);
         const o = t || { id: U.uid(), ts: Date.now(), by: me };
         const st = U.val('tdSt') || 'todo', prevTo = t ? this.to(t) : null, prevSt = t ? t.status : null;
-        Object.assign(o, { title, desc: U.val('tdDesc').trim(), productId: prod.productId, productName: prod.productName, lot: U.val('tdLot').trim(), to: ((document.querySelector('#tdTo .team-chip.on') || {}).dataset || {}).to || me, due: U.val('tdDue') || '' });
+        Object.assign(o, { title, desc: U.val('tdDesc').trim(), productId: prod.productId, productName: prod.productName, lot: U.val('tdLot').trim(), to: ((document.querySelector('#tdTo .team-chip.on') || {}).dataset || {}).to || me, due: U.val('tdDue') || '', prio: this.prio({ prio: U.val('tdPrio') }) });
         if (o.status !== st) { o.status = st; if (st === 'done') { o.doneAt = Date.now(); o.doneBy = me; } else { delete o.doneAt; delete o.doneBy; } }
         this._touch(o);
         if (!t) this.list().unshift(o);
@@ -235,7 +244,7 @@ const Todo = {
     if (!t) setTimeout(() => { const i = document.getElementById('tdTitle'); if (i) i.focus(); }, 30);
   },
   _pickTo(b) { b.parentNode.querySelectorAll('.team-chip').forEach(x => x.classList.toggle('on', x === b)); },
-  _pickSt(b, st) { b.parentNode.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); document.getElementById('tdSt').value = st; }
+  _pickSt(b, st, id) { b.parentNode.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); }); document.getElementById(id || 'tdSt').value = st; }
 };
 
 /* ---------------- Demandes d'étiquettes ---------------- */
@@ -570,7 +579,7 @@ const Equipe = {
       if (t.status === 'done' && !(created && recent(t.doneAt))) return;
       const isNew = (t.upd || t.ts) === t.ts;
       const sub = t.status === 'done' ? 'Terminée par ' + Team.name(t.doneBy || t.updBy) : (isNew ? Team.name(t.by) + (to === '*' ? ' pour toute l’équipe' : ' te l’a confiée') : 'Modifiée par ' + Team.name(t.updBy)) + (t.due ? ' · pour le ' + U.frDate(t.due) : '');
-      out.push({ key: 'todo:' + t.id + ':' + (t.upd || t.ts), group: 'Tâches', ico: Todo.late(t) ? 'triangle-alert' : 'clipboard-list', title: t.title, sub, go: "Todo.filter='me';Equipe.go('taches')" });
+      out.push({ key: 'todo:' + t.id + ':' + (t.upd || t.ts), group: 'Tâches', ico: t.status !== 'done' && (Todo.late(t) || Todo.prio(t) === 'urgent') ? 'triangle-alert' : 'clipboard-list', title: t.title, sub: (t.status !== 'done' && Todo.prio(t) ? (Todo.prio(t) === 'urgent' ? 'Urgente' : 'Importante') + ' · ' : '') + sub, go: "Todo.filter='me';Equipe.go('taches')" });
     });
     return out;
   },
@@ -598,7 +607,7 @@ const Equipe = {
         : x.by && x.by !== me ? { type: 'etiquettes', membres: [x.by], titre: 'Étiquettes faites', texte: Etiq.linesTxt(x) + (name ? ' · ' + name : '') + ' · par ' + qui, url: '#/equipe/etiquettes', tag: 'lab-' + x.id } : null;
     }
     const to = Todo.to(x);
-    if (kind === 'todo') return to === me ? null : { type: 'taches', tous: to === '*', membres: to === '*' ? [] : [to], titre: 'Nouvelle tâche : ' + x.title, texte: qui + (to === '*' ? ' pour toute l’équipe' : ' te l’a confiée') + (x.due ? ' · pour le ' + U.frDate(x.due) : ''), url: '#/equipe/taches', tag: 'todo-' + x.id };
+    if (kind === 'todo') return to === me ? null : { type: 'taches', tous: to === '*', membres: to === '*' ? [] : [to], titre: ({ urgent: 'Tâche urgente : ', high: 'Tâche importante : ' }[Todo.prio(x)] || 'Nouvelle tâche : ') + x.title, texte: qui + (to === '*' ? ' pour toute l’équipe' : ' te l’a confiée') + (x.due ? ' · pour le ' + U.frDate(x.due) : ''), url: '#/equipe/taches', tag: 'todo-' + x.id };
     if (kind === 'tododone') return x.by && x.by !== me ? { type: 'taches', membres: [x.by], titre: 'Tâche terminée : ' + x.title, texte: 'Terminée par ' + qui, url: '#/equipe/taches', tag: 'todo-' + x.id } : null;
     return null;
   },
