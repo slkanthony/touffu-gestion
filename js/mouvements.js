@@ -88,6 +88,7 @@ const Moves = {
     // Déductions de vente que ce passage vient de noter : `past` ne les relira pas
     (Store.state.sales || []).forEach(s => { const o = s.undoOps || []; for (let i = this._baseOps.get(s.id) || 0; i < o.length; i++) o[i].mv = 1; });
     this._baseOps = this._ops();
+    if (typeof Woo !== 'undefined' && Woo.trackMoves) Promise.resolve().then(() => { try { Woo.trackMoves(out, entry); } catch (e) { console.error(e); } });   // le site doit suivre (après l'enregistrement en cours)
     return out;
   },
 

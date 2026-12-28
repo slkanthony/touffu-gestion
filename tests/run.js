@@ -2141,7 +2141,76 @@ eq('66g commande en ligne : seuls les cadeaux partent vers la mise à jour du si
 eq('66h facture : « Offert » sur les lignes offertes', g66.fact, [true, false, true]);
 eq('66i vente passée : décocher « Offert » rend le prix', g66.back, 2.25);
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => t67()).catch(e => { ko++; fails.push('✗ 67 suivi Boxtal du site : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 76. LIAISONS ENTRE PAGES (Antho 2026-12-28, « les 4 oublis ») ══════════
+   Site : toute quantité qui change rejoint la liste « à envoyer » ; sachets : même question partout ; facture : adresse complète ; cloche = même total que Stock faible. */
+async function t76() {
+  reset();
+  run(`Object.assign(__keep76 = {}, { toast: U.toast, close: U.closeModal, modal: U.modal, val: U.val, num: U.numVal, conf: U.confirm, open: Sachets.open, vr: Ventes.render, ar: Achats.render, sr: Stock.render, sync: Stock.syncPricesFromCatalog });
+    U.toast = () => {}; U.closeModal = () => {}; U.modal = o => { __m = o; }; __f = {}; U.val = k => String(__f[k] ?? ''); U.numVal = k => U.num(__f[k]); U.confirm = async () => true;
+    __asked = []; Sachets.open = l => { __asked.push(l.map(x => [x.vId, x.units])); }; Ventes.render = Achats.render = Stock.render = () => {};
+    Store.state.stockM = [{ id: 'sp', name: 'Spratt', meatType: 'Poisson', variants: [
+      { id: 'v1', mode: 'gram', value: 100, sku: 'SP100', low: 3, costUnit: 1, lots: [{ id: 'L1', lotNumber: 'A', dluo: '2027-05-01', qtyGeneral: 10, qtyEvent: 0, costUnit: 1 }] },
+      { id: 'vk', mode: 'vrac', label: 'Vrac kg', costUnit: 1, lots: [{ id: 'LV', lotNumber: 'B', dluo: '2027-06-01', qtyGeneral: 5, qtyEvent: 0 }] }] }];
+    Store.state.catalogA = [{ id: 'a1', name: 'Laisse', sku: 'LAI', bom: [], stockGeneral: 2, stockEvent: 0, low: 5, coefficient: 2, strapWidths: [] }];
+    Store.state.inventory.wooStockPending = []; Store.state.inventory.inventoryWoo = [];
+    __wait = () => { const r = Store.state.inventory.wooStockPending.slice().sort(); Store.state.inventory.wooStockPending = []; return r; }; Moves.rebase();`);
+  const pend = async () => { await new Promise(r => setImmediate(r)); return run(`__wait()`); };
+  run(`Stock.setLotQty('sp', 'v1', 'L1', 'qtyGeneral', 8)`);
+  eq('76a correction à la main → SKU à envoyer', await pend(), ['SP100']);
+  run(`(l => { l.qtyGeneral -= 3; l.qtyEvent += 3; })(Store.state.stockM[0].variants[0].lots[0]); Store.log('transfert', 'Transfert 3', null)`);
+  eq('76a transfert général → événement : rien (le site reçoit le total)', await pend(), []);
+  run(`Accessoires.setStockFini('a1', 'general', 4)`);
+  eq('76a accessoire corrigé', await pend(), ['LAI']);
+  run(`Store.state.sales = [{ id: 's1', ts: Date.now(), source: 'general', channel: 'online', total: 5, items: [{ kind: 'M', pId: 'sp', vId: 'v1', name: 'Spratt', sku: 'SP100', qty: 1, price: 5 }], undoOps: [{ kind: 'M', pId: 'sp', vId: 'v1', lId: 'L1', field: 'qtyGeneral', qty: 1, lotMeta: {} }] }];
+    Store.state.stockM[0].variants[0].lots[0].qtyGeneral -= 1; Store.log('vente', 'Sortie', { type: 'sale', data: { saleId: 's1' } })`);
+  eq('76a commande du site validée : rien (le site a déjà déduit)', await pend(), []);
+  await run(`Ventes.cancelSale('s1')`);
+  eq('76a vente annulée, stock re-crédité', await pend(), ['SP100']);
+  run(`Store.state.stockM[0].variants[0].lots[0].qtyGeneral = 6; Store.log('inventaire', 'Inventaire box', null)`);
+  eq('76a inventaire : sa propre liste, pas celle-ci', await pend(), []);
+  // SKU inconnu du site : reste dans la liste, mais ne compte pas dans le rappel ; compté à l'inventaire = annoncé aussi
+  run(`Store.state.inventory.wooStockPending = ['SP100']; Store.state.inventory.inventoryWoo = ['LAI'];`);
+  eq('76a rappel : vendus / corrigés + comptés', run(`Woo.pendingItems().map(i => i.sku).sort()`), ['LAI', 'SP100']);
+  run(`Woo._logPush({}, 1, { updated: [], unchanged: [], notFound: ['SP100'], errors: [] }, '')`);
+  eq('76a SKU introuvable sur le site : plus annoncé', run(`Woo.pendingItems().map(i => i.sku)`), ['LAI']);
+  run(`Woo._logPush({}, 1, { updated: [], unchanged: ['SP100'], notFound: [], errors: [] }, '')`);
+  eq('76a SKU corrigé sur le site : de nouveau suivi', run(`[Store.state.inventory.wooNotFound, Woo.pendingItems().length]`), [[], 2]);
+
+  /* Conditionner 6 × 100 g : 0,6 kg de vrac, 6 sachets à renseigner */
+  run(`__f = { cd_n: 6, cd_var: 'v1' }; Stock.conditionner('sp', 'vk', 'LV'); __m.onOk()`);
+  eq('76b conditionner : question posée pour 6 pièces', run(`__asked.pop()`), [['v1', 6]]);
+  eq('76b lot créé marqué « à renseigner », vrac 5 − 0,6', run(`(p => [p.variants[0].lots[1].packWait.n, p.variants[1].lots[0].qtyGeneral])(Store.state.stockM[0])`), [6, 4.4]);
+  run(`__l = Store.state.stockM[0].variants[0].lots[1]; Sachets.unmark(__l, 2)`); eq('76b 2 pièces reprises : reste 4 sachets', run(`__l.packWait.n`), 4);
+  run(`Sachets.unmark(__l, 4)`); eq('76b tout repris : plus rien à renseigner', run(`__l.packWait === undefined`), true);
+  /* Achat à la pièce rangé directement : marqué ; facture modifiée (8 → 9) : même lot, sachets notés gardés, pas de 2e question */
+  run(`__rec = q => ({ id: 'pu', date: '2026-12-28', supplierId: 's1', taxMode: 'ttc', lines: [{ id: 'li', cat: 'mastication', ref: 'sp', vId: 'v1', toStock: true, unit: 'pièce', qty: q, price: 1, lot: 'Q', dluo: '' }] });
+    __r1 = __rec(8); Achats._oldLots = null; Achats._applyStock(__r1, [], []); __lq = () => Store.state.stockM[0].variants[0].lots.filter(l => l.lotNumber === 'Q');`);
+  eq('76c achat à la pièce : 8 sachets à renseigner', run(`[Achats._packs.map(x => x.units), __lq()[0].packWait.n]`), [[8], 8]);
+  run(`__id = __lq()[0].id; delete __lq()[0].packWait; __lq()[0].pack = { type: 'sachet', qty: 8 }; Achats._revertStock(__r1, []); Achats._applyStock(__rec(9), [], [])`);
+  eq('76c facture modifiée : même lot, 9 pièces, sachets gardés, rien de redemandé', run(`[__lq().length, __lq()[0].id === __id, __lq()[0].qtyGeneral, __lq()[0].pack.qty, Achats._packs.length]`), [1, true, 9, 8, 0]);
+  /* Étiquettes faites : 4 pièces d'un nouveau lot, puis corrigées à 3 */
+  run(`__e = { id: 'r', productId: 'sp', lot: 'Z', lines: [{ vId: 'v1', qty: 4 }] }; Etiq.applyStock(__e, __e.lines); __lz = Store.state.stockM[0].variants[0].lots.find(l => l.lotNumber === 'Z')`);
+  eq('76d étiquettes faites : 4 sachets à renseigner', run(`[Etiq._packs.map(x => x.units), __lz.packWait.n]`), [[4], 4]);
+  run(`Etiq.applyStock(__e, [{ vId: 'v1', qty: 3 }])`); eq('76d corrigé à 3 : 3 sachets', run(`__lz.packWait.n`), 3);
+
+  /* Facture */
+  run(`__c = { address: '1 rue des Lilas', postcode: '49700', city: 'Doué-en-Anjou', country: '' };`);
+  eq('76e adresse complète', run(`Facture._addrOf(__c)`), '1 rue des Lilas\n49700 Doué-en-Anjou');
+  eq('76e ancienne fiche tout-en-un : pas doublée', run(`Facture._addrOf({ address: '1 rue X, 49700 Doué', postcode: '49700', city: 'Doué' })`), '1 rue X, 49700 Doué');
+  eq('76e pays étranger ajouté', run(`Facture._addrOf({ address: '2 rue Y', postcode: '1000', city: 'Bruxelles', country: 'Belgique' })`), '2 rue Y\n1000 Bruxelles\nBelgique');
+  eq('76e adresse inchangée : fiche intacte', run(`(Facture._saveAddr(__c, Facture._addrOf(__c)), [__c.address, __c.postcode, __c.city])`), ['1 rue des Lilas', '49700', 'Doué-en-Anjou']);
+  eq('76e adresse corrigée : chaque morceau dans sa case', run(`(Facture._saveAddr(__c, '5 rue Neuve\\nBât. B\\n49000 Angers'), [__c.address, __c.postcode, __c.city])`), ['5 rue Neuve, Bât. B', '49000', 'Angers']);
+  eq('76e texte sans code postal : fiche déjà remplie non touchée', run(`(Facture._saveAddr(__c, 'chez Paul'), __c.address)`), '5 rue Neuve, Bât. B');
+
+  /* Seuils : total 2 + 1 = 3 ≤ 3 → 1 ; hors commande → 0 ; accessoire 4 ≤ 5 → à part */
+  run(`Store.state.stockM[0].variants[0].lots = [{ id: 'L1', qtyGeneral: 2, qtyEvent: 1 }]`);
+  eq('76f au seuil (général + événement)', run(`Stock.lowCounts()`), { M: 1, MT: 0, C: 0, A: 1 });
+  run(`Store.state.stockM[0].variants[0].lots[0].qtyEvent = 2`); eq('76f 2 + 2 = 4 : au-dessus du seuil', run(`Stock.lowCounts().M`), 0);
+  run(`Store.state.stockM[0].variants[0].lots[0].qtyEvent = 0; Store.state.stockM[0].variants[0].noReorder = true`); eq('76f format hors commande : pas compté', run(`Stock.lowCounts().M`), 0);
+  run(`(k => { U.toast = k.toast; U.closeModal = k.close; U.modal = k.modal; U.val = k.val; U.numVal = k.num; U.confirm = k.conf; Sachets.open = k.open; Ventes.render = k.vr; Achats.render = k.ar; Stock.render = k.sr; })(__keep76); Moves._base = null; Moves._pend = [];`);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => t76()).catch(e => { ko++; fails.push('✗ 76 liaisons : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => t67()).catch(e => { ko++; fails.push('✗ 67 suivi Boxtal du site : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);

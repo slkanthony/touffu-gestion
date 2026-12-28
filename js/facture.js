@@ -87,6 +87,21 @@ const Facture = {
     </body></html>`;
   },
 
+  /* Adresse complète du client : rue, puis code postal + ville, puis pays s'il n'est pas la France. Une ancienne fiche où tout est déjà dans « Adresse » n'est pas doublée. */
+  _addrOf(c) {
+    const t = v => String(v || '').trim(), a = t(c.address), city = [t(c.postcode), t(c.city)].filter(Boolean).join(' '), land = t(c.country);
+    const has = x => U.normSearch(a).includes(U.normSearch(x));
+    return [a, city && !((t(c.postcode) ? has(t(c.postcode)) : true) && (t(c.city) ? has(t(c.city)) : true)) ? city : '', land && !/^(fr|france)$/i.test(land) && !has(land) ? land : ''].filter(Boolean).join('\n');
+  },
+  /* L'adresse corrigée sur la facture revient dans la fiche, chaque morceau dans sa case (le formulaire Boxtal les lit séparément).
+     Pas de ligne « code postal + ville » reconnue : la fiche n'est complétée que si elle n'avait pas d'adresse. */
+  _saveAddr(c, txt) {
+    if (!String(txt || '').trim() || String(txt).trim() === this._addrOf(c)) return;
+    const L = String(txt).split('\n').map(x => x.trim()).filter(Boolean), i = L.findIndex((x, n) => n > 0 && /^(?:[A-Z]{1,2}-)?\d{4,5}\s+\D/.test(x));
+    if (i > 0) { const m = L[i].match(/^(\S+)\s+(.+)$/); c.address = L.slice(0, i).join(', '); c.postcode = m[1]; c.city = m[2]; if (L[i + 1]) c.country = L[i + 1]; }
+    else if (!String(c.address || '').trim()) c.address = L.join(', ');
+  },
+
   /* ── Fenêtre ── */
   open(id) {
     const s = this._sale(id); if (!s) return;
@@ -94,7 +109,7 @@ const Facture = {
     if (Pricing.vatActive()) { U.alert('La facture avec TVA (tu es passé « assujetti » dans les Paramètres) n\'est pas encore gérée par l\'appli : je préfère ne pas sortir une facture fausse. À faire en priorité si tu deviens assujetti.', '🧾 Facture'); return; }
     const c = Clients.find(s.customerName) || {};
     this._sid = id;
-    this._d = { name: String(s.customerName || '').trim(), address: c.address || '', siret: c.siret || '', email: c.email || '', paid: true, paidMode: this._payTxt(s), paidDate: this._iso(s.ts) };
+    this._d = { name: String(s.customerName || '').trim(), address: this._addrOf(c), siret: c.siret || '', email: c.email || '', paid: true, paidMode: this._payTxt(s), paidDate: this._iso(s.ts) };
     const miss = this.missing(), fld = (label, k, ph, tag) => `<div class="fg" style="margin:0;"><label style="white-space:nowrap;">${label}</label>${tag === 'ta' ? `<textarea rows="3" style="width:100%;" placeholder="${ph}" oninput="Facture._set('${k}',this.value)">${U.esc(this._d[k])}</textarea>` : `<input type="text" style="width:100%;" value="${U.esc(this._d[k])}" placeholder="${ph}" oninput="Facture._set('${k}',this.value)">`}</div>`;
     const body = `${miss.length ? `<div class="badge warn" style="white-space:normal;margin-bottom:10px;">⚠️ Il manque ${miss.join(', ')} dans <a href="#/params" onclick="U.closeModal()">Paramètres → Réglages financiers → Facturation</a> : impossible d'émettre tant que ce n'est pas rempli.</div>` : ''}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px 12px;">
@@ -125,7 +140,7 @@ const Facture = {
     inv.no = this.assign(); inv.ts = Date.now();
     s.invoice = inv;
     const c = Clients.find(inv.client.name);   // coordonnées gardées pour la prochaine facture de ce client
-    if (c) { if (inv.client.address) c.address = inv.client.address; if (inv.client.siret) c.siret = inv.client.siret; if (inv.client.email && !c.email) c.email = inv.client.email; Store.save('clients'); }
+    if (c) { this._saveAddr(c, inv.client.address); if (inv.client.siret) c.siret = inv.client.siret; if (inv.client.email && !c.email) c.email = inv.client.email; Store.save('clients'); }
     Store.log('facture', `Facture ${inv.no} — ${inv.client.name} — ${U.eur(inv.due)}`);
     Store.save('sales', 'meta');
     this._show(s, inv);

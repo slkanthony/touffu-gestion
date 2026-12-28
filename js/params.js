@@ -3165,7 +3165,7 @@ S.uvCartridgeVolume = U.numVal('p_uv_vol'); S.uvMaintPct = U.numVal('p_uv_maint_
         const p = Store.state.stockM.find(x => x.id === d.pId);
         const tv = p?.variants.find(x => x.id === d.tvId);
         const dest = tv?.lots.find(x => x.id === d.destLotId);
-        if (dest) dest.qtyGeneral -= d.n;
+        if (dest) { dest.qtyGeneral -= d.n; Sachets.unmark(dest, d.n); }
         (d.cons || []).forEach(cc => { const c = Store.state.consumables.find(x => x.id === cc.id); if (c) c.qty += cc.qty; });
         Store.save('stockM', 'consumables');
       }
