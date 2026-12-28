@@ -102,6 +102,13 @@ eq('0h le champ affiche le nom du stock', run(`Todo._prodName({ productId: 'sp' 
 /* Dupliquer : même contenu, nouvelle tâche « à faire », sans l'historique de la tâche d'origine. */
 eq('0i copie d’une tâche', run(`Todo._copy({ id: 't1', ts: 1, by: 'a@x.fr', title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', status: 'done', doneAt: 5, doneBy: 'b@x.fr', upd: 5, updBy: 'b@x.fr' })`),
   { title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', status: 'todo' });
+/* Niveau d'urgence (Antho 2026-12-28) : Normal / Important / Urgent, tri des colonnes, copie, alerte. */
+eq('0j une ancienne tâche (sans niveau) ou un niveau inconnu = normal', run(`[Todo.prio({}), Todo.prio({ prio: 'zz' }), Todo.prio({ prio: 'high' }), Todo.prio({ prio: 'urgent' })]`), ['', '', 'high', 'urgent']);
+run(`__td = [{ id: 'n1', ts: 1, due: '2026-01-01' }, { id: 'h2', ts: 2, prio: 'high', due: '2026-03-01' }, { id: 'u0', ts: 3, prio: 'urgent' }, { id: 'h1', ts: 4, prio: 'high', due: '2026-02-01' }, { id: 'u1', ts: 5, prio: 'urgent', due: '2026-05-01' }, { id: 'n0', ts: 6 }]`);
+eq('0j tri par urgence, puis date butoir, sans date en dernier', run(`Todo.sorted(__td, 'todo', 'prio').map(t => t.id)`), ['u1', 'u0', 'h1', 'h2', 'n1', 'n0']);
+eq('0j tri par date butoir ; à date égale, le plus urgent d’abord', run(`Todo.sorted(__td, 'todo', 'due').map(t => t.id)`), ['n1', 'h1', 'h2', 'u1', 'u0', 'n0']);
+eq('0j terminées : la dernière terminée en premier, quel que soit le niveau', run(`Todo.sorted([{ id: 'a', prio: 'urgent', doneAt: 1 }, { id: 'b', doneAt: 2 }], 'done', 'prio').map(t => t.id)`), ['b', 'a']);
+eq('0j la copie garde le niveau', run(`Todo._copy({ title: 'x', prio: 'urgent' }).prio`), 'urgent');
 eq('0g prénom deviné depuis l’adresse', run(`Team.guessName('clemence.dupont@exemple.fr')`), 'Clemence');
 
 /* ══════════ 66. HISTORIQUE DES MOUVEMENTS DE STOCK (mouvements.js, Antho 2026-12-21) ══════════
@@ -1831,6 +1838,14 @@ async function t58() {
     { type: 'taches', tous: false, membres: ['m_lea'], titre: 'Nouvelle tâche : Conditionner', texte: 'Antho te l’a confiée · pour le 20/12/2026', url: '#/equipe/taches', tag: 'todo-t1' });
   eq('58g tâche pour moi-même : personne', pm('todo', { id: 't2', title: 'x', by: 'antho@x.fr', to: 'antho@x.fr' }), null);
   eq('58g tâche de Léa terminée par Antho → Léa', pm('tododone', { id: 't3', title: 'Peser', by: 'm_lea', to: 'antho@x.fr' }).membres, ['m_lea']);
+  eq('58g niveau dans le titre de l’alerte', [pm('todo', { id: 't4', title: 'Peser', by: 'antho@x.fr', to: 'm_lea', prio: 'urgent' }).titre, pm('todo', { id: 't4', title: 'Peser', by: 'antho@x.fr', to: 'm_lea', prio: 'high' }).titre], ['Tâche urgente : Peser', 'Tâche importante : Peser']);
+  run(`__sent = []; __oldNotify = Push.notify; Push.notify = m => { if (m) __sent.push(m.titre + ' | ' + m.membres.join() + ' | ' + m.texte); }; App.rerender = () => {};
+    Store.state.todos = [{ id: 'p1', ts: 1, title: 'Peser', by: 'antho@x.fr', to: 'm_lea', status: 'todo' }, { id: 'p2', ts: 1, title: 'Moi', by: 'antho@x.fr', to: 'antho@x.fr', status: 'todo' }];
+    Todo.setPrio('p1', 'high'); Todo.setPrio('p1', 'urgent'); Todo.setPrio('p1', 'urgent'); Todo.setPrio('p2', 'urgent')`);
+  eq('58g passer une tâche de Léa en urgent la prévient une seule fois ; pour moi-même : personne', run(`__sent`), ['Tâche urgente : Peser | m_lea | Passée en urgent par Antho']);
+  run(`Todo.setPrio('p1', '')`);
+  eq('58g retour à normal : le niveau disparaît, la modification est signée', run(`[Todo.prio(Todo.get('p1')), Todo.get('p1').updBy]`), ['', 'antho@x.fr']);
+  run(`Push.notify = __oldNotify; Store.state.todos = []`);
   eq('58h étiquettes faites pour Léa', pm('labdone', { id: 'r1', by: 'm_lea', productId: 'p1', lot: 'A12', lines: [{ label: '100 g', qty: 30 }] }).texte, '30 × 100 g · Trachée de bœuf · lot A12 · par Antho');
 }
 

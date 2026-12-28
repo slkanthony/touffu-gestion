@@ -73,6 +73,18 @@
 .todo-meta .badge .ico, .etq-card .badge .ico { width: 1em; height: 1em; vertical-align: -2px; }
 .todo-act { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
 .todo-act-r { display: flex; gap: 4px; }
+/* Niveau d'urgence : pastille-menu sur la carte. Urgent = rouge PLEIN (« en retard » reste en rouge clair), important = ambre, normal = discret */
+.todo-prio { display: inline-flex; align-items: center; position: relative; border-radius: 999px; font-size: .78rem; font-weight: 700; color: var(--gris); box-shadow: inset 0 0 0 1px var(--line); }
+.todo-prio > .ico { position: absolute; left: 10px; width: 14px; height: 14px; pointer-events: none; }
+:root[data-theme] .todo-prio .nsel-trig { width: auto; min-height: 28px; padding: 2px 26px 2px 10px !important; border: 0; border-radius: 999px; background-color: transparent; color: inherit; font-size: .78rem !important; font-weight: 700 !important; align-items: center; box-shadow: none; }
+:root[data-theme] .todo-prio:is(.high, .urgent) .nsel-trig {
+  padding-left: 30px !important;
+  background-image: url("data:image/svg+xml;charset=UTF-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath fill='%23fff' d='M5.5 8l4.5 5 4.5-5z'/%3E%3C/svg%3E");
+}
+:root[data-theme] .todo-prio .nsel-trig:focus-visible { box-shadow: 0 0 0 3px rgba(166, 113, 83, .35); }
+:root[data-theme] .todo-lvl.high { background: color-mix(in srgb, var(--warn) 78%, #000); color: #fff; box-shadow: none; }
+:root[data-theme] .todo-lvl.urgent { background: color-mix(in srgb, var(--alerte) 92%, #000); color: #fff; box-shadow: none; }
+.todo-col h2 .todo-lvl .ico { width: 1em; height: 1em; vertical-align: -2px; }
 .todo-form-act { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- Demandes d'étiquettes : liste ---------- */
@@ -125,6 +137,7 @@
 
 @media (max-width: 860px) {
   .todo-board { grid-template-columns: 1fr; }
+  :root[data-theme] .todo-prio .nsel-trig { min-height: 40px; }
   .etq-card { grid-template-columns: auto minmax(0, 1fr); }
   .etq-acts { grid-column: 1 / -1; justify-content: flex-start; }
   .etq-qty { grid-template-columns: minmax(0, 1fr) 52px 80px 52px; }
