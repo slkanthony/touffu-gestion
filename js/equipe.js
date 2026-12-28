@@ -3,8 +3,8 @@
    · Store.state.team   = { members: [{ id, email, name, color, photo, role }] }
        id = email en minuscules (membre qui s'est connecté) ou « m_… » (ajouté à la main par l'admin, sans compte).
        Plusieurs membres peuvent partager un même compte (ex. un compte « équipe ») : chacun choisit « c'est moi » sur son appareil (localStorage touffu_teamMe).
-   · Store.state.todos  = [{ id, title, desc, productId, lot, to, due, prio, status, by, ts, upd, updBy, doneAt, doneBy }]
-       prio = niveau d'urgence : absent / '' = normal | high = important | urgent.
+   · Store.state.todos  = [{ id, title, desc, productId, productName, lot, more, to, due, prio, status, by, ts, upd, updBy, doneAt, doneBy }]
+       more = [{ productId, productName, lot }] : 2e produit lié et suivants. prio = niveau d'urgence : absent / '' = normal | high = important | urgent.
        to = '*' (toute l'équipe) | id d'un membre ; vide = la personne qui l'a créée. status = todo | doing | done.
    · Store.state.labels = [{ id, ts, by, productId, productName, lot, dluo, src, lines: [{ vId, label, qty }], note, status, upd, updBy, doneAt, doneBy, applied }]
        src = { pid, lid } : lot venu d'un achat pas encore rangé en stock. applied = { vId: { lotId, qty } } : ce qui a été entré en stock en marquant « faites ».
@@ -161,7 +161,7 @@ const Todo = {
       <div class="todo-board">${col('todo')}${col('doing')}${col('done')}</div>`;
   },
   card(t) {
-    const p = t.productId ? (Store.state.stockM || []).find(x => x.id === t.productId) : null;
+    const ps = this.prods(t), max = 6;
     const d = t.due ? U.daysTo(t.due) : null, late = this.late(t);
     const st = t.status || 'todo', next = st === 'todo' ? 'doing' : st === 'doing' ? 'done' : 'todo';
     const nextLbl = { doing: 'Commencer', done: 'Terminer', todo: 'Rouvrir' }[next];
@@ -171,7 +171,8 @@ const Todo = {
       ${t.desc ? `<p class="todo-desc">${U.esc(t.desc)}</p>` : ''}
       <div class="todo-meta">
         ${this.prioTag(t)}
-        ${p || t.productName ? `<span class="badge info">${U.icon('package')} ${U.esc(p ? p.name : t.productName)}${t.lot ? ' · lot ' + U.esc(t.lot) : ''}</span>` : t.lot ? `<span class="badge info">lot ${U.esc(t.lot)}</span>` : ''}
+        ${ps.slice(0, max).map(p => { const n = this._prodName(p); return `<span class="badge info">${n ? U.icon('package') + ' ' + U.esc(n) : ''}${n && p.lot ? ' · ' : ''}${p.lot ? 'lot ' + U.esc(p.lot) : ''}</span>`; }).join('')}
+        ${ps.length > max ? `<span class="badge info">+ ${ps.length - max} autre${ps.length - max > 1 ? 's' : ''}</span>` : ''}
         ${t.due ? `<span class="badge ${late ? 'bad' : d !== null && d <= 1 && st !== 'done' ? 'warn' : 'info'}">${U.icon('calendar')} ${late ? 'en retard · ' : ''}${U.frDate(t.due)}</span>` : ''}
         ${st === 'done' && t.doneBy ? `<span class="muted">terminé par ${U.esc(Team.name(t.doneBy))}</span>` : ''}
       </div>
@@ -211,19 +212,49 @@ const Todo = {
   _pid(name) { const n = String(name || '').trim().toLowerCase(); const p = n && (Store.state.stockM || []).find(x => String(x.name || '').trim().toLowerCase() === n); return p ? p.id : ''; },
   /* Nom affiché dans le champ « Produit lié » : produit du stock, sinon le texte libre gardé sur la tâche. */
   _prodName(t) { const p = t && t.productId ? (Store.state.stockM || []).find(x => x.id === t.productId) : null; return p ? p.name : String((t && t.productName) || ''); },
-  /* Produit lié à enregistrer depuis le texte du champ. Champ inchangé → on garde le lien d'origine (même si le produit n'est plus dans le stock). */
-  _prodOf(txt, prev) {
-    txt = String(txt || '').trim(); if (!txt) return { productId: '', productName: '' };
-    if (prev && txt === this._prodName(prev).trim()) return { productId: prev.productId || '', productName: prev.productId ? (prev.productName || '') : txt };
-    const pid = this._pid(txt); return { productId: pid, productName: pid ? '' : txt };
+  /* Produit choisi ou tapé dans le champ : produit du stock, sinon texte libre. */
+  _prodOf(txt) { txt = String(txt || '').trim(); const pid = this._pid(txt); return { productId: pid, productName: pid ? '' : txt }; },
+  /* Produits liés d'une tâche (plusieurs depuis le 2026-12-28), chacun avec son lot. Le premier reste dans productId / productName / lot (anciennes tâches), les suivants dans `more`. */
+  prods(t) { return (t.productId || t.productName || t.lot ? [t] : []).concat(t.more || []).map(p => ({ productId: p.productId || '', productName: p.productName || '', lot: p.lot || '' })); },
+  _setProds(o, list) {
+    const [a, ...more] = list.map(p => ({ productId: p.productId || '', productName: p.productName || '', lot: String(p.lot || '').trim() }));
+    Object.assign(o, a || { productId: '', productName: '', lot: '' });
+    if (more.length) o.more = more; else delete o.more;
+    return o;
+  },
+  /* ----- Produits liés dans la fenêtre : une ligne par produit (this._fp), le champ de recherche en ajoute ----- */
+  _fp: [],
+  _phProd() { return this._fp.length ? 'Ajouter un autre produit' : 'Rechercher un produit du stock'; },
+  _prodRows() {
+    return this._fp.map((p, i) => `<div class="td-prod">${U.icon('package')}<b>${U.esc(this._prodName(p) || 'Sans produit')}</b>
+      <input data-clcombo="dl:tdLots${i}" placeholder="N° de lot" aria-label="N° de lot (facultatif)" value="${U.esc(p.lot)}" autocomplete="off" oninput="Todo._fp[${i}].lot=this.value"><datalist id="tdLots${i}">${this.lotOptions(p.productId)}</datalist>
+      <button type="button" class="btn-icon" title="Retirer ce produit" aria-label="Retirer ce produit" onclick="Todo._rmProd(${i})">${U.icon('x')}</button></div>`).join('');
+  },
+  _drawProds() { const b = document.getElementById('tdProds'), i = document.getElementById('tdProd'); if (b) b.innerHTML = this._prodRows(); if (i) i.placeholder = this._phProd(); },
+  _addProd(txt) {
+    const i = document.getElementById('tdProd'); if (i) i.value = '';
+    if (!String(txt || '').trim()) return;
+    const p = Object.assign(this._prodOf(txt), { lot: '' }), n = this._prodName(p).toLowerCase();
+    if (this._fp.some(x => !String(x.lot).trim() && this._prodName(x).toLowerCase() === n)) { U.toast('Ce produit est déjà dans la liste.'); return; }   // le même produit reste possible pour un 2e lot
+    this._fp.push(p); this._drawProds();
+  },
+  _rmProd(i) { this._fp.splice(i, 1); this._drawProds(); },
+  /* Entrée dans la recherche : ajoute la proposition choisie aux flèches, sinon la première (sinon le texte tapé), sans valider toute la fenêtre */
+  _prodKey(e) {
+    const v = e.target.value.trim(), cb = Clients._cb;
+    if (e.key !== 'Enter' || !(v || (cb && cb.i >= 0))) return;
+    e.preventDefault(); e.stopPropagation(); Clients.cbClose();   // sans stopPropagation, Entrée validerait aussi la fenêtre (utils.js)
+    const r = cb && (cb.i >= 0 ? cb.rows[cb.i] : !this._pid(v) && cb.rows[0]);
+    this._addProd(r ? r.show : v);
   },
   /* Contenu d'une tâche à dupliquer : nouvelle tâche « à faire », sans l'historique d'origine. */
-  _copy(t) { return { title: t.title || '', desc: t.desc || '', productId: t.productId || '', productName: t.productName || '', lot: t.lot || '', to: t.to || '', due: t.due || '', ...(this.prio(t) ? { prio: this.prio(t) } : {}), status: 'todo' }; },
+  _copy(t) { return { title: t.title || '', desc: t.desc || '', ...this._setProds({}, this.prods(t)), to: t.to || '', due: t.due || '', ...(this.prio(t) ? { prio: this.prio(t) } : {}), status: 'todo' }; },
   dup(id) { const t = this.get(id); if (!t) return; U.closeModal(); this.form('', this._copy(t)); },
   form(id, preset) {
     const t = id ? this.get(id) : null; if (id && !t) return;
     const me = Team.meId(), v = Object.assign({ title: '', desc: '', productId: '', lot: '', to: me, due: '', status: 'todo' }, t || {}, preset || {});
     if (t && !t.to) v.to = t.by;
+    this._fp = this.prods(v);
     const opts = [{ id: '*', name: 'Toute l’équipe' }].concat(Team.members().map(m => ({ id: m.id, name: m.name + (m.id === me ? ' (moi)' : '') })));
     if (v.to && !opts.some(o => o.id === v.to)) opts.push({ id: v.to, name: Team.name(v.to) });
     U.modal({
@@ -232,10 +263,8 @@ const Todo = {
         <div class="fg"><label>Description (facultatif)</label><textarea id="tdDesc" rows="3">${U.esc(v.desc)}</textarea></div>
         <div class="fg"><label>Niveau d’urgence</label>${U.seg(this.PRIO.map(p => ({ l: (p[2] ? U.icon(p[2]) + ' ' : '') + p[1], on: p[0] === this.prio(v), js: `Todo._pickSeg(this,'tdPrio','${p[0]}')` })), { full: true, label: 'Niveau d’urgence' })}<input type="hidden" id="tdPrio" value="${this.prio(v)}"></div>
         <div class="fg"><label>Pour qui ?</label><div class="todo-assign" id="tdTo">${opts.map(o => `<button type="button" class="team-chip${o.id === v.to ? ' on' : ''}" data-to="${U.esc(o.id)}" onclick="Todo._pickTo(this)">${Team.dot(o.id)}<span><b>${U.esc(o.name)}</b></span></button>`).join('')}</div></div>
-        <div class="frow">
-          <div class="fg" style="flex:2 1 220px"><label>Produit lié (facultatif)</label><input id="tdProd" data-clcombo="dl:tdProdList" value="${U.esc(this._prodName(v))}" placeholder="Rechercher un produit du stock" autocomplete="off" onchange="document.getElementById('tdLotList').innerHTML=Todo.lotOptions(Todo._pid(this.value))"><datalist id="tdProdList">${this.productOptions()}</datalist></div>
-          <div class="fg" style="flex:1 1 140px"><label>N° de lot (facultatif)</label><input id="tdLot" data-clcombo="dl:tdLotList" placeholder="Choisir ou taper un lot" value="${U.esc(v.lot)}" autocomplete="off"><datalist id="tdLotList">${this.lotOptions(v.productId)}</datalist></div>
-        </div>
+        <div class="fg"><label>Produits liés (facultatif)</label><div id="tdProds" class="td-prods">${this._prodRows()}</div>
+          <input id="tdProd" data-clcombo="dl:tdProdList" placeholder="${this._phProd()}" autocomplete="off" aria-label="Ajouter un produit lié" onclick="Clients._cbOpen(this)" onkeydown="Todo._prodKey(event)" onchange="Todo._addProd(this.value)"><datalist id="tdProdList">${this.productOptions()}</datalist></div>
         <div class="frow">
           <div class="fg" style="flex:1 1 160px"><label>Date butoir (facultatif)</label><input id="tdDue" type="date" value="${U.esc(v.due)}"></div>
           <div class="fg" style="flex:2 1 260px"><label>Statut</label>${U.seg(this.STATUS.map(s => ({ l: s[1], on: s[0] === v.status, js: `Todo._pickSeg(this,'tdSt','${s[0]}')` })), { full: true })}<input type="hidden" id="tdSt" value="${v.status}"></div>
@@ -245,10 +274,11 @@ const Todo = {
           <button type="button" class="btn-ghost btn-sm" style="color:var(--alerte)" onclick="Todo.del('${t.id}')">${U.icon('trash-2')} Supprimer la tâche</button></div>` : ''}`,
       onOk: () => {
         const title = U.val('tdTitle').trim(); if (!title) { U.toast('Donne un titre à la tâche.', true); return false; }
-        const prod = this._prodOf(U.val('tdProd'), t || preset);
+        if (U.val('tdProd').trim()) this._addProd(U.val('tdProd'));
         const o = t || { id: U.uid(), ts: Date.now(), by: me };
         const st = U.val('tdSt') || 'todo', prevTo = t ? this.to(t) : null, prevSt = t ? t.status : null, prevPrio = t ? this.prio(t) : '';
-        Object.assign(o, { title, desc: U.val('tdDesc').trim(), productId: prod.productId, productName: prod.productName, lot: U.val('tdLot').trim(), to: ((document.querySelector('#tdTo .team-chip.on') || {}).dataset || {}).to || me, due: U.val('tdDue') || '', prio: U.val('tdPrio') || '' });
+        Object.assign(o, { title, desc: U.val('tdDesc').trim(), to: ((document.querySelector('#tdTo .team-chip.on') || {}).dataset || {}).to || me, due: U.val('tdDue') || '', prio: U.val('tdPrio') || '' });
+        this._setProds(o, this._fp);
         if (o.status !== st) { o.status = st; if (st === 'done') { o.doneAt = Date.now(); o.doneBy = me; } else { delete o.doneAt; delete o.doneBy; } }
         this._touch(o);
         if (!t) this.list().unshift(o);

@@ -93,16 +93,26 @@ eq('0g tâche sans destinataire = pour son auteur', run(`Todo.to({ by: 'a@x.fr',
 eq('0g tâche pour toute l’équipe concerne chacun', run(`Todo.concerns({ by: 'a@x.fr', to: '*' }, 'c@x.fr')`), true);
 /* Produit lié d'une tâche (2026-12-15) : en modifiant une tâche, le produit déjà lié ne doit pas disparaître,
    même s'il a été tapé à la main (pas dans le stock) ou si le produit a été renommé / supprimé du stock depuis. */
-eq('0h produit du stock reconnu', run(`Todo._prodOf('spratt', null)`), { productId: 'sp', productName: '' });
-eq('0h texte libre gardé tel quel', run(`Todo._prodOf('Eglefin', null)`), { productId: '', productName: 'Eglefin' });
-eq('0h champ inchangé : le lien vers un produit disparu du stock est gardé', run(`Todo._prodOf('Ancien nom', { productId: 'zz', productName: 'Ancien nom' })`), { productId: 'zz', productName: 'Ancien nom' });
-eq('0h champ vidé : plus de produit', run(`Todo._prodOf('', { productId: 'sp' })`), { productId: '', productName: '' });
+eq('0h produit du stock reconnu', run(`Todo._prodOf('spratt')`), { productId: 'sp', productName: '' });
+eq('0h texte libre gardé tel quel', run(`Todo._prodOf('Eglefin')`), { productId: '', productName: 'Eglefin' });
+eq('0h le lien vers un produit disparu du stock est gardé', run(`Todo._setProds({}, Todo.prods({ productId: 'zz', productName: 'Ancien nom' }))`), { productId: 'zz', productName: 'Ancien nom', lot: '' });
 eq('0h le champ de la fenêtre affiche le produit libre', run(`Todo._prodName({ productId: '', productName: 'Eglefin' })`), 'Eglefin');
 eq('0h le champ affiche le nom du stock', run(`Todo._prodName({ productId: 'sp' })`), 'Spratt');
 /* Dupliquer : même contenu, nouvelle tâche « à faire », sans l'historique de la tâche d'origine. */
 eq('0i copie d’une tâche', run(`Todo._copy({ id: 't1', ts: 1, by: 'a@x.fr', title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', status: 'done', doneAt: 5, doneBy: 'b@x.fr', upd: 5, updBy: 'b@x.fr' })`),
   { title: 'Fiche produit', desc: 'd', productId: '', productName: 'Eglefin', lot: '12', to: 'b@x.fr', due: '2026-12-20', status: 'todo' });
 /* Niveau d'urgence (Antho 2026-12-28) : Normal / Important / Urgent, tri des colonnes, copie, alerte. */
+/* Plusieurs produits liés (Antho 2026-12-28), chacun avec son lot ; les tâches d'avant (un seul produit) se lisent sans rien changer. */
+eq('0k ancienne tâche : un seul produit', run(`Todo.prods({ productId: 'sp', lot: '12' })`), [{ productId: 'sp', productName: '', lot: '12' }]);
+eq('0k aucun produit', run(`Todo.prods({ title: 'x' })`), []);
+run(`__tp = Todo._setProds({ id: 't' }, [{ productId: 'sp', lot: ' 12 ' }, { productName: 'Eglefin' }, { productId: 'sp', lot: '13' }])`);
+eq('0k trois produits enregistrés puis relus', run(`[__tp.productId, __tp.lot, Todo.prods(__tp)]`), ['sp', '12', [{ productId: 'sp', productName: '', lot: '12' }, { productId: '', productName: 'Eglefin', lot: '' }, { productId: 'sp', productName: '', lot: '13' }]]);
+eq('0k la copie garde tous les produits, sans les partager', run(`(() => { const c = Todo._copy(__tp); c.more[0].lot = 'zz'; return [Todo.prods(c).length, __tp.more[0].lot]; })()`), [3, '']);
+eq('0k produits retirés : il n’en reste rien', run(`Todo._setProds(__tp, [])`), { id: 't', productId: '', productName: '', lot: '' });
+run(`__toast = U.toast; U.toast = () => {}; Todo._fp = []; Todo._addProd('spratt'); Todo._addProd('Spratt'); Todo._addProd('Eglefin'); Todo._addProd(' '); U.toast = __toast`);
+eq('0k ajout dans la fenêtre : pas de doublon, texte libre accepté', run(`Todo._fp.map(p => Todo._prodName(p))`), ['Spratt', 'Eglefin']);
+run(`Todo._fp[0].lot = '12'; Todo._addProd('Spratt'); Todo._rmProd(1)`);
+eq('0k même produit pour un 2e lot, retrait d’une ligne', run(`Todo._fp.map(p => Todo._prodName(p) + p.lot)`), ['Spratt12', 'Spratt']);
 eq('0j une ancienne tâche (sans niveau) ou un niveau inconnu = normal', run(`[Todo.prio({}), Todo.prio({ prio: 'zz' }), Todo.prio({ prio: 'high' }), Todo.prio({ prio: 'urgent' })]`), ['', '', 'high', 'urgent']);
 run(`__td = [{ id: 'n1', ts: 1, due: '2026-01-01' }, { id: 'h2', ts: 2, prio: 'high', due: '2026-03-01' }, { id: 'u0', ts: 3, prio: 'urgent' }, { id: 'h1', ts: 4, prio: 'high', due: '2026-02-01' }, { id: 'u1', ts: 5, prio: 'urgent', due: '2026-05-01' }, { id: 'n0', ts: 6 }]`);
 eq('0j tri par urgence, puis date butoir, sans date en dernier', run(`Todo.sorted(__td, 'todo', 'prio').map(t => t.id)`), ['u1', 'u0', 'h1', 'h2', 'n1', 'n0']);
