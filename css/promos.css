@@ -99,3 +99,18 @@
 }
 .gs-grid{margin-top:14px}
 .promo-actions a.btn-ghost{text-decoration:none;justify-content:center}
+
+/* ---------- Lancer une promo : trois entrées (2026-12-28) ---------- */
+.promo-h { margin: 18px 0 10px; font-size: 1.1rem; }
+.promo-ways { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+:root[data-theme] .promo-way { display: flex; gap: 14px; align-items: center; text-align: left; margin: 0; font: inherit; color: var(--texte); cursor: pointer; transition: transform .18s var(--ease); }
+:root[data-theme] .promo-way:hover { transform: translateY(-2px); }
+.promo-way .ico { width: 28px; height: 28px; flex: none; color: var(--caramel); }
+.promo-way > span { display: grid; gap: 3px; min-width: 0; }
+.promo-way .muted { font-size: .85rem; white-space: normal; }
+.promo-in { padding: 0 12px 12px; }
+.gs-filters { margin: 12px 0 6px; }
+.promo-groups, #main .card-head + .grid { margin-top: 12px; }
+@media (max-width: 860px) { .promo-ways { grid-template-columns: 1fr; gap: 10px; } }
+@media (max-width: 640px) { .gs-filters input, .gs-filters select, #promo_prod, #promo_q { font-size: 16px; } }
+@media (prefers-reduced-motion: reduce) { :root[data-theme] .promo-way { transition: none; } }

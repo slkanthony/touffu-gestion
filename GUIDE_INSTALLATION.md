@@ -195,6 +195,7 @@ WooCommerce ne sait pas partager un stock entre variantes : une commande d'un lo
 
 Page **Promotions** (barre du haut, admin seulement). Tu prépares à l'avance tes semaines promo (« −20 % sur le Bœuf », « Spécial seniors », « gros masticateurs ») et l'appli pose sur chaque article du site un **prix promo avec sa date de début et de fin**. Le site affiche l'ancien prix barré pendant la période et revient tout seul au prix normal à la fin.
 
+- **Trois façons de lancer une promo** : **Par type de viande** (ou âge, résistance, gabarit), **Un produit entier** (toutes ses variantes d'un coup) ou **Un lot à date courte** (voir Anti-gaspi plus bas).
 - **Choisir les articles** : par catégories du site (type de viande, accessoires, âge, résistance, gabarit, profil…). Dans un même groupe, c'est l'une *ou* l'autre (Bœuf ou Agneau) ; entre deux groupes, il faut les deux (Bœuf *et* Très Forte). Tu peux ajouter un produit entier ou **une seule variante** (nom, grammage ou SKU), taper un autre prix sur une ligne et décocher des variantes dans l'aperçu. « Le panier sur mesure » n'est pris que si tu le choisis exprès.
 - **Prix arrondi au centime** : la remise est exactement celle annoncée (9,90 € − 20 % = 7,92 €). Les commandes arrivent avec le prix payé : ventes, compta et stats restent justes.
 - **Une promo à la fois par article** (limite de WooCommerce) : deux promos qui se chevauchent sur le même article sont refusées dans l'aperçu ; deux promos qui se **suivent** sont acceptées, la deuxième part sur le site quand la première est finie (réveil automatique chaque nuit, et à l'ouverture de la page Promotions).
@@ -209,7 +210,8 @@ Prérequis (une fois) :
 
 Page **Promotions → Lots à date courte**, ou **Stock → Péremptions**, bouton **Promo** sur un lot :
 - **Anti-gaspi (ce lot)** : choisis la quantité et le prix. Une fiche « Sprats 100g (anti-gaspi) » est créée sur le site, dans la catégorie « Anti-gaspi », avec seulement cette quantité et la DLUO écrite. La fiche normale (250 g, 500 g…) garde ses prix, et son stock baisse d'autant pour ne pas vendre deux fois le même sachet.
-- **Promo sur la variante** : le prix baisse sur la fiche normale entre deux dates. Le site ne connaît pas les lots : tous les lots de cette variante sont concernés.
+- **Tout le produit** : la même remise sur toutes ses variantes, entre deux dates.
+- **Cette variante** : le prix baisse sur la fiche normale entre deux dates. Le site ne connaît pas les lots : tous les lots de cette variante sont concernés.
 
 Quand un client commande, le bon lot est déjà choisi dans son panier ; il baisse quand tu valides la vente. Quand tout est vendu, ou après la date de retrait, la fiche quitte le site toute seule (corbeille de WordPress, récupérable 30 jours). **Retirer** l'enlève tout de suite et remet les sachets restants dans le stock normal.
 
