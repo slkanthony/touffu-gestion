@@ -49,6 +49,7 @@ const WooCmd = {
         if (added.length) U.toast(`🌐 ${added.length} commande${added.length > 1 ? 's' : ''} du site reçue${added.length > 1 ? 's' : ''} (Paniers → Commandes du site).`);
         if (cancelled.length) setTimeout(() => U.toast(`🌐 ${cancelled.length} commande${cancelled.length > 1 ? 's' : ''} annulée${cancelled.length > 1 ? 's' : ''} sur le site : panier marqué « annulée ».`, true), added.length ? 2800 : 0);
       }
+      if (typeof Gaspi !== 'undefined') Gaspi.tick();   // anti-gaspi épuisé ou date passée : la fiche quitte le site
       if (this._touched.length && typeof Woo !== 'undefined' && Woo.trackSiteOrder) Woo.trackSiteOrder(this._touched);
     } catch (e) { this.lastErr = String(e && e.message || e); console.warn('WooCmd.sync', e); }
     finally { this._busy = false; }
@@ -86,6 +87,7 @@ const WooCmd = {
     const rec = this._recOf(row.id);
     if (this.KO_STATUS.includes(st)) {
       if (!await this._claim(row.id)) return null;
+      if (typeof Gaspi !== 'undefined') Gaspi.record(row.id, [], true);
       if (rec && !rec.woo.cancelled) {
         rec.woo.cancelled = st; rec.updated = Date.now();
         rec.note = ('⚠️ Commande ' + (st === 'refunded' ? 'remboursée' : 'annulée') + ' sur le site. ' + (rec.note || '')).trim();
@@ -97,6 +99,7 @@ const WooCmd = {
     }
     if (this.DONE_STATUS.includes(st)) {
       if (!await this._claim(row.id)) return null;     // marquée traitée : plus jamais relue
+      if (typeof Gaspi !== 'undefined') Gaspi.record(row.id, o.items);
       return rec && this._dropDone(rec) ? 'done' : null;
     }
     if (!this.OK_STATUS.includes(st)) return null;   // en attente de paiement, brouillon… : on attend sa mise à jour
@@ -105,6 +108,7 @@ const WooCmd = {
     try {
       const made = this.toBasket(o);
       (Store.state.baskets || (Store.state.baskets = [])).push(made.rec);
+      if (typeof Gaspi !== 'undefined') Gaspi.record(row.id, o.items);
       (this._touched || []).push(...(made.rec.items || []));
       Store.log('panier', `Commande site n° ${o.number || row.id} — ${made.rec.name} (${made.rec.items.length} article${made.rec.items.length > 1 ? 's' : ''}${made.missing.length ? ', ' + made.missing.length + ' sans SKU reconnu' : ''})`, { type: 'deleteCreated', data: { domain: 'baskets', id: made.rec.id } });
       return 'added';
@@ -270,6 +274,12 @@ const WooCmd = {
         l.panier = true; w.paniers = w.paniers || [];
         for (let k = 0; k < U.num(l.qty); k++) w.paniers.push({ id: U.uid(), line: i, label: cfg.name || l.name, sku: cfg.sku, budget: U.num(cfg.budget) || this._unitPrice(l), paid: this._unitPrice(l), done: null });
         n++; return;
+      }
+      // Fiche anti-gaspi : l'article du stock est connu, et son lot aussi (celui choisi au lancement)
+      const ag = typeof Gaspi !== 'undefined' && Gaspi.of(l), au = ag && by.byKey.get('M|' + ag.pId + '|' + ag.vId);
+      if (au) {
+        rec.items.push(Object.assign(this._item(au, this._unitPrice(l), U.num(l.qty)), { wooLine: i, lotId: ag.lId, lotNumber: ag.lot, dluo: ag.dluo, gaspi: ag.id }));
+        l.linked = au.key; n++; return;
       }
       const u = this.unitOf(l, by); if (!u) return;
       rec.items.push(Object.assign(this._item(u, this._unitPrice(l), U.num(l.qty)), { wooLine: i }));
@@ -536,7 +546,7 @@ const WooCmd = {
   _detailOf(o) {
     const b = o.billing || {}, s = o.shipping || {}, a = (s.address_1 || s.city) ? s : b;
     return {
-      lines: (o.items || []).map(l => ({ name: l.name || '', sku: l.sku || '', qty: U.num(l.qty), total: U.num(l.total), subtotal: U.num(l.subtotal), meta: this._meta(l.meta) })),
+      lines: (o.items || []).map(l => ({ name: l.name || '', sku: l.sku || '', pid: U.num(l.product_id), qty: U.num(l.qty), total: U.num(l.total), subtotal: U.num(l.subtotal), meta: this._meta(l.meta) })),
       boxtal: (o.boxtal || []).filter(m => m && m.k && m.v).map(m => ({ k: String(m.k), v: String(m.v) })),   // références d'expédition Boxtal (2026-12-12)
       meta: this._meta(o.meta),   // réponses du questionnaire (allergies, préférences…) — Edge Function 2026-12-09
       email: b.email || '', phone: b.phone || s.phone || '',

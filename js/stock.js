@@ -2651,7 +2651,7 @@ const Stock = {
             <td>${U.frDate(x.r.l.dluo)}</td>
             <td class="num">${U.qty(viewQty(x.r))}</td>
             <td>${this.dluoStatusBadge(x.r.days)}</td>
-            <td class="no-print" style="white-space:nowrap;">${this._peremAddBtn(x.r)}</td>
+            <td class="no-print" style="white-space:nowrap;">${this._peremAddBtn(x.r)} ${Gaspi.btn(x.r.p, x.r.v, x.r.l)}</td>
           </tr>`).join('') + '</tbody>';
           }).join('') || '<tbody><tr><td colspan="9" class="muted">Aucun lot pour ces filtres.</td></tr></tbody>'}
         </table></div>
@@ -2675,7 +2675,7 @@ const Stock = {
     return `<div class="pm-sort"><label>Trier par</label><select onchange="Stock.setPeremSortTo(this.value)">${so.map(([k, l]) => `<option value="${k}" ${this.perem.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select><button class="btn-ghost btn-sm fit" onclick="Stock.setPeremSort(Stock.perem.sort)" title="Inverser l'ordre">${this.perem.sortDir === 'asc' ? '▲' : '▼'}</button></div>` + groups.map(g => `<div class="pm-card"><div class="pm-head"><b>${U.esc(g.p.name)}</b><span class="badge info">${U.esc(g.p.meatType || '—')}</span></div>${g.rows.map(r => {
       const key = this.peremKey(r), on = !ex.includes(key);
       return `<div class="pm-row${on ? '' : ' off'}"><input type="checkbox" ${on ? 'checked' : ''} onchange="Stock.peremToggleSel('${key}')" aria-label="Inclure dans l'impression">
-        <div class="pm-main"><div><b>${U.esc(r.label)}</b> <span class="tag">${U.esc(r.l.lotNumber || 'sans n°')}</span></div><div class="pm-sub">${U.frDate(r.l.dluo)} · stock ${viewLabel} ${U.qty(viewQty(r))} ${this.dluoStatusBadge(r.days)}</div></div>${this._peremAddBtn(r)}</div>`;
+        <div class="pm-main"><div><b>${U.esc(r.label)}</b> <span class="tag">${U.esc(r.l.lotNumber || 'sans n°')}</span></div><div class="pm-sub">${U.frDate(r.l.dluo)} · stock ${viewLabel} ${U.qty(viewQty(r))} ${this.dluoStatusBadge(r.days)}</div></div><div class="pm-acts">${this._peremAddBtn(r)}${Gaspi.btn(r.p, r.v, r.l)}</div></div>`;
     }).join('')}</div>`).join('');
   },
   setPeremSortTo(key) { this.perem.sort = key; this.perem.sortDir = 'asc'; this.renderPeremptions(); },

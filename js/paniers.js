@@ -1709,9 +1709,9 @@ const Paniers = {
   async _sendRecToSale(rec) {
     const units = Ventes.units(), merged = new Map(), warns = [], general = [];
     (rec.items || []).forEach((b, bi) => {
-      const ukey = b.kind === 'A' ? 'A|' + b.pId : 'M|' + b.pId + '|' + b.vId, det = this._optLinesOf(b), key = det.length ? ukey + '#' + bi : ukey;
+      const ukey = b.kind === 'A' ? 'A|' + b.pId : 'M|' + b.pId + '|' + b.vId, det = this._optLinesOf(b), key = det.length ? ukey + '#' + bi : b.gaspi ? ukey + '#ag' + b.gaspi : ukey;   // anti-gaspi : son lot et son prix, jamais mélangé au même article au prix normal
       if (merged.has(key)) { const m = merged.get(key); m.qty += U.num(b.qty); if (m.lotId !== (b.lotId || '')) m.lotId = ''; }   // plusieurs lots différents du même produit : le lot se choisit dans le ticket
-      else merged.set(key, { key: ukey, name: b.name, variant: b.variant, price: U.num(b.price), qty: U.num(b.qty), lotId: b.kind === 'A' ? '' : (b.lotId || ''), det });
+      else merged.set(key, { key: ukey, name: b.name, variant: b.variant, price: U.num(b.price), qty: U.num(b.qty), lotId: b.kind === 'A' ? '' : (b.lotId || ''), det, gaspi: b.gaspi || '' });
     });
     const lines = [];
     merged.forEach(m => {
@@ -1719,14 +1719,16 @@ const Paniers = {
       if (!u) { warns.push(`<b>${U.esc(m.name)}</b> ${U.esc(m.variant || '')} : produit introuvable dans le stock (ignoré).`); return; }
       if (u.kind === 'A' && U.num(u.availE) + U.num(u.availG) < m.qty) warns.push(`🐕 <b>${U.esc(m.name)}</b> : stock fini insuffisant (${U.qty(m.qty)} demandé, ${U.qty(U.num(u.availE) + U.num(u.availG))} en stock) — à fabriquer.`);
       // Règle : toujours le stock ÉVÉNEMENT d'abord ; le manquant vient du stock général (confirmé dans la fenêtre)
-      const e = Math.min(m.qty, Math.max(0, U.num(u.availE))), g = m.qty - e;
+      const agLot = m.gaspi && (u.lots || []).find(l => l.id === m.lotId);   // anti-gaspi : on regarde où est CE lot, pas la variante
+      if (m.gaspi && !agLot) warns.push(`<b>${U.esc(m.name)}</b> ${U.esc(u.label)} : le lot anti-gaspi n'est plus en stock, choisis-en un autre dans le ticket.`);
+      const e = Math.min(m.qty, Math.max(0, U.num(agLot ? agLot.qtyE : u.availE))), g = m.qty - e;
       if (e > 0) lines.push({ u, qty: e, price: m.price, src: 'event', lotId: m.lotId, det: m.det });
       if (g > 0) {
         lines.push({ u, qty: g, price: m.price, src: 'general', lotId: m.lotId, det: m.det });
         general.push(`<b>${U.esc(m.name)}</b> ${U.esc(u.label)} : ${e > 0 ? `${U.qty(e)} en événement + ` : ''}<b>${U.qty(g)} en stock général</b>`);
         if (g > U.num(u.availG)) warns.push(`<b>${U.esc(m.name)}</b> ${U.esc(u.label)} : stock général insuffisant (${U.qty(g)} à prendre, ${U.qty(u.availG)} dispo).`);
       }
-      if (Math.abs(u.price - m.price) > 0.004) warns.push(`<b>${U.esc(m.name)}</b> ${U.esc(u.label)} : prix modifié depuis (${U.eur(m.price)} dans le panier, ${U.eur(u.price)} aujourd'hui). Le prix du panier est conservé.`);
+      if (!m.gaspi && Math.abs(u.price - m.price) > 0.004) warns.push(`<b>${U.esc(m.name)}</b> ${U.esc(u.label)} : prix modifié depuis (${U.eur(m.price)} dans le panier, ${U.eur(u.price)} aujourd'hui). Le prix du panier est conservé.`);
       Clients.conflicts(rec.name, u).forEach(c => warns.push(`🐕 <b>${U.esc(m.name)}</b> : ${U.esc(c)}`));
     });
     if (!lines.length) { U.toast('Aucun produit à envoyer.', true); return; }

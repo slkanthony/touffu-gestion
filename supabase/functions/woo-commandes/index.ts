@@ -22,6 +22,10 @@
 //    et ses dates pour chaque article (une seule promo à la fois par article : la suivante part quand la précédente est terminée).
 //    Promo avec un label de pastille (« promo de la semaine ») : 3 métadonnées _touffu_promo_label / _pct / _until sur le produit parent,
 //    lues par le thème du site ; vidées quand la promo est annulée ou n'a plus de label.
+// 10) Anti-gaspi (2026-12-28, voir gaspi.ts) :
+//    POST { action: "gaspi-creer", ref, sku, qty, sale, dluo, fin } (admin) : duplique la fiche du site, n'y garde que la variante du SKU, stock = qty,
+//    prix promo, catégorie Anti-gaspi, puis publie. POST { action: "gaspi-retirer", ref, id } (admin) : met cette copie à la corbeille.
+//    Copie épuisée → corbeille dès l'arrivée de la commande ; épuisée ou date de retrait passée → corbeille au réveil de la nuit (celui des promos).
 // 9) Notifications du téléphone et de l'ordinateur (Web Push, 2026-12-15, voir notif.ts / push.ts et supabase_notifications_2026-12-15.sql) :
 //    une commande qui passe « payée » (ou « annulée ») prévient les appareils abonnés des comptes administrateur ;
 //    POST { action: "push-cle" | "push-abonner" | "push-desabonner" | "push-appareils" | "push-test" | "push-envoyer" } envoyé PAR L'APPLI
@@ -46,6 +50,7 @@ import { destinataires, messageAppli, messageCommande, TYPES, type Abonnement } 
 import { clePublique, envoyer } from "./push.ts";
 import { quand as quandTerminer, regles as reglesDiffere } from "./differe.ts";
 import { aujourdhui, ecritures, ecrituresPastilles, pastilleDuSite, pastilles, plan, produitsSuivis, type Pastille, type Promo, type Site } from "./promo.ts";
+import { aRetirer, bonneVariante, CATEGORIE, copiesCommandees, demande, estCategorie, fiche, finDe, prixStock, refDe, skuGaspi } from "./gaspi.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -536,12 +541,13 @@ async function promosCatalogue(req: Request) {
   if (typeof cats === "string") return json({ ok: false, error: cats }, 502);
   const prods = await toutes(api, "/products?status=publish");
   if (typeof prods === "string") return json({ ok: false, error: prods }, 502);
+  const normaux = prods.filter((p) => !refDe(p));   // les copies anti-gaspi ont déjà leur prix : jamais dans une autre promo
   // deno-lint-ignore no-explicit-any
   const items: any[] = [];
   // deno-lint-ignore no-explicit-any
   const base = (p: any) => ({ cats: (p.categories || []).map((c: any) => Number(c.id)), image: p.images?.[0]?.src || "" });
-  const variables = prods.filter((p) => p.type === "variable");
-  for (const p of prods) {
+  const variables = normaux.filter((p) => p.type === "variable");
+  for (const p of normaux) {
     if (p.type !== "simple") continue;
     items.push({ id: p.id, parent: 0, name: p.name, sku: p.sku || "", regular: num(p.regular_price), sale: p.sale_price || "",
       from: dateOf(p.date_on_sale_from), to: dateOf(p.date_on_sale_to), ...base(p) });
@@ -646,8 +652,132 @@ async function promosEnvoyer(req: Request, body: any) {
   }
   const res = { ok: true, today, poses: w.poser.length, effaces: w.effacer.length, pareil: w.pareil, absents: [...voulu.keys()].filter((id) => !site.has(id)).length, ecrits: ok,
     pastilles: { posees: wp.poser.length, effacees: wp.effacer.length, ecrites: pastillesOk }, erreurs };
-  if (reveil) console.log("promos (réveil)", JSON.stringify(res));
+  if (reveil) {
+    console.log("promos (réveil)", JSON.stringify(res));
+    try { await gaspiMenage(api, today); } catch (e) { console.error("anti-gaspi (réveil)", e); }
+  }
   return json(res);
+}
+
+// ---------- Anti-gaspi (2026-12-28, règles dans gaspi.ts) ----------
+// deno-lint-ignore no-explicit-any
+async function woo(api: Api, method: string, path: string, body?: unknown): Promise<any> {
+  const r = await fetch(api.base + path, { method, headers: { Authorization: api.auth, "Content-Type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error(`WooCommerce a répondu ${r.status}${d?.message ? " : " + String(d.message).replace(/<[^>]*>/g, "").slice(0, 160) : ""}`);
+  return d;
+}
+async function categorieGaspi(api: Api, creer: boolean): Promise<number> {
+  const cats = await toutes(api, "/products/categories?hide_empty=false");
+  if (typeof cats === "string") throw new Error(cats);
+  const c = cats.find(estCategorie);
+  if (c) return Number(c.id);
+  return creer ? Number((await woo(api, "POST", "/products/categories", { name: CATEGORIE, slug: "anti-gaspi" })).id) : 0;
+}
+// Stock restant d'une copie : celui du produit simple, ou la somme de ses variantes. null = pas géré / illisible.
+// deno-lint-ignore no-explicit-any
+async function stockCopie(api: Api, p: any): Promise<number | null> {
+  // deno-lint-ignore no-explicit-any
+  let rows: any[] = [p];
+  if (p.type === "variable") {
+    const v = await toutes(api, `/products/${p.id}/variations?status=any`);
+    if (typeof v === "string" || !v.length) return null;
+    rows = v;
+  }
+  if (rows.some((x) => x.manage_stock !== true || !Number.isFinite(Number(x.stock_quantity)))) return null;
+  return rows.reduce((a, x) => a + Math.max(0, Number(x.stock_quantity)), 0);
+}
+// Corbeille (jamais de suppression définitive : récupérable dans WordPress, et la commande garde son article)
+async function corbeille(api: Api, id: number) {
+  const r = await fetch(`${api.base}/products/${id}?force=false`, { method: "DELETE", headers: { Authorization: api.auth } });
+  if (!r.ok && r.status !== 404 && r.status !== 410) throw new Error(`WooCommerce a répondu ${r.status} (mise à la corbeille)`);
+}
+
+// deno-lint-ignore no-explicit-any
+async function gaspiCreer(req: Request, body: any) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const d = demande(body);
+  if (typeof d === "string") return json({ ok: false, error: d }, 400);
+  const agSku = skuGaspi(d.sku, d.ref);
+  // deno-lint-ignore no-explicit-any
+  const rep = (p: any, regular: number, deja = false) => json({ ok: true, deja, id: Number(p.id), sku: agSku, name: p.name || "", url: p.permalink || "", regular, sale: d.sale });
+  const found = await trouver(api, [d.sku, agSku]);
+  if (typeof found === "string") return json({ ok: false, error: found }, 502);
+  const deja = found.get(agSku);
+  if (deja) return rep(deja.type === "variation" ? await woo(api, "GET", `/products/${deja.parent_id}`) : deja, num(deja.regular_price), true);
+  const art = found.get(d.sku.toUpperCase());
+  if (!art) return json({ ok: false, error: `SKU ${d.sku} introuvable sur le site` }, 404);
+  const estVar = art.type === "variation" && Number(art.parent_id) > 0, srcId = estVar ? Number(art.parent_id) : Number(art.id);
+  const regular = num(art.regular_price);
+  if (!(regular > 0)) return json({ ok: false, error: "cet article n'a pas de prix normal sur le site" }, 409);
+  if (d.sale >= regular) return json({ ok: false, error: `le prix anti-gaspi doit être sous le prix normal du site (${regular.toFixed(2)} €)` }, 400);
+  let copie = 0;
+  try {
+    const source = await woo(api, "GET", `/products/${srcId}?context=edit`);   // context=edit : textes bruts, sans les codes du constructeur de pages exécutés
+    if (source.status !== "publish") return json({ ok: false, error: "ce produit n'est pas publié sur le site" }, 409);
+    if (!["simple", "variable"].includes(source.type) || (source.type === "variable") !== estVar) return json({ ok: false, error: `type de produit non géré (${source.type})` }, 409);
+    const catId = await categorieGaspi(api, true);
+    const dup = await woo(api, "POST", `/products/${srcId}/duplicate`, {});   // brouillon : invisible tant que tout n'est pas prêt
+    copie = Number(dup?.id) || 0;
+    if (!copie || copie === srcId) { copie = 0; throw new Error("la copie de la fiche a échoué"); }
+    if (estVar) {
+      const vs = await toutes(api, `/products/${copie}/variations?status=any`);
+      if (typeof vs === "string") throw new Error(vs);
+      const keep = bonneVariante(art, vs);
+      if (!keep) throw new Error("variante introuvable dans la copie");
+      const autres = vs.map((v) => Number(v.id)).filter((id) => id !== keep);
+      for (let i = 0; i < autres.length; i += 100) await woo(api, "POST", `/products/${copie}/variations/batch`, { delete: autres.slice(i, i + 100) });
+      await woo(api, "PUT", `/products/${copie}/variations/${keep}`, { ...prixStock(d, regular), status: "publish" });
+    }
+    const p = await woo(api, "PUT", `/products/${copie}`, { ...fiche(d, source, estVar ? art : null, regular, catId), ...(estVar ? {} : prixStock(d, regular)) });
+    console.log("anti-gaspi créé", copie, agSku, d.qty);
+    return rep(p, regular);
+  } catch (e) {
+    // Copie incomplète : effacée tout de suite (c'est la nôtre, jamais publiée)
+    if (copie) { try { await woo(api, "DELETE", `/products/${copie}?force=true`); } catch (x) { console.error("anti-gaspi : copie incomplète à supprimer", copie, x); } }
+    return json({ ok: false, error: String((e as Error)?.message || e) }, 502);
+  }
+}
+
+// deno-lint-ignore no-explicit-any
+async function gaspiRetirer(req: Request, body: any) {
+  if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  const id = Number(body?.id), ref = String(body?.ref || "");
+  if (!Number.isInteger(id) || id <= 0 || !ref) return json({ ok: false, error: "demande incomplète" }, 400);
+  const r = await fetch(`${api.base}/products/${id}`, { headers: { Authorization: api.auth } });
+  if (r.status === 404) return json({ ok: true, deja: true });
+  if (!r.ok) return json({ ok: false, error: `WooCommerce a répondu ${r.status}` }, 502);
+  const p = await r.json();
+  if (refDe(p) !== ref) return json({ ok: false, error: "ce produit n'est pas cette fiche anti-gaspi : rien n'a été supprimé" }, 409);
+  if (p.status === "trash") return json({ ok: true, deja: true });
+  await corbeille(api, id);
+  return json({ ok: true });
+}
+
+// Commande payée avec un article anti-gaspi : plus de stock sur la copie → corbeille, sans attendre que l'appli soit ouverte
+// deno-lint-ignore no-explicit-any
+async function gaspiCommande(o: any) {
+  const ids = copiesCommandees(o), api = wooApi();
+  if (!ids.length || !api) return;
+  for (const id of ids) {
+    const p = await woo(api, "GET", `/products/${id}`);
+    if (p.status === "publish" && aRetirer({ ref: refDe(p), fin: "", stock: await stockCopie(api, p) }, aujourdhui())) { await corbeille(api, id); console.log("anti-gaspi épuisé", id); }
+  }
+}
+
+async function gaspiMenage(api: Api, today: string) {
+  const cat = await categorieGaspi(api, false);
+  if (!cat) return;
+  const list = await toutes(api, `/products?category=${cat}&status=publish`);
+  if (typeof list === "string") throw new Error(list);
+  for (const p of list) {
+    if (!refDe(p)) continue;   // produit rangé à la main dans la catégorie : pas à nous
+    if (aRetirer({ ref: refDe(p), fin: finDe(p), stock: await stockCopie(api, p) }, today)) { await corbeille(api, Number(p.id)); console.log("anti-gaspi retiré", p.id); }
+  }
 }
 
 // ---------- Notifications (Web Push) ----------
@@ -747,6 +877,7 @@ Deno.serve(async (req) => {
       const sens = await storeWebhook(o);   // stock partagé : seulement au passage « payée » ou « annulée », une seule fois par commande
       if (sens) { try { await partager(o, sens); } catch (e) { console.error("stock partagé", o.id, e); } }
       if (sens) { try { await pushCommande(o, sens); } catch (e) { console.error("push commande", o.id, e); } }
+      if (sens === -1) { try { await gaspiCommande(o); } catch (e) { console.error("anti-gaspi", o.id, e); } }
       return json({ ok: true });
     }
     if (raw.startsWith("webhook_id=")) return json({ ok: true, ping: true });
@@ -762,6 +893,8 @@ Deno.serve(async (req) => {
     if (body.action === "origines") return await origines(req, body.depuis);
     if (body.action === "promos-catalogue") return await promosCatalogue(req);
     if (body.action === "promos-envoyer") return await promosEnvoyer(req, body);
+    if (body.action === "gaspi-creer") return await gaspiCreer(req, body);
+    if (body.action === "gaspi-retirer") return await gaspiRetirer(req, body);
     if (typeof body.action === "string" && body.action.startsWith("push-")) return await pushAction(req, body);
     return json({ ok: false, error: "requête non reconnue" }, 400);
   } catch (e) {

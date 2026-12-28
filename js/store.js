@@ -79,6 +79,7 @@ const Store = {
         inventoryRounds: {},    // tournée en cours par stock : { general: { start }, event: { start } }
         inventoryWoo: [],       // SKU comptés à l'inventaire, pas encore envoyés au site
         inventoryHistory: [],   // 30 derniers inventaires validés
+        gaspi: [],              // fiches anti-gaspi du site (gaspi.js, 2026-12-28)
         wooStockPending: [],    // SKU vendus en direct, à resynchroniser sur le site WooCommerce
         wooPushLog: []          // historique des envois de stock au site (80 derniers) : {at, src, by, sent, updated, unchanged, notFound, errors, err, up?, nf?} — voir Woo._logPush
       },

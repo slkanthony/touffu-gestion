@@ -328,7 +328,12 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 ### Promotions : carte de promo, puces de catégories, aperçu des prix (`js/promos.js`, `css/promos.css`, 2026-12-15)
 - **Carte de promo** (`.promo-card`) : pastille de remise caramel à gauche (`.promo-pct`, « −20 % », grise quand la promo est finie ou annulée), nom + badge d'état (En cours = ok, Programmée = warn, Terminée / Annulée = info), dates, catégories, bilan avec pastille `.delta`, actions empilées à droite (en ligne sur téléphone).
 - **Puces de catégories** (`.promo-chip`) : pilule de verre, pleine `--solid` quand elle est choisie ; regroupées dans des `details.promo-group` repliables (un groupe par catégorie mère du site).
-- **Aperçu des prix** : tableau `keep-table` (reste un tableau sur téléphone), produit en ligne de tête, variantes indentées, prix normal barré + prix promo en gras. Barre d'enregistrement collante en bas (`.promo-save`, verre `--glass-strong`).
+- **Aperçu des prix** : tableau `keep-table` (reste un tableau sur téléphone), produit en ligne de tête, variantes indentées, prix normal barré + prix promo dans un champ modifiable (`.promo-price`, bord caramel `.own` quand il est tapé à la main). Barre d'enregistrement collante en bas (`.promo-save`, verre `--glass-strong`).
+
+### Anti-gaspi : vendre quelques sachets d'un lot (`js/gaspi.js`, `css/promos.css`, 2026-12-28)
+- **Carte anti-gaspi** : même `.promo-card` que les promos, posée dans une section (`.gs-list`, verre `--glass-soft` sans ombre), avec une barre de vente `.gs-bar` (`--ok` sur `--well`) et le texte « 2 à vendre sur 3 » : la barre ne porte jamais seule l'information.
+- **Lots à date courte** : lignes `.gs-row` (produit, lot, DLUO, sachets libres, badge d'échéance, bouton « Promo »). Le même bouton est dans Stock → Péremptions.
+- **Fenêtre d'un lot** : sélecteur `U.seg` « Anti-gaspi (ce lot) / Promo sur la variante », remise et prix liés, résumé en direct `.gs-sum` (total, coût de revient). Un avertissement utile à la décision (autres lots touchés, sous le coût) reste **visible dans le résumé**, jamais replié dans le « i ».
 
 ### SKU introuvables sur le site (`js/woo.js`, `js/woo-commandes.js`, 2026-12-16)
 - **Encadré d'alerte** `.wooNf-alert` sous « Dernier envoi » (Synchro → Site) : verre `--glass-soft`, bord `--warn`, icône triangle + nombre de SKU, une phrase d'explication, bouton caramel « Voir et corriger » à droite (pleine largeur sur téléphone). Bord neutre et coche verte quand tous sont exclus.

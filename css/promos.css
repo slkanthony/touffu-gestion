@@ -75,3 +75,27 @@
   .promo-table td .muted { display: block; font-size: .74rem; }
   .promo-save > .muted { flex-basis: 100%; font-size: .8rem; }
 }
+
+/* ---------- Prix tapé à la main, anti-gaspi (2026-12-28) ---------- */
+.promo-table input.promo-price { width: 104px; text-align: right; font-weight: 700; padding: 6px 10px; }
+.promo-table input.promo-price.own { border-color: var(--caramel); }
+.gs-list .promo-card { box-shadow: none; background: var(--glass-soft); }
+.gs-bar { height: 8px; border-radius: 999px; background: var(--well); overflow: hidden; max-width: 320px; }
+.gs-bar i { display: block; height: 100%; border-radius: 999px; background: var(--ok); }
+.gs-rows { display: grid; }
+.gs-row { display: flex; gap: 12px; align-items: center; padding: 12px 2px; border-top: 1px solid var(--line); }
+.gs-row:first-child { border-top: 0; }
+.gs-main { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.gs-lot { margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.gs-help { margin: 12px 0; }
+.gs-grid { align-items: end; }
+.gs-sum { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--glass-soft); display: grid; gap: 4px; }
+.pm-acts { display: flex; flex-direction: column; gap: 6px; flex: none; }
+@media (max-width: 640px) {
+  .gs-row { flex-wrap: wrap; }
+  .gs-main { flex-basis: 100%; }
+  .gs-grid input, .gs-sum input, .promo-table input.promo-price { font-size: 16px; }
+  .promo-table input.promo-price { width: 88px; padding: 6px; }
+}
+.gs-grid{margin-top:14px}
+.promo-actions a.btn-ghost{text-decoration:none;justify-content:center}
