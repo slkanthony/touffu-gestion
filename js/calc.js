@@ -6,10 +6,16 @@
    Choix d'archi validés avec Antho :
    - PAGE DÉDIÉE et ISOLÉE (pas un onglet noyé ailleurs) : quand il
      ne l'ouvre pas, les valeurs ne bougent pas, aucun risque de
-     toucher au stock par erreur. Cette page ne modifie JAMAIS le
-     stock — c'est un outil de calcul en lecture seule. La seule
-     écriture possible est délibérée : enregistrer la référence
-     (bouton explicite).
+     toucher au stock par erreur. Le calcul lui-même n'écrit rien.
+     Deux écritures possibles, toujours sur un bouton explicite :
+     enregistrer la référence, et (Antho 2026-12-29) mettre la
+     quantité pesée en stock — sur UNE matière précise, jamais sur
+     une moyenne ou une largeur entière. Annulable (Journal).
+
+   - MÊME MODÈLE, AUTRE COULEUR (2026-12-29) : un article sans référence
+     reprend celle d'un autre article du même produit et de la même
+     largeur (« mousqueton 20mm » Argent → Laiton) : voir `itemRef`.
+     Sa propre référence, une fois enregistrée, passe devant.
 
    - RÉFÉRENCE SANGLE = PAR LARGEUR, PAS PAR COULEUR (demande explicite
      d'Antho) : le poids au mètre d'une sangle ne dépend que de sa
@@ -40,6 +46,8 @@ const Calc = {
   refWeight: 0,        // poids de référence (g)
   refQty: 0,           // quantité de référence (m ou pièces)
   measured: 0,         // poids mesuré (g)
+  stockId: '',         // matière qui recevra la quantité (référence partagée par largeur : la couleur est à choisir)
+  rollId: '',          // sangle : rouleau pesé ('' = nouveau rouleau)
 
   ratio() { return (this.refWeight > 0 && this.refQty > 0) ? this.refWeight / this.refQty : null; },
   result() { const r = this.ratio(); return r ? this.measured / r : null; },
@@ -69,6 +77,19 @@ const Calc = {
     const m = Store.state.materials.find(x => (x.kind || 'autre') === kind && (x.unit === 'm' || x.unit === 'piece'));
     if (m) return m.unit;
     return kind === 'bouclerie' ? 'piece' : 'm';
+  },
+
+  /* Unité réelle d'un article : une pièce saisie « en mètres » par erreur, alors que les autres variantes du produit sont à la pièce, compte en pièces (même règle que Stock.editMat). */
+  itemUnit(m) {
+    return !Store.isSangleKind(m.kind) && m.unit === 'm' && Store.state.materials.some(x => x.id !== m.id && (x.product || x.name) === (m.product || m.name) && x.unit === 'piece') ? 'piece' : m.unit;
+  },
+  _hasRef(m) { return U.num(m.refWeight) > 0 && U.num(m.refQty) > 0; },
+  /* Référence d'un article : la sienne, sinon celle d'un autre article du même produit et de la même largeur (`from`). */
+  itemRef(m) {
+    if (this._hasRef(m)) return { w: U.num(m.refWeight), q: U.num(m.refQty), from: null };
+    const k = x => (x.kind || 'autre') + '|' + (x.product || '') + '|' + this.matWidth(x) + '|' + this.itemUnit(x);
+    const o = m.product && this.matWidth(m) ? Store.state.materials.find(x => x.id !== m.id && this._hasRef(x) && k(x) === k(m)) : null;
+    return o ? { w: U.num(o.refWeight), q: U.num(o.refQty), from: o } : null;
   },
 
   /* Construit les entrées du sélecteur selon le mode de chaque catégorie
@@ -133,10 +154,10 @@ const Calc = {
       return { v: 'w:' + e.sk, l: `${ico} ${kl}${typePart} ${e.width}${tag}` };
     });
     const boucOpts = perItem.map(m => {
-      const rw = U.num(m.refWeight), rq = U.num(m.refQty);
-      const u = m.unit === 'piece' ? 'pièce' : 'm';
-      const tag = (rw > 0 && rq > 0) ? ` — ${U.qty(rw / rq)} g/${u}` : ' — (pas de réf.)';
-      const ico = m.unit === 'piece' ? '🔩' : '📏';
+      const ref = this.itemRef(m), unit = this.itemUnit(m);
+      const u = unit === 'piece' ? 'pièce' : 'm';
+      const tag = ref ? ` — ${U.qty(ref.w / ref.q)} g/${u}` : ' — (pas de réf.)';
+      const ico = unit === 'piece' ? '🔩' : '📏';
       return { v: 'm:' + m.id, l: `${ico} ${m.name || '—'}${tag}` };
     });
     const options = [{ v: '', l: '✏️ Référence manuelle (non enregistrée)' }].concat(widthOpts, boucOpts);
@@ -151,6 +172,7 @@ const Calc = {
     } else if (kind === 'mat') {
       savedName = '« ' + (Store.material(this.refSel.slice(2))?.name || '') + ' »';
     }
+    const matSel = kind === 'mat' ? Store.material(this.refSel.slice(2)) : null, refFrom = matSel ? (this.itemRef(matSel) || {}).from : null;
     const refQtyLbl = this.mode === 'pcs' ? '= nombre de pièces de référence' : '= longueur de référence (m)';
 
     App.mount(`
@@ -173,10 +195,12 @@ const Calc = {
             <div class="fg"><label>${refQtyLbl}</label><input id="calc_refq" type="number" step="0.01" min="0" value="${this.refQty || ''}" placeholder="${this.mode === 'pcs' ? 'ex: 50' : 'ex: 30'}" oninput="Calc.onRef('refQty',this.value)"></div>
           </div>
 
+          ${refFrom ? `<p class="muted" style="font-size:.85rem;margin:6px 0 0;">Référence reprise de « ${U.esc(refFrom.name || refFrom.variant)} » (même modèle, même largeur). Si celui-ci pèse un poids différent, saisis sa propre référence.</p>` : ''}
+
           <div class="calc-ratio">Ratio : <b id="calc_ratio">${this.ratio() ? U.qty(this.ratio()) : '—'}</b> g/${this.unitLabel()}</div>
 
           ${kind !== 'manual' ? `<button class="btn-cta btn-sm mt" onclick="Calc.saveRef()">💾 Enregistrer la référence pour ${U.esc(savedName)}</button>
-          <p class="muted help" style="font-size:.8rem;margin-top:6px;">${kind === 'width' ? 'Cette référence sera partagée par <b>toutes les couleurs</b> de cette largeur et de ce type (classique / Hexa).' : 'Cette référence sera enregistrée sur cet article.'} Seul ce bouton écrit quelque chose — le calcul ci-contre ne touche jamais au stock.</p>` : ''}
+          <p class="muted help" style="font-size:.8rem;margin-top:6px;">${kind === 'width' ? 'Cette référence sera partagée par <b>toutes les couleurs</b> de cette largeur et de ce type (classique / Hexa).' : 'Cette référence sera enregistrée sur cet article, et proposée aux autres couleurs du même modèle.'}</p>` : ''}
         </div>
 
         <div class="card">
@@ -189,6 +213,7 @@ const Calc = {
             <div class="calc-result-unit" id="calc_result_unit">${this.mode === 'pcs' ? 'pièces' : 'mètres'}</div>
             <div class="calc-result-sub muted" id="calc_result_sub">${this._resultSub()}</div>
           </div>
+          <div id="calc_stock">${this._stockHTML()}</div>
         </div>
       </div>
 
@@ -196,6 +221,7 @@ const Calc = {
         <ul class="muted help" data-help-anchor=".view-title h1" style="line-height:1.7;margin:0;padding-left:18px;">
           <li><b>Sangle</b> : choisis la <b>largeur</b> (les sangles <b>Hexa</b>, plus légères, ont leur propre référence, séparée des classiques). Pèse une longueur connue (ex : un rouleau neuf de 30 m), mets ce poids et 30 en référence, puis enregistre : la référence vaut pour toutes les couleurs de cette largeur et de ce type. Ensuite, pèse n'importe quel rouleau entamé → sa longueur restante.</li>
           <li><b>Bouclerie</b> : choisis l'article, pèse un nombre connu de pièces (ex : 50 mousquetons), mets ce poids et 50 en référence, enregistre. Ensuite, pèse un sachet → le nombre de pièces.</li>
+          <li><b>Mettre en stock</b> : une fois la quantité trouvée, « Remplacer le stock » met exactement ce que tu viens de compter ; « Ajouter » s'ajoute au stock déjà noté (deuxième sachet, par exemple). Le stock change seulement sur l'article affiché, et seulement quand tu cliques. Pour une sangle, choisis la couleur puis le rouleau pesé.</li>
           <li>Une fois enregistrée, la référence se recharge automatiquement à chaque fois — tu ne la ressaisis plus.</li>
           <li><b>Mode par catégorie</b> : dans <b>Paramètres → Référentiels → Accessoires</b>, tu choisis pour chaque catégorie de matière si sa référence est « partagée par largeur » (comme les sangles) ou « par article » (comme les boucleries).</li>
         </ul>
@@ -213,7 +239,66 @@ const Calc = {
     if (this.mode === 'pcs') return `valeur exacte : ${U.qty(Math.round(r * 10) / 10)} pièces (arrondi à l'entier)`;
     return `soit ${U.qty(Math.round(r * 100) / 100)} m`;
   },
+  /* ───── Mise en stock de la quantité pesée ───── */
+  /* Quantité à écrire : pièces entières, mètres au centimètre. */
+  stockQty() { const r = this.result(); return r > 0 ? (this.mode === 'pcs' ? Math.round(r) : Math.round(r * 100) / 100) : 0; },
+  /* Matières qui peuvent recevoir la quantité : l'article choisi, ou toutes les couleurs de la largeur choisie. */
+  stockTargets() {
+    if (this.refSel.startsWith('m:')) { const m = Store.material(this.refSel.slice(2)); return m ? [m] : []; }
+    if (!this.refSel.startsWith('w:')) return [];
+    const sk = this.refSel.slice(2);
+    return Store.state.materials.filter(m => (m.unit === 'm' || m.unit === 'piece') && (m.kind || 'autre') + '|' + this.strapType(m) + ' ' + this.matWidth(m) === sk)
+      .sort((a, b) => U.sortFr(a.name || '', b.name || ''));
+  },
+  stockTarget() { const t = this.stockTargets(); return t.length === 1 ? t[0] : t.find(m => m.id === this.stockId) || null; },
+  _stockHTML() {
+    const list = this.stockTargets(), m = this.stockTarget(), n = this.stockQty();
+    if (!list.length) return `<p class="muted" style="font-size:.85rem;margin:12px 0 0;">Pour mettre cette quantité en stock, choisis d'abord l'article à gauche.</p>`;
+    const pick = list.length > 1 ? `<div class="fg"><label>Matière pesée</label>${U.customSelect({ value: m ? m.id : '', options: [{ v: '', l: 'Choisir…' }].concat(list.map(x => ({ v: x.id, l: x.name || x.variant || '—' }))), onPick: 'Calc.pickStock' })}</div>` : '';
+    let body = '';
+    if (m && !(n > 0)) body = `<p class="muted" style="font-size:.85rem;margin:0;">${U.esc(m.name || '')} : ${U.qty(m.qty)} ${this.mode === 'pcs' ? '' : 'm '}en stock. Saisis le poids mesuré pour le mettre à jour.</p>`;
+    else if (m) {
+      const u = this.mode === 'pcs' ? (n > 1 ? 'pièces' : 'pièce') : 'm', cur = U.num(m.qty), sangle = Store.isSangleKind(m.kind);
+      if (sangle) {
+        const rolls = m.rolls || [], r = rolls.find(x => x.id === this.rollId);
+        body = `${rolls.length ? `<div class="fg"><label>Rouleau pesé</label>${U.customSelect({ value: r ? r.id : '', options: [{ v: '', l: '＋ Nouveau rouleau' }].concat(rolls.map(x => ({ v: x.id, l: `${x.label || 'Rouleau'} (${U.qty(x.qty)} m)` }))), onPick: 'Calc.pickRoll' })}</div>` : ''}
+          <p class="muted" style="font-size:.85rem;margin:0 0 8px;">${U.esc(m.name || '')} : ${U.qty(cur)} m en stock${rolls.length ? ` sur ${rolls.length} rouleau${rolls.length > 1 ? 'x' : ''}` : ''}.</p>
+          <button class="btn-cta btn-sm" onclick="Calc.toStock('${r ? 'set' : 'add'}')">${r ? `Corriger ce rouleau : ${U.qty(n)} m` : `Ajouter un rouleau de ${U.qty(n)} m`}</button>`;
+      } else {
+        body = `<p class="muted" style="font-size:.85rem;margin:0 0 8px;">${U.esc(m.name || '')} : ${U.qty(cur)} en stock.</p>
+          <div class="frow" style="gap:8px;"><button class="btn-cta btn-sm" onclick="Calc.toStock('set')">Remplacer le stock par ${U.qty(n)} ${u}</button>
+          ${cur > 0 ? `<button class="btn-ghost btn-sm" onclick="Calc.toStock('add')">Ajouter : ${U.qty(cur)} + ${U.qty(n)} = ${U.qty(Math.round((cur + n) * 100) / 100)}</button>` : ''}</div>`;
+      }
+    }
+    return `<h3 style="margin:16px 0 8px;">Mettre en stock</h3>${pick}${body}`;
+  },
+  _stockRefresh() { const e = document.getElementById('calc_stock'); if (e) e.innerHTML = this._stockHTML(); },
+  pickStock(id) { this.stockId = id; this.rollId = ''; this._stockRefresh(); },
+  pickRoll(id) { this.rollId = id; this._stockRefresh(); },
+  /* how : 'set' = la quantité pesée remplace le stock (ou le rouleau choisi) ; 'add' = elle s'ajoute (sangle : nouveau rouleau, noté entamé). */
+  toStock(how) {
+    const m = this.stockTarget(), n = this.stockQty();
+    if (!m || !(n > 0)) { U.toast('Choisis l\'article et saisis le poids mesuré.', true); return; }
+    const snap = Store.snapshot('materials', m), before = U.num(m.qty);
+    if (Store.isSangleKind(m.kind)) {
+      if (!Array.isArray(m.rolls)) m.rolls = [];
+      const r = how === 'set' ? m.rolls.find(x => x.id === this.rollId) : null;
+      if (how === 'set' && !r) { U.toast('Ce rouleau n\'existe plus.', true); this._stockRefresh(); return; }
+      if (r) { if (n < U.num(r.qty)) r.entame = true; r.qty = n; }
+      else m.rolls.push({ id: U.uid(), label: 'Rouleau ' + (m.rolls.length + 1), qty: n, entame: true });
+      m.qty = Math.round(m.rolls.reduce((a, x) => a + U.num(x.qty), 0) * 10000) / 10000;
+    } else {
+      m.unit = this.itemUnit(m);
+      m.qty = how === 'add' ? Math.round((before + n) * 100) / 100 : n;
+    }
+    const entry = Store.commitSnapshot(snap, 'stock', `Pesée — ${m.name || ''} : ${U.qty(before)} → ${U.qty(m.qty)}`);
+    Store.save('materials');
+    U.toast(`${m.name || 'Matière'} : ${U.qty(m.qty)} ${this.mode === 'pcs' ? 'pièce(s)' : 'm'} en stock.`, false, entry.id);
+    this.measured = 0; this.rollId = '';   // prêt pour la pesée suivante, sans risque d'ajouter deux fois
+    this.render();
+  },
   _refreshResult() {
+    this._stockRefresh();
     const rv = document.getElementById('calc_result'); if (rv) rv.textContent = this._resultBig();
     const rs = document.getElementById('calc_result_sub'); if (rs) rs.textContent = this._resultSub();
     const rt = document.getElementById('calc_ratio'); if (rt) rt.textContent = this.ratio() ? U.qty(this.ratio()) : '—';
@@ -225,7 +310,7 @@ const Calc = {
   setMode(mode) { this.mode = mode; this.render(); },
 
   pickRef(value) {
-    this.refSel = value;
+    this.refSel = value; this.stockId = ''; this.rollId = '';
     if (value.startsWith('w:')) {
       const sk = value.slice(2);
       const ref = (Store.state.settings.strapWeights || {})[sk] || {};
@@ -233,7 +318,7 @@ const Calc = {
       this.mode = this.sharedUnit(sk) === 'piece' ? 'pcs' : 'len';
     } else if (value.startsWith('m:')) {
       const m = Store.material(value.slice(2));
-      if (m) { this.refWeight = U.num(m.refWeight); this.refQty = U.num(m.refQty); this.mode = m.unit === 'piece' ? 'pcs' : 'len'; }
+      if (m) { const ref = this.itemRef(m) || {}; this.refWeight = U.num(ref.w); this.refQty = U.num(ref.q); this.mode = this.itemUnit(m) === 'piece' ? 'pcs' : 'len'; }
     }
     // manuel : on garde les valeurs courantes
     this.render();
