@@ -406,7 +406,7 @@ const WooCmd = {
     items.forEach(it => { it.price0 = U.num(it.price); it.price = Math.round(U.num(it.price) * f * 100) / 100; it.wooPanier = pid; delete it.locked; });
     // l'arrondi au centime peut laisser quelques centimes d'écart : corrigés sur une ligne de quantité 1 si possible
     const diff = Math.round((U.num(paid) - items.reduce((a, it) => a + it.price * U.num(it.qty), 0)) * 100) / 100;
-    const one = items.find(it => U.num(it.qty) === 1 && !it.free);   // jamais sur un cadeau : il reste à 0 €
+    const one = items.find(it => U.num(it.qty) === 1);
     if (f !== 1 && diff && one) one.price = Math.round((one.price + diff) * 100) / 100;
     return items;
   },
