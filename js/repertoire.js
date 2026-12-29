@@ -14,7 +14,7 @@ const Repertoire = {
     const t = this.tab || 'clients';
     const tabs = [];
     if (!App.isViewer) tabs.push(['clients', '👤 Clients']);
-    if (!App.isViewer && !App.isTeam) tabs.push(['partners', '🤝 Partenaires']);
+    if (!App.isViewer && !App.isTeam) tabs.push(['partners', '🤝 Partenaires & avoirs']);
     tabs.push(['events', '🎪 Événements']);
     return `<div class="card">${U.seg(tabs.map(([k, l]) => ({ l, on: t === k, js: `Repertoire.setTab('${k}')` })), { full: true, scroll: true, label: 'Répertoire' })}</div>`;
   },

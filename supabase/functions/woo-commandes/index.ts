@@ -31,6 +31,8 @@
 //    POST { action: "push-cle" | "push-abonner" | "push-desabonner" | "push-appareils" | "push-test" | "push-envoyer" } envoyé PAR L'APPLI
 //    (admin ou équipe connectés) : s'abonner sur cet appareil, voir / retirer ses appareils, recevoir un test,
 //    prévenir l'équipe (demande d'étiquettes, tâche confiée ou terminée).
+//    POST { action: "avoirs-synchro", ids? } (admin ou équipe) : recopie l'avoir des fiches client dans leur code du site (voir avoir.ts) ; refait tout seul
+//    à chaque commande qui utilise un de ces codes. POST { action: "avoirs-retirer", id, code } (admin) : éteint le code.
 // 4) POST { action: "terminer", id, maintenant? } envoyé PAR L'APPLI (admin) : passe la commande du site en « Terminée » (WooCommerce prévient le client par email).
 //    Hors des heures d'ouverture (settings.wooDiffere, 2026-12-16, voir differe.ts), la commande attend dans la table woo_a_terminer
 //    et le réveil (POST { action: "terminer-differes" }, jeton de promo_reveil, voir supabase_terminer_differe_2026-12-16.sql) la passe
@@ -51,6 +53,7 @@ import { clePublique, envoyer } from "./push.ts";
 import { quand as quandTerminer, regles as reglesDiffere } from "./differe.ts";
 import { aujourdhui, ecritures, ecrituresPastilles, pastilleDuSite, pastilles, plan, produitsSuivis, type Pastille, type Promo, type Site } from "./promo.ts";
 import { aRetirer, bonneVariante, CATEGORIE, copiesCommandees, demande, estCategorie, fiche, finDe, prixStock, refDe, skuGaspi } from "./gaspi.ts";
+import { cleCode, codeValide, detailCodes, META_AVOIR, pareil, refAvoir, restant, verdict, voulu, type Client as ClientAvoir, type Commande } from "./avoir.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -149,6 +152,7 @@ function slim(o: any) {
     shipping_lines: (o.shipping_lines || []).map((s: any) => ({ method: s.method_title || "", total: (Number(s.total) || 0) + (Number(s.total_tax) || 0) })),
     // deno-lint-ignore no-explicit-any
     coupons: (o.coupon_lines || []).map((c: any) => c.code).filter(Boolean),
+    coupons_det: detailCodes(o),   // montant de chaque code : distingue un avoir d'une réduction (2026-12-29)
     // deno-lint-ignore no-explicit-any
     items: (o.line_items || []).map((l: any) => ({
       name: l.name || "", sku: l.sku || "", qty: Number(l.quantity) || 0,
@@ -780,6 +784,61 @@ async function gaspiMenage(api: Api, today: string) {
   }
 }
 
+// ---------- Codes d'avoir (2026-12-29) ----------
+async function couponDe(api: Api, code: string) {
+  const l = await woo(api, "GET", `/coupons?code=${encodeURIComponent(code)}`);
+  // deno-lint-ignore no-explicit-any
+  return (Array.isArray(l) ? l : []).find((c: any) => cleCode(c?.code) === cleCode(code)) || null;
+}
+// ids : fiches à recopier ; codes : seulement celles dont le code est cité (webhook) ; rien : toutes
+async function poserAvoirs(api: Api, f: { ids?: string[]; codes?: string[] }) {
+  const { data: st, error } = await admin.from("app_state").select("data").eq("key", "clients").maybeSingle();
+  if (error) throw error;
+  const liste = ((Array.isArray(st?.data) ? st!.data : []) as ClientAvoir[]).filter((c) => c?.avoir?.code
+    && (!f.ids || f.ids.includes(c.id)) && (!f.codes || f.codes.includes(cleCode(c.avoir.code))));
+  if (!liste.length) return [];
+  const { data: rows, error: e2 } = await admin.from("woo_commandes").select("id,status,data").not("data->coupons_det", "is", null).order("id", { ascending: false }).limit(1000);
+  if (e2) throw e2;   // sans les commandes, le montant pourrait être trop haut : on n'écrit rien
+  const out: Record<string, unknown>[] = [];
+  for (const c of liste) {
+    const code = String(c.avoir!.code).trim();
+    try {
+      if (!codeValide(code)) { out.push({ id: c.id, state: "erreur", error: "code invalide" }); continue; }
+      const cp = await couponDe(api, code), v = verdict(cp, c);
+      if (v === "existe") { out.push({ id: c.id, state: v, amount: num(cp.amount) }); continue; }
+      if (v === "autre" || v === "type") { out.push({ id: c.id, state: v }); continue; }
+      const reste = restant(c, (rows || []) as Commande[]), want = voulu(c, reste, num(cp?.usage_count));
+      if (v === "creer") {
+        if (reste > 0) await woo(api, "POST", "/coupons", { code, ...want, description: "Avoir personnel, géré par Touffu Gestion", meta_data: [{ key: META_AVOIR, value: c.id }] });
+      } else if (!refAvoir(cp) || !pareil(cp, want)) await woo(api, "PUT", `/coupons/${cp.id}`, { ...want, meta_data: [{ key: META_AVOIR, value: c.id }] });
+      out.push({ id: c.id, state: reste > 0 ? "ok" : "vide", amount: reste });
+    } catch (e) { out.push({ id: c.id, state: "erreur", error: String((e as Error)?.message || e) }); }
+  }
+  return out;
+}
+// deno-lint-ignore no-explicit-any
+async function avoirsAction(req: Request, body: any) {
+  const role = await roleOf(req), retirer = body.action === "avoirs-retirer";
+  if (role !== "admin" && (retirer || role !== "team")) return json({ ok: false, error: "réservé à l'équipe connectée" }, 403);
+  const api = wooApi();
+  if (!api) return json({ ok: false, error: NO_API }, 400);
+  if (!retirer) return json({ ok: true, list: await poserAvoirs(api, { ids: Array.isArray(body.ids) ? body.ids.map(String).slice(0, 200) : undefined }) });
+  const id = String(body.id || ""), code = String(body.code || "");
+  if (!id || !codeValide(code)) return json({ ok: false, error: "demande incomplète" }, 400);
+  const cp = await couponDe(api, code);
+  if (!cp || refAvoir(cp) !== id) return json({ ok: true, deja: true });   // jamais posé par nous : rien à éteindre
+  await woo(api, "PUT", `/coupons/${cp.id}`, { ...voulu({ id }, 0, num(cp.usage_count)), email_restrictions: cp.email_restrictions || [] });
+  return json({ ok: true });
+}
+// Commande qui utilise un avoir (payée, annulée…) : le code est remis tout de suite avec ce qui reste, même si l'appli est fermée
+// deno-lint-ignore no-explicit-any
+async function avoirCommande(o: any) {
+  const codes = (detailCodes(o) || []).map((c) => cleCode(c.code)), api = wooApi();
+  if (!codes.length || !api) return;
+  const r = await poserAvoirs(api, { codes });
+  if (r.length) console.log("avoir", o.id, JSON.stringify(r));
+}
+
 // ---------- Notifications (Web Push) ----------
 const SUB_COLS = "endpoint,p256dh,auth,user_id,email,role,membre,appareil,prefs,created_at,last_ok";
 
@@ -878,6 +937,7 @@ Deno.serve(async (req) => {
       if (sens) { try { await partager(o, sens); } catch (e) { console.error("stock partagé", o.id, e); } }
       if (sens) { try { await pushCommande(o, sens); } catch (e) { console.error("push commande", o.id, e); } }
       if (sens === -1) { try { await gaspiCommande(o); } catch (e) { console.error("anti-gaspi", o.id, e); } }
+      try { await avoirCommande(o); } catch (e) { console.error("avoir", o.id, e); }
       return json({ ok: true });
     }
     if (raw.startsWith("webhook_id=")) return json({ ok: true, ping: true });
@@ -895,6 +955,7 @@ Deno.serve(async (req) => {
     if (body.action === "promos-envoyer") return await promosEnvoyer(req, body);
     if (body.action === "gaspi-creer") return await gaspiCreer(req, body);
     if (body.action === "gaspi-retirer") return await gaspiRetirer(req, body);
+    if (body.action === "avoirs-synchro" || body.action === "avoirs-retirer") return await avoirsAction(req, body);
     if (typeof body.action === "string" && body.action.startsWith("push-")) return await pushAction(req, body);
     return json({ ok: false, error: "requête non reconnue" }, 400);
   } catch (e) {

@@ -217,6 +217,17 @@ Quand un client commande, le bon lot est déjà choisi dans son panier ; il bais
 
 Prérequis (une fois) : Edge Function `woo-commandes` → colle `index.ts` et `promo.ts` à jour, ajoute **`gaspi.ts`** → *Deploy* (« Verify JWT » reste désactivé). Aucun SQL à lancer.
 
+## 7 octies. Avoirs et code personnel sur le site (2026-12-29)
+
+**Répertoire → Partenaires & avoirs**, trois parties : *Partenaires affiliés* (ceux qui gagnent un pourcentage), *Codes de réduction* (rien à reverser) et *Avoirs*.
+
+- **Avoir automatique** : relie le partenaire à sa fiche client, puis coche « Passer ses gains en avoir automatiquement ». Chaque vente validée avec son code augmente son avoir ; une vente annulée le reprend.
+- **Code sur le site** : *Avoirs → Créer un code*. Le code vaut toujours l'avoir de la fiche. Il est réservé à l'email de la personne, ne sert qu'une fois à la fois, puis revient tout seul avec le reste. Il ne couvre pas les frais de port. Si tu tapes le nom d'un code qui existe déjà, l'appli propose de le reprendre.
+- **Sur un événement** : une vente saisie dans Ventes avec le nom du client déduit déjà l'avoir. Pour une vente SumUp, clique « Avoir utilisé ».
+- **Commande du site payée avec l'avoir** : la fiche baisse toute seule. L'avoir compte comme un paiement, pas comme une réduction. Si la commande est annulée ou remboursée sur le site, il est rendu.
+
+Prérequis (une fois) : Edge Function `woo-commandes` avec `index.ts` à jour et **`avoir.ts`** (« Verify JWT » reste désactivé). Aucun SQL à lancer.
+
 ## 7 sexies. Notifications sur ton téléphone Android et ton PC (2026-12-15)
 
 Une alerte comme un SMS, **même appli fermée et téléphone en veille** :

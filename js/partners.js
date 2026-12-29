@@ -1,5 +1,5 @@
 /* ═══════════ Partenaires & codes de réduction (Antho 2026-10-16) ═══════════
-   settings.partners = [{ id, name, codes: [{ id, code, discPct, affPct }], paid: { 'AAAA-MM': { amount, ts } } }]
+   settings.partners = [{ id, name, codes: [{ id, code, discPct, affPct }], paid: { 'AAAA-MM': { amount, ts } }, autoAvoir }]
    - discPct : réduction accordée au client qui utilise le code (se remplit toute seule à la vente / dans Paniers) ;
    - affPct  : % reversé au partenaire sur la commande = articles APRÈS réduction, livraison exclue (0 = code sans affiliation) ;
    - paid    : reversements pointés « fait » par mois.
@@ -38,13 +38,44 @@ const Partners = {
   },
   active() { return this.list().length > 0; },   // colonnes « Reversements » des tableaux : seulement si des partenaires existent
 
+  /* ---------- avoir automatique (Antho 2026-12-29) ----------
+     p.autoAvoir + fiche client liée : ce qui est dû passe en avoir sans clic, à chaque vente validée ; une vente annulée ou corrigée reprend la différence.
+     On ajuste paid[mois] sur ce qui est dû (même écriture que « Passer en avoir »), donc rejouable : rien ne bouge si tout est déjà à jour.
+     Un mois pointé « reversé » en argent n'est jamais repris (on ne reprend que ce qui avait été mis en avoir). Renvoie true si quelque chose a changé. */
+  autoTick() {
+    const autos = this.list().filter(p => p.autoAvoir && this._client(p)); if (!autos.length) return false;
+    const idx = this._index(); let n = 0;
+    autos.forEach(p => {
+      const months = new Set(Object.keys(p.paid || {})); idx.forEach(e => { if (e.pid === p.id) months.add(e.month); });
+      [...months].sort().forEach(m => { if (this._toAvoir(p, m, idx.get(p.id + '|' + m))) n++; });
+    });
+    return n > 0;
+  },
+  /* Met l'avoir du mois au niveau de ce qui est dû. Renvoie l'écart appliqué (0 = rien à faire). */
+  _toAvoir(p, month, e) {
+    const c = this._client(p), cur = (p.paid || {})[month], due = Math.round((e ? e.due : 0) * 100) / 100, had = U.num(cur && cur.avoirAmt);
+    const delta = Math.round(Math.max(due - U.num(cur && cur.amount), -had) * 100) / 100;
+    if (!c || !delta) return 0;
+    Clients.adjustBalance(c.name, delta, `${delta > 0 ? 'Gain partenaire' : 'Vente annulée ou corrigée'} · ${p.name} · ${Compta.monthLabel(month)}`);
+    p.paid = p.paid || {};
+    p.paid[month] = { ...(cur || {}), amount: Math.round((U.num(cur && cur.amount) + delta) * 100) / 100, ts: Date.now(), clientId: c.id, avoirIds: [...((cur && cur.avoirIds) || []), c.balanceLog[0].id], avoirAmt: Math.round((had + delta) * 100) / 100 };
+    return delta;
+  },
+  setAuto(pid, on) {
+    const p = this.list().find(x => x.id === pid); if (!p) return;
+    if (on && !this._client(p)) { U.toast('Relie d\'abord ce partenaire à sa fiche client.', true); this._rerender(); return; }
+    p.autoAvoir = !!on; this._save();
+    if (on && this.autoTick()) Store.save('clients', 'settings');
+    this._rerender(); U.toast(on ? `Avoir automatique activé pour ${p.name}.` : `${p.name} : reversements à pointer à la main.`);
+  },
+
   /* ---------- gestion ---------- */
   _save() { Store.save('settings'); },
   _rerender() { if (App.current === 'repertoire' && Repertoire.tab === 'partners') Repertoire.render(); },
   addPartner() {
     const i = document.getElementById('pt_new'), name = ((i || {}).value || '').trim();
     if (!name) { U.toast('Indique le nom du partenaire.', true); return; }
-    this.list().push({ id: U.uid(), name, codes: [{ id: U.uid(), code: '', discPct: 5, affPct: 0 }], paid: {} });
+    this.list().push({ id: U.uid(), name, codes: [{ id: U.uid(), code: '', discPct: 5, affPct: this._part === 'codes' ? 0 : 5 }], paid: {}, ...(this._part === 'codes' ? {} : { aff: true }) });
     this._save(); this._rerender();
   },
   setName(pid, v) { const p = this.list().find(x => x.id === pid); if (!p) return; v = String(v || '').trim(); if (!v) { this._rerender(); return; } p.name = v; this._save(); this._rerender(); },
@@ -59,6 +90,8 @@ const Partners = {
     if (f === 'code') {
       v = String(v || '').trim();
       const dup = v && this.byCode(v);
+      const av = v && typeof Avoirs !== 'undefined' && Avoirs.byCode(v);
+      if (av) { U.toast(`« ${v} » est déjà le code d'avoir de ${av.name}.`, true); this._rerender(); return; }
       if (dup && dup.c.id !== cid) { U.toast(`Le code « ${v} » existe déjà (${dup.p.name}).`, true); this._rerender(); return; }
       c.code = v;
     } else c[f] = Math.min(100, Math.max(0, Math.round(U.num(v) * 100) / 100));
@@ -85,7 +118,7 @@ const Partners = {
   setClient(pid, name) {
     const p = this.list().find(x => x.id === pid); if (!p) return;
     name = String(name || '').trim();
-    if (!name) { delete p.clientId; this._save(); this._rerender(); return; }
+    if (!name) { delete p.clientId; delete p.autoAvoir; this._save(); this._rerender(); return; }
     Clients._sync();
     const c = Clients.find(name);
     if (!c) { U.toast('Client introuvable : choisis-le dans la liste (ou crée sa fiche dans Statistiques → Clients).', true); this._rerender(); return; }
@@ -97,10 +130,7 @@ const Partners = {
     const e = this._index().get(pid + '|' + month), cur = (p.paid || {})[month];
     const delta = Math.round(((e ? e.due : 0) - U.num(cur && cur.amount)) * 100) / 100;
     if (!(delta > 0.005)) { U.toast('Rien à ajouter : ce mois est déjà soldé.', true); return; }
-    Clients.adjustBalance(c.name, delta, `Reversement partenaire · ${p.name} · ${Compta.monthLabel(month)}`);
-    const id = c.balanceLog[0].id;
-    p.paid = p.paid || {};
-    p.paid[month] = { ...(cur || {}), amount: Math.round(((e ? e.due : 0)) * 100) / 100, ts: Date.now(), clientId: c.id, avoirIds: [...((cur && cur.avoirIds) || []), id], avoirAmt: Math.round((U.num(cur && cur.avoirAmt) + delta) * 100) / 100 };
+    this._toAvoir(p, month, e);
     this._save(); this._rerender();
     U.toast(`💶 ${U.eur(delta)} d'avoir ajouté sur la fiche de ${c.name}.`);
   },
@@ -119,8 +149,9 @@ const Partners = {
     if (Stats._charts.partners) { Stats._charts.partners.destroy(); delete Stats._charts.partners; }
     const now = new Date(), keys = [];
     for (let i = 11; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); keys.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); }
+    const affs = new Set(this.list().filter(p => this.isAff(p)).map(p => p.id));
     const n = {}, due = {}; keys.forEach(k => { n[k] = 0; due[k] = 0; });
-    this._index().forEach(e => { if (this._chartP && e.pid !== this._chartP) return; if (e.month in n) { n[e.month] += e.sales.length; due[e.month] += e.due; } });
+    this._index().forEach(e => { if (this._chartP ? e.pid !== this._chartP : !affs.has(e.pid) && !(e.due > 0)) return; if (e.month in n) { n[e.month] += e.sales.length; due[e.month] += e.due; } });
     const dark = Theme.get() === 'dark', tc = dark ? '#eee3d3' : '#1c2b33', C = U.CHART_COLORS;
     const ds = (label, data, color, yAxisID, extra) => ({ label, data, yAxisID, borderColor: color, backgroundColor: color, pointBackgroundColor: color, borderWidth: 3, pointRadius: 4, pointHoverRadius: 7, tension: .3, ...extra });
     Stats._charts.partners = new Chart(cv, {
@@ -178,15 +209,36 @@ const Partners = {
         <div class="fg" style="margin:0;max-width:300px;"><label title="Si ce partenaire est aussi un de tes clients : le reversement du mois pourra passer en avoir sur sa fiche">👤 Fiche client liée (option)</label><input data-clcombo autocomplete="off" value="${U.esc((this._client(p) || {}).name || '')}" placeholder="si c'est aussi un client…" onchange="Partners.setClient('${p.id}',this.value)"></div>
         <button class="btn-danger btn-sm fit" onclick="Partners.delPartner('${p.id}')">🗑 Supprimer</button></div>
       ${(p.codes || []).map(c => this._codeRow(p, c)).join('')}
+      ${this.isAff(p) && this._client(p) ? `<label class="opt-check pt-auto"><input type="checkbox" ${p.autoAvoir ? 'checked' : ''} onchange="Partners.setAuto('${p.id}',this.checked)"> <span>Passer ses gains en avoir automatiquement</span></label>` : ''}
       <button class="btn-ghost btn-sm fit" onclick="Partners.addCode('${p.id}')">＋ Ajouter un code</button></div>`;
+  },
+  /* Trois parties (Antho 2026-12-29) : ceux qui gagnent un % / les simples codes de réduction / les avoirs */
+  _part: 'aff',
+  setPart(v) { this._part = v; this._rerender(); },
+  isAff(p) { return !!(p.aff || p.autoAvoir || (p.codes || []).some(c => U.num(c.affPct) > 0)); },
+  _codesPart() {
+    const l = this.list().filter(p => !this.isAff(p)), use = {};
+    this._index().forEach(e => e.sales.forEach(x => { const u = use[e.pid] || (use[e.pid] = { n: 0, ca: 0, last: 0 }); u.n++; u.ca += x.base; u.last = Math.max(u.last, x.s.ts); }));
+    return `<div class="card"><h2>${U.icon('tag')} Codes de réduction ${U.info('Des codes qui font économiser le client, sans rien reverser à personne. Si tu mets un pourcentage dans « Reversé au partenaire », le code passe dans « Partenaires affiliés ».')}</h2>
+        <div class="frow" style="align-items:flex-end;gap:10px;flex-wrap:wrap;">
+          <div class="fg" style="max-width:280px;margin:0;"><label>Nouveau code</label><input id="pt_new" placeholder="à qui ou à quoi il sert" onkeydown="if(event.key==='Enter')Partners.addPartner()"></div>
+          <button class="btn-cta fit" onclick="Partners.addPartner()">＋ Créer</button></div>
+        ${l.length ? `<div class="table-wrap mt"><table class="pt-tbl"><thead><tr><th style="text-align:left;">Code</th><th class="num">Commandes</th><th class="num">Ventes</th><th style="text-align:left;">Dernière</th></tr></thead><tbody>${l.map(p => { const u = use[p.id]; return `<tr><td style="text-align:left;"><b>${U.esc((p.codes || []).map(c => c.code).filter(Boolean).join(', ') || '(sans code)')}</b><br><span class="muted">${U.esc(p.name)}</span></td><td class="num">${u ? u.n : 0}</td><td class="num sensitive">${u ? U.eur(u.ca) : '—'}</td><td style="text-align:left;">${u ? new Date(u.last).toLocaleDateString('fr-FR') : '—'}</td></tr>`; }).join('')}</tbody></table></div>` : ''}
+        ${l.map(p => this._partnerCard(p)).join('') || '<p class="muted mt">Aucun code de réduction simple.</p>'}</div>`;
   },
   render() {
     if (App.isViewer || App.isTeam) { App.mount('<div class="empty"><span class="big">🔒</span>Page réservée à l\'administrateur.</div>'); return; }
-    const idx = this._index(), entries = [...idx.values()];
+    const head = `<div class="view-title"><h1>Répertoire</h1><span class="sub">partenaires, codes &amp; avoirs</span></div>
+      ${Repertoire.tabBar()}
+      <div class="card">${U.seg([['aff', 'Partenaires affiliés'], ['codes', 'Codes de réduction'], ['avoirs', 'Avoirs']].map(([k, t]) => ({ l: t, on: this._part === k, js: `Partners.setPart('${k}')` })), { full: true, wrap: true, label: 'Partenaires, codes et avoirs' })}</div>`;
+    if (this._part === 'codes') { App.mount(head + this._codesPart()); return; }
+    if (this._part === 'avoirs') { App.mount(head + Avoirs.render()); return; }
+    const affIds = new Set(this.list().filter(p => this.isAff(p)).map(p => p.id));
+    const idx = this._index(), entries = [...idx.values()].filter(e => affIds.has(e.pid) || e.due > 0);
     const months = [...new Set(entries.map(e => e.month).concat([Compta.mk(Date.now())]))].sort().reverse();
     if (this._month !== 'all' && !months.includes(this._month)) this._month = months[0];
     const allM = this._month === 'all', codeF = this._ck(this._code);
-    const allCodes = this.list().flatMap(p => (p.codes || []).filter(c => c.code).map(c => ({ code: c.code, pname: p.name }))).sort((x, y) => U.sortFr(x.pname, y.pname) || U.sortFr(x.code, y.code));
+    const allCodes = this.list().filter(p => affIds.has(p.id)).flatMap(p => (p.codes || []).filter(c => c.code).map(c => ({ code: c.code, pname: p.name }))).sort((x, y) => U.sortFr(x.pname, y.pname) || U.sortFr(x.code, y.code));
     if (this._code && !allCodes.some(c => this._ck(c.code) === codeF)) this._code = '';
     // entrées affichées : le mois choisi (ou tous), limitées au code choisi
     const cur = entries.filter(e => allM || e.month === this._month).map(e => ({ ...e, sales: e.sales.filter(x => !codeF || this._ck(x.code) === codeF) })).filter(e => e.sales.length)
@@ -204,13 +256,12 @@ const Partners = {
       return `<div class="pt-card"><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;">
           <div><b>🤝 ${U.esc(e.name)}</b> <span class="muted">${allM ? '· ' + Compta.monthLabel(e.month) + ' ' : ''}· ${e.sales.length} commande${e.sales.length > 1 ? 's' : ''}</span></div>
           <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">${affil ? `<span class="pt-due sensitive">${U.eur(due)}</span>` : ''}${state}
-            ${act && this._client(p) && r.rest > 0.005 ? `<button class="btn-ghost btn-sm fit" title="Ajoute ${U.eur(r.rest)} d'avoir sur la fiche de ${U.esc(this._client(p).name)} (déduit de sa prochaine commande)" onclick="Partners.passAvoir('${e.pid}','${e.month}')">💶 Passer en avoir</button>` : ''}
-            ${act ? `<button class="${r.done && Math.abs(r.rest) < 0.005 ? 'btn-ghost' : 'btn-cta'} btn-sm fit" onclick="Partners.togglePaid('${e.pid}','${e.month}')">${r.done && Math.abs(r.rest) < 0.005 ? '↩ Décocher' : '✔ Marquer reversé'}</button>` : ''}</div></div>
+            ${act && p.autoAvoir ? '<span class="badge info">Automatique</span>' : ''}${act && !p.autoAvoir && this._client(p) && r.rest > 0.005 ? `<button class="btn-ghost btn-sm fit" title="Ajoute ${U.eur(r.rest)} d'avoir sur la fiche de ${U.esc(this._client(p).name)} (déduit de sa prochaine commande)" onclick="Partners.passAvoir('${e.pid}','${e.month}')">💶 Passer en avoir</button>` : ''}
+            ${act && !p.autoAvoir ? `<button class="${r.done && Math.abs(r.rest) < 0.005 ? 'btn-ghost' : 'btn-cta'} btn-sm fit" onclick="Partners.togglePaid('${e.pid}','${e.month}')">${r.done && Math.abs(r.rest) < 0.005 ? '↩ Décocher' : '✔ Marquer reversé'}</button>` : ''}</div></div>
         <div class="table-wrap mt"><table class="pt-tbl"><thead><tr><th style="text-align:left;">Date</th><th style="text-align:left;">Client · code</th><th class="num" title="Articles après réduction, livraison exclue : la base du reversement">Commande</th><th class="num">À reverser</th></tr></thead><tbody>${shown.map(x => `<tr class="pt-ord" title="Ouvrir la commande dans la fiche du client" onclick="Partners.goSale('${x.s.id}')"><td style="text-align:left;white-space:nowrap;">${new Date(x.s.ts).toLocaleDateString('fr-FR')}</td><td style="text-align:left;">${U.esc(Clients.show(x.s.customerName || '') || '—')}<br><span class="muted" style="font-size:.78rem;">${U.esc(x.code)}${x.pct ? ' · ' + U.qty(x.pct) + ' %' : ' · sans affiliation'}</span></td><td class="num sensitive">${U.eur(x.base)}</td><td class="num sensitive">${x.amt ? U.eur(x.amt) : '—'}</td></tr>`).join('')}</tbody></table></div></div>`;
     };
     App.mount(`
-      <div class="view-title"><h1>Répertoire</h1><span class="sub">partenaires &amp; codes</span></div>
-      ${Repertoire.tabBar()}
+      ${head}
       <div class="card"><h2>💶 Reversements ${U.info("Chaque commande faite avec le code d'un partenaire lui rapporte un pourcentage, calculé sur les articles APRÈS réduction (la livraison est exclue). Ex : panier 40 € −5 % = 38 € de produits ; à 5 % tu reverses 1,90 €. C'est une charge : elle baisse ton bénéfice net, mais pas tes cotisations URSSAF (calculées sur le chiffre d'affaires encaissé). Les ventes annulées ne comptent pas.")}</h2>
         <div class="frow" style="align-items:flex-end;gap:12px;flex-wrap:wrap;">
           <div class="fg" style="max-width:220px;margin:0;"><label>Mois</label><select onchange="Partners.setMonth(this.value)"><option value="all" ${allM ? 'selected' : ''}>Tous les mois</option>${months.map(m => `<option value="${m}" ${m === this._month ? 'selected' : ''}>${Compta.monthLabel(m)}</option>`).join('')}</select></div>
@@ -221,15 +272,15 @@ const Partners = {
         ${pending.length ? `<div class="mt"><div class="muted" style="font-size:.82rem;margin-bottom:4px;">Autres mois pas encore soldés</div><table class="pack-tbl"><tbody>${pending.map(e => `<tr style="cursor:pointer;" onclick="Partners.setMonth('${e.month}')"><td style="text-align:left;">${Compta.monthLabel(e.month)}</td><td style="text-align:left;">${U.esc(e.name)}</td><td class="num sensitive">${U.eur(this._rest(e).rest)}</td></tr>`).join('')}</tbody></table></div>` : ''}
       </div>
       <div class="card sensitive"><div class="chart-head" style="min-height:0;align-items:center;"><h2>📈 Évolution sur 12 mois</h2>
-          <div class="fg" style="margin:0;max-width:240px;"><label>Partenaire</label><select onchange="Partners.setChartP(this.value)"><option value="">Tous</option>${this.list().map(p => `<option value="${p.id}" ${p.id === this._chartP ? 'selected' : ''}>${U.esc(p.name)}</option>`).join('')}</select></div></div>
+          <div class="fg" style="margin:0;max-width:240px;"><label>Partenaire</label><select onchange="Partners.setChartP(this.value)"><option value="">Tous</option>${this.list().filter(p => affIds.has(p.id)).map(p => `<option value="${p.id}" ${p.id === this._chartP ? 'selected' : ''}>${U.esc(p.name)}</option>`).join('')}</select></div></div>
         <div style="position:relative;height:280px;"><canvas id="partnersChart"></canvas></div>
         <p class="muted help" style="margin:6px 0 0;font-size:.82rem;">Montant reversé aux partenaires (courbe pleine, axe de gauche) et nombre de commandes passées avec un code (pointillés, axe de droite).${entries.length ? '' : ' Pas encore de commande avec un code : la courbe reste à zéro, puis se remplira toute seule.'}</p>
       </div>
-      <div class="card"><h2>🤝 Mes partenaires &amp; codes ${U.info("Un partenaire peut avoir plusieurs codes. « Réduction client % » = ce que le client économise : elle se remplit toute seule quand tu tapes le code dans Paniers ou Ventes. « Reversé au partenaire % » = ce que TU lui reverses (laisse vide ou 0 pour un code de réduction sans affiliation). Le pourcentage est figé sur chaque vente au moment de la commande.")}</h2>
+      <div class="card"><h2>🤝 Mes partenaires affiliés ${U.info("Un partenaire peut avoir plusieurs codes. « Réduction client % » = ce que le client économise : elle se remplit toute seule quand tu tapes le code dans Paniers ou Ventes. « Reversé au partenaire % » = ce que TU lui reverses (laisse vide ou 0 pour un code de réduction sans affiliation). Le pourcentage est figé sur chaque vente au moment de la commande.")}</h2>
         <div class="frow" style="align-items:flex-end;gap:10px;flex-wrap:wrap;">
           <div class="fg" style="max-width:280px;margin:0;"><label>Nouveau partenaire</label><input id="pt_new" placeholder="nom du partenaire" onkeydown="if(event.key==='Enter')Partners.addPartner()"></div>
           <button class="btn-cta fit" onclick="Partners.addPartner()">＋ Créer</button></div>
-        ${this.list().map(p => this._partnerCard(p)).join('') || '<p class="muted mt">Aucun partenaire pour l\'instant.</p>'}
+        ${this.list().filter(p => this.isAff(p)).map(p => this._partnerCard(p)).join('') || '<p class="muted mt">Aucun partenaire pour l\'instant.</p>'}
       </div>`);
     this._draw();
   }
