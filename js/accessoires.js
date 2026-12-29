@@ -360,7 +360,7 @@ const Accessoires = {
     if (!fams.length) return '<p class="muted mb0">Aucune quincaillerie dans Stock → Matières premières : ajoute d\'abord tes mousquetons, boucles… pour pouvoir les mettre ici.</p>';
     const rows = (this._gmHw || []).map((h, i) => {
       const opt = (k, lbl, cur) => `<option value="${U.esc(k)}" ${k === cur ? 'selected' : ''}>${U.esc(lbl)}</option>`;
-      const famOpts = fams.map(f => opt(f.key, `${f.label}${f.bySize ? ' (toutes finitions)' : ''} — moy. ${U.eur(f.avgCost)}`, h.key)).join('');
+      const famOpts = fams.map(f => opt(f.key, `${f.label} — moy. ${U.eur(f.avgCost)}`, h.key)).join('');
       const matOpts = mats.map(m => opt('mat:' + m.id, `${m.name} — ${U.eur(this.matCost(m))}`, h.key)).join('');
       return `<div class="acc-hw-row"><div class="fg mb0"><select id="gm_hw_k_${i}" onchange="Accessoires.gmHwSet(${i},'key',this.value)"><option value="">— choisis la pièce —</option><optgroup label="Familles (coût moyen)">${famOpts}</optgroup><optgroup label="Une référence précise">${matOpts}</optgroup></select></div>
         <div class="fg mb0"><label>Qté</label><input type="number" step="1" min="0" value="${U.num(h.qty) || ''}" onchange="Accessoires.gmHwSet(${i},'qty',this.value)"></div>
@@ -373,7 +373,8 @@ const Accessoires = {
   gmHwAdd() {
     const { fams } = this._hwOptions(), w = this._normWidth(this._gmHwW || '');
     const used = new Set((this._gmHw || []).map(h => h.key));
-    const sug = fams.find(f => f.bySize && f.size === w && /mousqueton/i.test(f.label) && !used.has(f.key)) || fams.find(f => f.bySize && f.size === w && !used.has(f.key));
+    // d'abord le produit de cette largeur (« mousqueton 20mm », toutes ses couleurs), puis « tous modèles » qui mélange classique et sécurisé (prix différents)
+    const sug = fams.find(f => !f.bySize && /mousqueton/i.test(f.label) && !/s[ée]cu/i.test(f.label) && w && this._labelHasWidth(f.label, [w]) && !used.has(f.key)) || fams.find(f => f.bySize && f.size === w && /mousqueton/i.test(f.label) && !used.has(f.key)) || fams.find(f => f.bySize && f.size === w && !used.has(f.key));
     (this._gmHw = this._gmHw || []).push({ key: sug ? sug.key : '', qty: 1, n: 0 });
     this._gmHwDirty = true; this._gmHwRedraw();
   },
@@ -497,10 +498,9 @@ const Accessoires = {
         key = (m.kind || 'autre') + ':' + prod;
         label = prod;
       }
-      if (!groups[key]) groups[key] = { key, label, kind: m.kind, unit: m.unit, materials: [], totalCost: 0, totalCostHT: 0 };
+      if (!groups[key]) groups[key] = { key, label, kind: m.kind, unit: m.unit, materials: [] };
       groups[key].materials.push(m);
       if (!Store.isSangleKind(m.kind) && m.unit === 'piece') groups[key].unit = 'piece';   // quincaillerie : une seule fiche à la pièce suffit (une matière saisie « en m » par erreur ne fait pas passer le mousqueton pour de la sangle)
-      groups[key].totalCost += this.matCost(m); groups[key].totalCostHT += U.num(m.costUnit);
     }
     // Familles « type + taille » (Mousquetons 20mm = moyenne de TOUS les mousquetons 20mm, toutes finitions/produits confondus) pour les catégories à la pièce
     // hors sangles : proposées seulement quand la fiche accessoire a une largeur de sangle, et seulement si elles regroupent au moins 2 produits.
@@ -509,16 +509,25 @@ const Accessoires = {
       if (Store.isSangleKind(m.kind) || m.unit !== 'piece') continue;
       const size = this._sizeOf(m); if (!size) continue;
       const key = 'size:' + (m.kind || 'autre') + ':' + size;
-      (bySize[key] = bySize[key] || { key, label: (kindLabel[m.kind] || (m.kind ? this._optCap(String(m.kind).replace(/-/g, ' ')) : 'Matière')) + ' ' + size, kind: m.kind, unit: 'piece', size, bySize: true, materials: [], totalCost: 0, totalCostHT: 0, prods: new Set() });
-      const g = bySize[key]; g.materials.push(m); g.totalCost += this.matCost(m); g.totalCostHT += U.num(m.costUnit); g.prods.add(m.product || m.name);
+      (bySize[key] = bySize[key] || { key, label: (kindLabel[m.kind] || (m.kind ? this._optCap(String(m.kind).replace(/-/g, ' ')) : 'Matière')) + ' ' + size + ' (tous modèles)', kind: m.kind, unit: 'piece', size, bySize: true, materials: [], prods: new Set() });
+      const g = bySize[key]; g.materials.push(m); g.prods.add(m.product || m.name);
     }
     Object.values(bySize).forEach(g => { if (g.prods.size >= 2) groups[g.key] = g; });
-    return Object.values(groups).map(g => ({
-      ...g,
-      avgCost: g.totalCost / g.materials.length,
-      avgCostHT: g.totalCostHT / g.materials.length,
-      count: g.materials.length
-    })).sort((a, b) => U.sortFr(a.label, b.label));
+    // Moyenne des références qui ont UN PRIX : une couleur pas encore chiffrée (0 €) ne fait plus baisser le coût des fiches (Antho 2026-12-29). Moyenne simple, pas pondérée par le stock :
+    // le prix de vente ne doit pas bouger parce qu'une couleur se vide. min / max : écart entre couleurs, montré dans la nomenclature.
+    return Object.values(groups).map(g => {
+      const priced = g.materials.filter(m => U.num(m.costUnit) > 0), n = priced.length, costs = priced.map(m => this.matCost(m)), sum = l => l.reduce((t, x) => t + x, 0);
+      return { ...g, avgCost: n ? sum(costs) / n : 0, avgCostHT: n ? sum(priced.map(m => U.num(m.costUnit))) / n : 0, minCost: n ? Math.min(...costs) : 0, maxCost: n ? Math.max(...costs) : 0, noPrice: g.materials.length - n, count: g.materials.length };
+    }).sort((a, b) => U.sortFr(a.label, b.label));
+  },
+
+  /* Écart de prix entre les références d'une famille, et références sans prix : '' si rien à signaler. */
+  _famSpread(key) {
+    const f = this.families().find(x => x.key === key); if (!f) return '';
+    const out = [];
+    if (f.maxCost - f.minCost > 0.005) out.push(`De ${U.eur(f.minCost)} à ${U.eur(f.maxCost)} selon la référence ; la fiche compte la moyenne.`);
+    if (f.noPrice) out.push(`⚠ ${f.noPrice} référence(s) sans prix d'achat, non comptée(s) dans la moyenne.`);
+    return out.join(' ');
   },
 
   /* Taille d'une matière à la pièce, normalisée (« 20mm ») : la variante si c'est une largeur, sinon la largeur lue dans le nom du produit (« Mousqueton 20 mm »). */
@@ -1834,6 +1843,7 @@ const Accessoires = {
             : `🔗 Calculée d'après les longueurs de fabrication ci-dessous (${U.qty(t)} m)`)
           : '🔗 Renseigne les longueurs de fabrication ci-dessous : la quantité de sangle se calcule toute seule.';
       } else if (!picked && l.tpl) hint = '🧩 Ligne prévue par ton modèle : choisis la référence (sans référence, elle est ignorée à l\'enregistrement).';
+      if (!hint && l.familyKey) hint = this._famSpread(l.familyKey);
       const sec = l.secId ? (this._a.fabSections || []).find(s => s.id === l.secId) : null;
       if (sec) {
         const t = Math.round(this._secTotalCm(sec)) / 100;
@@ -2146,6 +2156,19 @@ const Accessoires = {
   },
   /* Coût de la sangle d'UNE pièce aux couleurs choisies (prix de chaque sangle, TVA d'achat comprise comme matCost) */
   _fabStrapCost(parts) { return (parts || []).reduce((t, p) => { const m = Store.material(p.selectedId); return t + (m ? this.matCost(m) * U.num(p.qty) : 0); }, 0); },
+  /* Coût RÉEL d'une pièce aux matières choisies dans « Fabriquer » (sangle par couleur + quincaillerie), le reste (temps, encre, port…) comme sur la fiche. */
+  _fabRealCost(src) {
+    const c = Pricing.accCost(src), noPrice = [];
+    const one = (m, q) => { if (!m) return 0; if (!(U.num(m.costUnit) > 0) && !noPrice.includes(m.name)) noPrice.push(m.name); return this.matCost(m) * U.num(q); };
+    const mat = (this._fp || []).reduce((t, p) => t + one(Store.material(p.selectedId), p.qty), 0) + (this._fabBom || []).reduce((t, b, i) => t + one(this._fabMat('b' + i), b.qty), 0);
+    return { cost: c.cost + (mat - c.matCost) * (1 + Pricing.portRate('matiere')), fiche: c.cost, noPrice };
+  },
+  _fabCostHTML() {
+    const r = this._fabRealCost(this._fabSrcAcc);
+    return `<div class="acc-fab-cost">Coût de la pièce avec ces matières : <b class="num sensitive">${U.eur(r.cost)}</b> <span class="muted">(fiche : <span class="sensitive">${U.eur(r.fiche)}</span> au coût moyen)</span>${r.noPrice.length ? `<div style="color:var(--alerte);">⚠ Sans prix d'achat, comptée à 0 € : ${r.noPrice.map(U.esc).join(', ')}</div>` : ''}</div>`;
+  },
+  _fabCostRefresh() { const e = document.getElementById('fab_cost'); if (e) e.innerHTML = this._fabCostHTML(); },
+  _fabMatPick(i, id) { this._fabBom[i].selectedId = id; this._fabRollsRefresh('b' + i, true); this._fabCostRefresh(); },
   /* Construit la fenêtre « Fabriquer » à partir d'une fiche (ou d'une copie aux longueurs calculées) : segments de sangle (`_fp`), sangle par couleur (`_fc`), autres matières (`_fabBom`). */
   _fabBuild(src) {
     this._fp = this._fabParts(src); this._fc = [];
@@ -2158,7 +2181,10 @@ const Accessoires = {
       if (l.familyKey) {
         const fam = this.families().find(f => f.key === l.familyKey);
         if (!fam) return { type: 'missing', label: l.familyKey, qty: l.qty };
-        const sorted = [...fam.materials].sort((x, y) => U.num(y.qty) - U.num(x.qty));
+        // famille aux largeurs mélangées : seulement les pièces qui vont sur la sangle de la fiche (ou sans largeur connue) ; aucune ne convient → toutes, pour ne pas bloquer
+        const ws = [src.mainWidth, ...(src.strapWidths || []), l.secW].filter(Boolean).map(w => this._normWidth(w));
+        const fits = fam.materials.filter(m => { const z = this._sizeOf(m); return !z || !ws.length || ws.includes(z); });
+        const sorted = [...(fits.length ? fits : fam.materials)].sort((x, y) => U.num(y.qty) - U.num(x.qty) || U.sortFr(x.name, y.name));
         return { type: 'family', fam, materials: sorted, qty: l.qty, selectedId: sorted[0]?.id || '', tag };
       }
       if (l.materialId) { return { type: 'direct', m: Store.material(l.materialId), qty: l.qty, tag }; }
@@ -2210,7 +2236,7 @@ const Accessoires = {
     h += `<div class="acc-fab-cost">Sangle aux couleurs choisies : <b class="num sensitive">${U.eur(this._fabStrapCost(P))}</b> par pièce <span class="muted">(fiche : ${U.eur(this._fpAvg || 0)} au coût moyen)</span></div></div>`;
     return h;
   },
-  _fabStrapRedraw() { this._fabCutsSync(); const w = document.getElementById('fab_strap_wrap'); if (w) w.innerHTML = this._fabStrapHTML(); },
+  _fabStrapRedraw() { this._fabCutsSync(); const w = document.getElementById('fab_strap_wrap'); if (w) w.innerHTML = this._fabStrapHTML(); this._fabCostRefresh(); },
   _fabPick(j, v) { const p = (this._fp || [])[j]; if (!p) return; p.selectedId = v; this._fabStrapRedraw(); },
   _fabAll(li, v) { if (!v) return; (this._fp || []).forEach(p => { if (p.li === li && p.materials.some(m => m.id === v)) p.selectedId = v; }); this._fabStrapRedraw(); },
   /* Autres matières (quincaillerie, filament, sangle hors longueurs…) : choix de la référence dans la famille, comme avant. */
@@ -2219,13 +2245,13 @@ const Accessoires = {
       if (b.type === 'family') {
         const unit = Store.matUnitLabel(b.fam.unit);
         const opts = b.materials.map(m =>
-          `<option value="${m.id}" ${m.id === b.selectedId ? 'selected' : ''}>${U.esc(m.name)} — stock : ${U.qty(m.qty)} ${unit}</option>`
+          `<option value="${m.id}" ${m.id === b.selectedId ? 'selected' : ''}>${U.esc(m.name)} — stock : ${U.qty(m.qty)} ${unit} · ${U.num(m.costUnit) > 0 ? U.eur(this.matCost(m)) : 'sans prix'}</option>`
         ).join('');
         return `<div class="card" style="padding:8px 12px;margin-bottom:6px;background:var(--th-bg);">
           ${b.tag ? `<div style="font-weight:700;font-size:.85rem;color:var(--caramel);margin-bottom:4px;">${U.esc(b.tag)}</div>` : ''}
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
             <b>${U.esc(b.fam.label)}</b><span class="muted">${U.qty(b.qty)} ${unit} par pièce</span></div>
-          <select id="fab_mat_${i}" style="width:100%;" onchange="Accessoires._fabBom[${i}].selectedId=this.value;Accessoires._fabRollsRefresh('b${i}',true)">${opts}</select>
+          <select id="fab_mat_${i}" style="width:100%;" onchange="Accessoires._fabMatPick(${i},this.value)">${opts}</select>
           <div id="fab_rolls_b${i}">${this._fabRollsHTML('b' + i)}</div>
         </div>`;
       }
@@ -2431,7 +2457,8 @@ const Accessoires = {
         ${srcRow}
         <h2 style="font-size:.95rem;margin-top:12px;">Matières à utiliser</h2>
         ${strapBox}
-        <div id="fab_bom_wrap" style="margin-top:8px;">${bomHTML || (this._fp.length ? '' : '<p class="muted">Aucune matière dans la nomenclature.</p>')}</div>`,
+        <div id="fab_bom_wrap" style="margin-top:8px;">${bomHTML || (this._fp.length ? '' : '<p class="muted">Aucune matière dans la nomenclature.</p>')}</div>
+        <div id="fab_cost">${this._fabCostHTML()}</div>`,
       onOk: () => {
         const n = U.numVal('fab_qty');
         if (n <= 0) return false;
@@ -2459,6 +2486,10 @@ const Accessoires = {
           } else { U.toast(`Famille introuvable : ${b.label}`, true); return false; }
           const rollId = this._fabRollTake('b' + i, m, need, usedRoll); if (rollId === false) return false;
           resolved.push({ m, need, rollId });
+        }
+        for (const { m } of resolved) {   // même matière sur deux lignes : c'est le TOTAL qui doit être en stock
+          const tot = resolved.reduce((t, r) => t + (r.m === m ? r.need : 0), 0);
+          if (U.num(m.qty) < tot - 1e-6) { U.toast(`Stock insuffisant : ${m.name} (${U.qty(m.qty)} restant, besoin de ${U.qty(tot)} au total)`, true); return false; }
         }
         const pool = U.val('fab_dest') === 'stockEvent' ? 'stockEvent' : 'stockGeneral';
         const [srcId, srcPool] = (U.val('fab_src') || '').split('|'), srcAcc = srcId ? Store.state.catalogA.find(x => x.id === srcId && x.manual) : null;

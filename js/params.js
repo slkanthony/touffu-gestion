@@ -665,8 +665,8 @@ const Params = {
   async delMaterialKind(value) {
     const S = Store.state.settings;
     if (!Array.isArray(S.materialKinds)) S.materialKinds = Store.materialKinds().slice();
-    const used = Store.state.materials.some(m => (m.kind || 'autre') === value);
-    if (used && !await U.confirm('Cette catégorie est utilisée par des matières. La supprimer quand même ? (les matières concernées gardent leur catégorie, mais elle n\'apparaîtra plus dans les listes tant qu\'aucune matière ne l\'utilise)')) return;
+    const used = Store.state.materials.filter(m => (m.kind || 'autre') === value).length;
+    if (used) { U.toast(`Catégorie utilisée par ${used} matière(s) : change d'abord leur type dans Stock → Matières premières.`, true); return; }
     S.materialKinds = S.materialKinds.filter(k => k.value !== value);
     if (S.calcRefMode) delete S.calcRefMode[value];
     Store.save('settings'); App.rerender();
