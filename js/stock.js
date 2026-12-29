@@ -4034,6 +4034,8 @@ Sans réglage : utilise le bouton « ▶ Ouvrir le suivant » (un clic = un lien
     const m = id ? Store.state.materials.find(x => x.id === id)
       : { id: U.uid(), product: presetProduct || '', size: ref?.size || '', ...(ref?.allSizes ? { allSizes: true } : {}), variant: '', name: '', kind: ref?.kind || 'sangle', unit: ref?.unit || 'm', sku: '', costUnit: tpl ? tpl.costUnit : '', ...(tpl && tpl.costTotal != null ? { costTotal: tpl.costTotal, costQtyPer: tpl.costQtyPer } : {}), qty: 0, low: tpl ? tpl.low : 0, costTax: ref ? ref.costTax : 'TTC', costVat: ref ? ref.costVat : 21 };
     this._matEditing = m;
+    // pièce saisie « en mètres » par erreur alors que les autres variantes du produit sont à la pièce : « pièce » est proposé
+    const mUnit = !Store.isSangleKind(m.kind) && m.unit === 'm' && Store.state.materials.some(x => x.id !== m.id && (x.product || x.name) === (m.product || m.name) && x.unit === 'piece') ? 'piece' : m.unit;
     const mTax = m.costTax === 'TTC' ? 'TTC' : 'HT', mTotal = m.costTotal != null ? U.num(m.costTotal) : U.num(m.costUnit), mQper = U.num(m.costQtyPer) || 1;
     U.modal({
       title: id ? 'Modifier la matière — ' + U.esc(m.product || m.name) : (tpl ? '📋 Dupliquer — ' + U.esc(presetProduct) : presetProduct ? '＋ ' + (Store.isSangleKind(m.kind) ? 'Taille' : 'Variante') + ' — ' + U.esc(presetProduct) : 'Nouvelle matière'), okLabel: 'Enregistrer',
@@ -4048,8 +4050,8 @@ Sans réglage : utilise le bouton « ▶ Ouvrir le suivant » (un clic = un lien
           ${Store.materialKinds().map(k => `<option value="${U.esc(k.value)}" ${m.kind === k.value ? 'selected' : ''}>${U.esc(k.label)}${Store.isSangleKind(k.value) ? ' (rouleaux)' : ''}</option>`).join('')}</select>
           <div id="m_kind_new_row" style="display:none;gap:6px;align-items:center;margin-top:6px;"><input id="m_kind_new" placeholder="Nom de la nouvelle catégorie" onkeydown="if(event.key==='Enter'){event.preventDefault();event.stopPropagation();Stock._addKindInline();}"><button type="button" class="btn-ghost btn-sm" style="white-space:nowrap;" onclick="Stock._addKindInline()">Ajouter</button></div></div>
         <div class="fg"><label>Unité ${U.info("Proposée automatiquement selon le type (mètre pour les sangles, pièce pour le reste) ; tu peux la changer si une matière sort de la règle.")}</label><select id="m_unit" onchange="Stock._calcMatUnit()">
-          <option value="m" ${m.unit === 'm' ? 'selected' : ''}>mètre</option>
-          <option value="piece" ${m.unit !== 'm' && m.unit !== 'g' ? 'selected' : ''}>pièce</option>
+          <option value="m" ${mUnit === 'm' ? 'selected' : ''}>mètre</option>
+          <option value="piece" ${mUnit !== 'm' && mUnit !== 'g' ? 'selected' : ''}>pièce</option>
           <option value="g" ${m.unit === 'g' ? 'selected' : ''}>gramme (filament)</option></select></div>
       </div>
       <div class="frow">
@@ -4057,7 +4059,7 @@ Sans réglage : utilise le bouton « ▶ Ouvrir le suivant » (un clic = un lien
         <div class="fg"><label>TVA d'achat (%)</label><input id="m_vat" type="number" step="0.1" value="${m.costVat ?? ''}" placeholder="${Store.state.settings.vatRate} (global)" oninput="Stock._calcMatUnit()"></div>
       </div>
       <div class="fg"><label>Prix d'achat (€, hors port) / quantité achetée ${U.info("Le prix payé, puis la quantité qu'il couvre : 34,74 € / 30 m (un rouleau), 11,80 € / 100 (un sachet de 100). L'appli en déduit le coût par unité, juste en dessous.")}</label><div class="cost-split-form"><input id="m_costTotal" type="number" step="0.01" value="${mTotal}" oninput="Stock._calcMatUnit()"><button type="button" id="m_tax" class="tax-tag" data-tax="${mTax}" title="Clique pour basculer HT ⇄ TTC" onclick="Stock._toggleMatTaxIn()">${mTax}</button><span class="cost-split-sep">/</span><input id="m_costQty" type="number" step="0.01" min="0.01" value="${mQper}" oninput="Stock._calcMatUnit()"></div></div>
-      <div class="fg"><label>Coût par unité</label><span id="m_costResult" style="display:block;padding:4px 0;font-weight:600;">${(() => { const sh = this.costShown(m.costUnit, this.matVat(m)); return U.eur(sh.v) + ' ' + sh.lab; })()} / ${m.unit === 'm' ? 'm' : m.unit === 'g' ? 'g' : 'pièce'}</span></div>
+      <div class="fg"><label>Coût par unité</label><span id="m_costResult" style="display:block;padding:4px 0;font-weight:600;">${(() => { const sh = this.costShown(m.costUnit, this.matVat(m)); return U.eur(sh.v) + ' ' + sh.lab; })()} / ${mUnit === 'm' ? 'm' : mUnit === 'g' ? 'g' : 'pièce'}</span></div>
       <div class="frow">
         <div class="fg" id="m_qty_fg" style="${Store.isSangleKind(m.kind) ? 'display:none;' : ''}"><label>Quantité en stock</label><input id="m_qty" type="number" step="0.01" value="${m.qty}"></div>
         <div class="fg"><label>Seuil d'alerte</label><input id="m_low" type="number" step="0.01" value="${m.low}"></div>

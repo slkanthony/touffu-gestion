@@ -956,7 +956,10 @@ const Store = {
      — référentiel {value,label} éditable en Paramètres. Fallback sur les 3 par défaut. */
   materialKinds() {
     const k = this.state.settings.materialKinds;
-    return ((Array.isArray(k) && k.length) ? k : [{ value: 'sangle', label: 'Sangle' }, { value: 'sangle-hexa', label: 'Sangle HEXA' }, { value: 'sangle-reflechissante', label: 'Sangle réfléchissante' }, { value: 'bouclerie', label: 'Bouclerie' }, { value: 'autre', label: 'Autre' }]).slice().sort((x, y) => U.sortFr(x.label, y.label));   // ordre alphabétique partout (règle d'Antho)
+    const known = ((Array.isArray(k) && k.length) ? k : [{ value: 'sangle', label: 'Sangle' }, { value: 'sangle-hexa', label: 'Sangle HEXA' }, { value: 'sangle-reflechissante', label: 'Sangle réfléchissante' }, { value: 'bouclerie', label: 'Bouclerie' }, { value: 'autre', label: 'Autre' }]).slice();
+    // une catégorie portée par des matières reste TOUJOURS proposée, même absente du référentiel : sinon « Modifier » une telle matière la rangeait sans prévenir dans « Autre » (2026-12-29)
+    (this.state.materials || []).forEach(m => { const v = m.kind; if (v && !known.some(x => x.value === v)) { const t = String(v).replace(/-/g, ' '); known.push({ value: v, label: t.charAt(0).toUpperCase() + t.slice(1) }); } });
+    return known.sort((x, y) => U.sortFr(x.label, y.label));   // ordre alphabétique partout (règle d'Antho)
   },
   /* Types de produit (occupation/mastication, éducation/friandises, + ajouts d'Antho
      type complément alimentaire…) — référentiel {value,label} éditable en Paramètres.
