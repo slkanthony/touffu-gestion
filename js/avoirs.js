@@ -86,7 +86,7 @@ const Avoirs = {
     if (!s || this._sent[c.id] !== this._sig(c)) return '<span class="badge info">Mise à jour…</span>';
     const again = `<button class="btn-ghost btn-sm fit" onclick="Avoirs.retry('${c.id}')">Réessayer</button>`;
     if (s.state === 'ok') return `<span class="badge ok" title="Montant du code sur le site">Site : ${U.eur(s.amount)}</span>`;
-    if (s.state === 'vide') return '<span class="badge info" title="Le code se réactive tout seul dès que l’avoir remonte">Site : code en pause</span>';
+    if (s.state === 'vide') return '<span class="badge info" title="Rien à dépenser pour l’instant : le code s’active tout seul sur le site au premier avoir">Code prêt, en attente d’un avoir</span>';
     if (s.state === 'existe') return `<span class="badge warn">Existe déjà sur le site (${U.eur(s.amount)})</span> <button class="btn-cta btn-sm fit" onclick="Avoirs.adopt('${c.id}')">Reprendre ce code</button>`;
     if (s.state === 'autre') return '<span class="badge warn">Code déjà pris par une autre fiche</span>';
     if (s.state === 'type') return '<span class="badge warn">Ce code est une réduction en % : choisis un autre nom</span>';
@@ -110,12 +110,20 @@ const Avoirs = {
     if (Partners.byCode(code)) return 'Ce code est déjà un code de réduction : l’avoir a besoin de son propre code.';
     const o = this.byCode(code); return o && o.id !== cid ? `Ce code est déjà celui de ${o.name}.` : '';
   },
+  /* Code préparé à l'avance (Antho 2026-12-29) : à 0 € rien n'est encore sur le site, le relais crée le code au premier avoir */
+  async prepare() {
+    const name = String((document.getElementById('av_pre') || {}).value || '').trim();
+    if (!name) { U.toast('Choisis un client.', true); return; }
+    let c = Clients.find(name);
+    if (!c) { if (!await U.confirm(`« ${name} » n'a pas encore de fiche client. La créer ?`, { okLabel: 'Créer la fiche' })) return; c = Clients.ensure(name); }
+    this.openCode(c.id);
+  },
   openCode(cid) {
     const c = this._c(cid); if (!c || !this._admin()) return;
     const has = !!(c.avoir && c.avoir.code);
     U.modal({
       title: `${U.icon('tag')} Code du site · ${U.esc(c.name)}`, okLabel: has ? 'Enregistrer' : 'Créer le code',
-      body: `<p class="muted mt-0">Le code vaut toujours l'avoir de la fiche (${U.eur(Math.max(0, this._r(c.balance)))} aujourd'hui). Il se met à jour tout seul et ne couvre pas les frais de port.</p>
+      body: `<p class="muted mt-0">Le code vaut toujours l'avoir de la fiche (${U.eur(Math.max(0, this._r(c.balance)))} aujourd'hui). ${this._r(c.balance) > 0 ? '' : 'Il s’activera tout seul sur le site au premier avoir. '}Il se met à jour tout seul et ne couvre pas les frais de port.</p>
         <div class="fg"><label>Code ${U.info('Si tu as déjà créé un code pour cette personne dans WooCommerce, tape son nom exact : l’appli te proposera de le reprendre.')}</label><input id="av_code" value="${U.esc(has ? c.avoir.code : this.suggest(c))}" autocomplete="off" style="text-transform:uppercase;"></div>
         <div class="fg"><label>Email de la personne</label><input id="av_mail" type="email" value="${U.esc(c.email || '')}" placeholder="l'email utilisé pour commander" autocomplete="off"></div>
         <p class="muted help">Avec un email, le code ne marche que pour lui. Sans email, toute personne qui connaît le code peut dépenser l'avoir.</p>
@@ -177,9 +185,10 @@ const Avoirs = {
   goClient(cid) { Clients._open[cid] = true; Clients._balOpen[cid] = true; Clients._q = ''; Repertoire.setTab('clients'); setTimeout(() => { const f = document.getElementById('clf_' + cid); if (f) f.scrollIntoView({ block: 'center' }); }, 80); },
 
   /* ---------- rendu ---------- */
-  list() { return Clients.list().filter(c => U.num(c.balance) > 0.005 || (c.avoir && c.avoir.code)).sort((a, b) => U.num(b.balance) - U.num(a.balance) || U.sortFr(a.name, b.name)); },
+  /* Ceux qui ont un avoir ou un code, + les partenaires affiliés reliés à une fiche (leur code peut être préparé avant le premier gain) */
+  list() { const aff = new Set(Partners.list().filter(p => p.clientId && Partners.isAff(p)).map(p => p.clientId)); return Clients.list().filter(c => U.num(c.balance) > 0.005 || (c.avoir && c.avoir.code) || aff.has(c.id)).sort((a, b) => U.num(b.balance) - U.num(a.balance) || U.sortFr(a.name, b.name)); },
   codeLine(c) {   // fiche client : le code du site sous le solde
-    if (!this._admin() || (!(U.num(c.balance) > 0) && !(c.avoir && c.avoir.code))) return '';
+    if (!this._admin()) return '';
     return `<div class="av-site mt">${c.avoir && c.avoir.code ? `Code du site : <span class="tag">${U.esc(c.avoir.code)}</span> ${this.stateBadge(c)}` : '<span class="muted">Pas de code sur le site.</span>'} <button class="btn-ghost btn-sm fit" onclick="Avoirs.openCode('${c.id}')">${c.avoir && c.avoir.code ? 'Modifier' : 'Créer un code'}</button></div>`;
   },
   render() {
@@ -194,6 +203,10 @@ const Avoirs = {
     return `<div class="card"><h2>${U.icon('euro')} Avoirs ${U.info('Ce que tu dois à tes clients et partenaires. Il se déduit tout seul d’une vente saisie avec leur nom ou d’une commande du site payée avec leur code. Pour un marché encaissé avec SumUp, clique « Avoir utilisé ».')}</h2>
         <div class="kpi good sensitive" style="max-width:260px;"><div class="v">${U.eur(tot)}</div><div class="l">Avoirs à dépenser</div></div>
         ${l.map(row).join('') || '<p class="muted mt">Personne n’a d’avoir pour l’instant.</p>'}</div>
+      <div class="card"><h2>${U.icon('tag')} Préparer un code à l'avance ${U.info('Pour une personne qui n’a pas encore d’avoir. Son code s’active tout seul sur le site dès son premier avoir, avec le bon montant.')}</h2>
+        <div class="frow" style="align-items:flex-end;gap:10px;flex-wrap:wrap;">
+          <div class="fg" style="max-width:280px;margin:0;"><label>Client</label><input id="av_pre" data-clcombo autocomplete="off" placeholder="client ou chien…"></div>
+          <button class="btn-cta fit" onclick="Avoirs.prepare()">Préparer son code</button></div></div>
       <div class="card"><h2>${U.icon('gift')} Donner un avoir</h2>
         <div class="frow" style="align-items:flex-end;gap:10px;flex-wrap:wrap;">
           <div class="fg" style="max-width:280px;margin:0;"><label>Client</label><input id="av_who" data-clcombo autocomplete="off" placeholder="client ou chien…"></div>

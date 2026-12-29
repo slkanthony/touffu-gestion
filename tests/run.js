@@ -2445,6 +2445,9 @@ async function t90() {
   eq('90f ticket : avoir de la commande, sans toucher au solde', run(`(() => { Ventes._woo = { avoir: 8.63 }; Ventes.customerName = 'Alizée P'; Ventes.balOn = false; const r = Ventes._balApplied(38); Ventes._woo = null; return [r, Ventes._balApplied(38)]; })()`), [8.63, 0]);
   eq('90g événement : montant déduit, jamais plus que l’avoir', run(`(() => { Repertoire = { render() {} }; U.toast = () => {}; U.closeModal = () => {}; return [Avoirs.use('c1', 10, ''), Avoirs.use('c1', '5', 'Marché'), __c.balance, __c.balanceLog[0].note]; })()`), [false, true, 3.63, 'Avoir utilisé — Marché']);
   eq('90h noms de code refusés', run(`[Avoirs._check('ZOOMIES', 'c1') !== '', Avoirs._check('a b', 'c1') !== '', Avoirs._check('AVOIR-ALIZEE', 'c2') !== '', Avoirs._check('AVOIR-ALIZEE', 'c1')]`), [true, true, true, '']);
+  run(`Store.state.clients.push({ id: 'c5', name: 'Léa', dogs: [], balance: 0, balanceLog: [], balMig: true, avoir: { code: 'AVOIR-LEA', since: 1 } }, { id: 'c6', name: 'Sans rien', dogs: [], balance: 0, balanceLog: [] })`);
+  eq('90m code préparé à 0 € : visible dans la liste', run(`Avoirs.list().map(c => c.id)`), ['c1', 'c5']);
+  eq('90m premier avoir : la fiche est à renvoyer au site', run(`(() => { const c = Clients.find('Léa'), a = Avoirs._sig(c); Clients.adjustBalance('Léa', 2, 'x'); return a !== Avoirs._sig(c); })()`), true);
   /* Relais */
   const c = { id: 'c1', email: 'A@x.fr', balance: 8.63, balanceLog: [{ amount: 8.63 }], avoir: { code: 'AVOIR-ALIZEE', since: Date.parse('2026-12-01') } };
   const o = (id, status, amount, date) => ({ id, status, data: { date: date || '2026-12-20T10:00:00Z', coupons_det: [{ code: 'avoir-alizee', amount }] } });
