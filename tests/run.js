@@ -986,9 +986,9 @@ eq('40 frais de carte (1,75 % de 20)', gj[0].frais_carte, 0.35, 0.0001);
 
 /* ══════════ 41. STOCK DE L'APPLI → SITE PAR SKU (2026-12-09) ══════════ */
 reset();
-run(`Store.state.stockM = []; Store.state.catalogA = [
-  { id: 'acc', name: 'Longe', category: 'Longe', sku: 'LONGE-5M', bom: [], stockGeneral: 3, stockEvent: 1 },
-  { id: 'acc2', name: 'Collier', category: 'Collier', sku: 'COL-1', bom: [], stockGeneral: 5, stockEvent: 0 }];
+run(`Store.state.catalogA = []; Store.state.stockM = [
+  { id: 'acc', name: 'Longe', meatType: 'Test', variants: [{ id: 'v', mode: 'piece', value: 1, sku: 'LONGE-5M', lots: [{ id: 'l', qtyGeneral: 3, qtyEvent: 1 }] }] },
+  { id: 'acc2', name: 'Collier', meatType: 'Test', variants: [{ id: 'v', mode: 'piece', value: 1, sku: 'COL-1', lots: [{ id: 'l', qtyGeneral: 5, qtyEvent: 0 }] }] }];
   Store.state.settings.wooExclude = ['COL-1'];`);
 /* Commande du site pas encore validée : 1 longe déjà retirée du stock du site → on ne la lui rend pas. Une commande annulée ne compte pas. */
 sandbox.__o3 = { id: 601, number: '2001', status: 'processing', billing: { first_name: 'Ana', last_name: 'B' }, shipping: {}, items: [{ name: 'Longe', sku: 'longe-5m', qty: 1, subtotal: 25, total: 25 }] };
@@ -1000,7 +1000,7 @@ run(`App.isViewer = false; Store.session = { user: {} }; Store.state.inventory.w
      Store.sb = { functions: { invoke: async (n, o) => { __sent = o.body; return { data: { ok: true, updated: ['LONGE-5M'], unchanged: [], notFound: [], errors: [] } }; } } };
      Woo.render = function () {};`);
 /* Retour d'événement avec un article « à traiter » (lot à confirmer) : déjà vendu, pas encore sorti du stock de l'appli → retiré aussi de ce qu'on envoie au site. */
-run(`Store.state.sales = [{ id: 'r1', source: 'event', items: [{ kind: 'A', pId: 'acc', vId: '', sku: 'LONGE-5M', qty: 2, deducted: false, todo: 'open', reason: 'multiLot' }] }]`);
+run(`Store.state.sales = [{ id: 'r1', source: 'event', items: [{ kind: 'M', pId: 'acc', vId: 'v', sku: 'LONGE-5M', qty: 2, deducted: false, todo: 'open', reason: 'multiLot' }] }]`);
 eq('41f article à traiter retiré du stock envoyé', run(`Woo.stockItems(['LONGE-5M'])`), [{ sku: 'LONGE-5M', stock: 1 }]);
 run(`Store.state.sales = []`);
 eq('41c après une vente : question par défaut', run(`Woo.stockMode()`), 'ask');
@@ -1029,9 +1029,9 @@ eq('41g vente directe de 3 unités : lots à mettre à jour aussi', run(`Store.s
 run(`Store.state.inventory.wooStockPending = []; delete Store.state.settings.wooStockMode; Store.state.baskets = [];
   Store.state.stockM.push({ id: 'seul', name: 'Oreille', variants: [{ id: 'o', mode: 'piece', value: 1, sku: 'ORE', lots: [{ id: 'o1', qtyGeneral: 4, qtyEvent: 0 }] }] });`);
 eq('41g commande d\'un produit sans stock partagé : rien de plus à envoyer', run(`Woo.trackSiteOrder([{ sku: 'ORE', qty: 1 }])`), []);
-run(`Store.state.stockM = []; Store.state.catalogA = [
-  { id: 'acc', name: 'Longe', category: 'Longe', sku: 'LONGE-5M', bom: [], stockGeneral: 3, stockEvent: 1 },
-  { id: 'acc2', name: 'Collier', category: 'Collier', sku: 'COL-1', bom: [], stockGeneral: 5, stockEvent: 0 }];
+run(`Store.state.catalogA = []; Store.state.stockM = [
+  { id: 'acc', name: 'Longe', meatType: 'Test', variants: [{ id: 'v', mode: 'piece', value: 1, sku: 'LONGE-5M', lots: [{ id: 'l', qtyGeneral: 3, qtyEvent: 1 }] }] },
+  { id: 'acc2', name: 'Collier', meatType: 'Test', variants: [{ id: 'v', mode: 'piece', value: 1, sku: 'COL-1', lots: [{ id: 'l', qtyGeneral: 5, qtyEvent: 0 }] }] }];
   Store.state.baskets = [WooCmd.toBasket(__o3).rec]; Store.state.inventory.wooStockPending = ['LONGE-5M', 'COL-1'];`);
 sandbox.__sent = null;
 async function t41() {
@@ -2189,7 +2189,7 @@ async function t76() {
   run(`(l => { l.qtyGeneral -= 3; l.qtyEvent += 3; })(Store.state.stockM[0].variants[0].lots[0]); Store.log('transfert', 'Transfert 3', null)`);
   eq('76a transfert général → événement : rien (le site reçoit le total)', await pend(), []);
   run(`Accessoires.setStockFini('a1', 'general', 4)`);
-  eq('76a accessoire corrigé', await pend(), ['LAI']);
+  eq('76a accessoire corrigé : jamais envoyé au site (fait à la commande)', await pend(), []);
   run(`Store.state.sales = [{ id: 's1', ts: Date.now(), source: 'general', channel: 'online', total: 5, items: [{ kind: 'M', pId: 'sp', vId: 'v1', name: 'Spratt', sku: 'SP100', qty: 1, price: 5 }], undoOps: [{ kind: 'M', pId: 'sp', vId: 'v1', lId: 'L1', field: 'qtyGeneral', qty: 1, lotMeta: {} }] }];
     Store.state.stockM[0].variants[0].lots[0].qtyGeneral -= 1; Store.log('vente', 'Sortie', { type: 'sale', data: { saleId: 's1' } })`);
   eq('76a commande du site validée : rien (le site a déjà déduit)', await pend(), []);
@@ -2199,11 +2199,11 @@ async function t76() {
   eq('76a inventaire : sa propre liste, pas celle-ci', await pend(), []);
   // SKU inconnu du site : reste dans la liste, mais ne compte pas dans le rappel ; compté à l'inventaire = annoncé aussi
   run(`Store.state.inventory.wooStockPending = ['SP100']; Store.state.inventory.inventoryWoo = ['LAI'];`);
-  eq('76a rappel : vendus / corrigés + comptés', run(`Woo.pendingItems().map(i => i.sku).sort()`), ['LAI', 'SP100']);
+  eq('76a rappel : vendus / corrigés + comptés', run(`Woo.pendingItems().map(i => i.sku).sort()`), ['SP100']);
   run(`Woo._logPush({}, 1, { updated: [], unchanged: [], notFound: ['SP100'], errors: [] }, '')`);
-  eq('76a SKU introuvable sur le site : plus annoncé', run(`Woo.pendingItems().map(i => i.sku)`), ['LAI']);
+  eq('76a SKU introuvable sur le site : plus annoncé', run(`Woo.pendingItems().map(i => i.sku)`), []);
   run(`Woo._logPush({}, 1, { updated: [], unchanged: ['SP100'], notFound: [], errors: [] }, '')`);
-  eq('76a SKU corrigé sur le site : de nouveau suivi', run(`[Store.state.inventory.wooNotFound, Woo.pendingItems().length]`), [[], 2]);
+  eq('76a SKU corrigé sur le site : de nouveau suivi', run(`[Store.state.inventory.wooNotFound, Woo.pendingItems().length]`), [[], 1]);
 
   /* Conditionner 6 × 100 g : 0,6 kg de vrac, 6 sachets à renseigner */
   run(`__f = { cd_n: 6, cd_var: 'v1' }; Stock.conditionner('sp', 'vk', 'LV'); __m.onOk()`);
@@ -2461,7 +2461,19 @@ async function t90() {
   eq('90l montant TTC de chaque code', A.detailCodes({ coupon_lines: [{ code: 'x', discount: '4.17', discount_tax: '0.83' }] }), [{ code: 'x', amount: 5 }]);
 }
 
-t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => t79()).catch(e => { ko++; fails.push('✗ 79 raccourcis : ' + (e && e.stack || e)); }).then(() => t80()).catch(e => { ko++; fails.push('✗ 80 mousquetons : ' + (e && e.stack || e)); }).then(() => t81()).catch(e => { ko++; fails.push('✗ 81 pesée : ' + (e && e.stack || e)); }).then(() => t76()).catch(e => { ko++; fails.push('✗ 76 liaisons : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => t67()).catch(e => { ko++; fails.push('✗ 67 suivi Boxtal du site : ' + (e && e.stack || e)); }).then(() => t90()).catch(e => { ko++; fails.push('✗ 90 avoirs : ' + (e && e.stack || e)); }).then(() => t78()).catch(e => { ko++; fails.push('✗ 78 anti-gaspi : ' + (e && e.stack || e)); }).then(() => {
+/* ══════════ 82. ACCESSOIRES FAITS À LA COMMANDE (Antho 2026-12-29) : aucun stock envoyé au site, retour SumUp reconnu par SKU ══════════
+   Longe : 20 min à 12 €/h = 4 € de coût, jamais de « manque » ni d'article à traiter. */
+async function t82() {
+  reset({ laborRate: 12 });
+  run(`__a = (id, name, sku) => ({ id, name, category: 'Longe', mainWidth: '20mm', sku, bom: [], laborMinutes: 20, coefficient: 2, stockGeneral: 0, stockEvent: 0 });
+    Store.state.stockM = []; Store.state.materials = []; Store.state.catalogA = [__a('c', 'Longe — 5m', 'LONGE-20MM-5M'), __a('s', 'Longe sécu — 5m', 'LONGE-20MM-SECU-5M')]; Store.state.sales = []; Store.state.baskets = [];`);
+  eq('82a rien à envoyer au site, même demandé ou avec une pièce finie', run(`(Store.state.catalogA[0].stockGeneral = 1, [Woo.stockItems(null), Woo.stockItems(['LONGE-20MM-SECU-5M']), Woo.lines().map(l => [l.sku, l.stock])])`), [[], [], [['LONGE-20MM-5M', null], ['LONGE-20MM-SECU-5M', null]]]);
+  eq('82b SumUp : classique et sécurisé reconnus chacun par leur SKU', run(`(x => ['LONGE-20MM-5M', 'LONGE-20MM-SECU-5M'].map(k => x[k].pId))(Ventes._skuIndex().idx)`), ['c', 's']);
+  run(`Store.state.catalogA[0].stockGeneral = 0; __s = { id: 'v', items: [], undoOps: [], total: 0 }; Ventes._deductSale(__s, [{ kind: 'A', pId: 's', vId: '', name: 'Longe sécu — 5m', label: 'Longe', sku: 'LONGE-20MM-SECU-5M', price: 27, qty: 1 }], 'event');`);
+  eq('82c vendue sans stock : dans le ticket, avec son coût, sans manque', run(`(i => [i.pId, i.price, Math.round(i.cost * 100) / 100, !!i.missing, i.todo || '', Store.state.catalogA[1].stockEvent])(__s.items[0])`), ['s', 27, 4, false, '', 0]);
+}
+
+t41().catch(e => { ko++; fails.push('✗ 41 envoi du stock : ' + (e && e.stack || e)); }).then(() => t79()).catch(e => { ko++; fails.push('✗ 79 raccourcis : ' + (e && e.stack || e)); }).then(() => t80()).catch(e => { ko++; fails.push('✗ 80 mousquetons : ' + (e && e.stack || e)); }).then(() => t81()).catch(e => { ko++; fails.push('✗ 81 pesée : ' + (e && e.stack || e)); }).then(() => t82()).catch(e => { ko++; fails.push('✗ 82 accessoires : ' + (e && e.stack || e)); }).then(() => t76()).catch(e => { ko++; fails.push('✗ 76 liaisons : ' + (e && e.stack || e)); }).then(() => twoDevices()).catch(e => { ko++; fails.push('✗ 6 deux appareils : ' + (e && e.stack || e)); }).then(() => t43()).catch(e => { ko++; fails.push('✗ 43 commandes du site : ' + (e && e.stack || e)); }).then(() => t44()).catch(e => { ko++; fails.push('✗ 44 inventaire : ' + (e && e.stack || e)); }).then(() => t45()).catch(e => { ko++; fails.push('✗ 45 équipe inventaire : ' + (e && e.stack || e)); }).then(() => t46()).catch(e => { ko++; fails.push('✗ 46 artisanat : ' + (e && e.stack || e)); }).then(() => t47()).catch(e => { ko++; fails.push('✗ 47 recette de famille : ' + (e && e.stack || e)); }).then(() => t48()).catch(e => { ko++; fails.push('✗ 48 couleurs par segment : ' + (e && e.stack || e)); }).then(() => t49()).catch(e => { ko++; fails.push('✗ 49 lot unique pré-rempli : ' + (e && e.stack || e)); }).then(() => t50()).catch(e => { ko++; fails.push('✗ 50 tri par statut : ' + (e && e.stack || e)); }).then(() => t51()).catch(e => { ko++; fails.push('✗ 51 stats revenus & dépenses : ' + (e && e.stack || e)); }).then(() => t52()).catch(e => { ko++; fails.push('✗ 52 stats périodes & envois : ' + (e && e.stack || e)); }).then(() => t54()).catch(e => { ko++; fails.push('✗ 54 synchro d\'une commande : ' + (e && e.stack || e)); }).then(() => t55()).catch(e => { ko++; fails.push('✗ 55 rapprochement : ' + (e && e.stack || e)); }).then(() => t56()).catch(e => { ko++; fails.push('✗ 56 stock partagé (relais) : ' + (e && e.stack || e)); }).then(() => t57()).catch(e => { ko++; fails.push('✗ 57 promotions : ' + (e && e.stack || e)); }).then(() => t58()).catch(e => { ko++; fails.push('✗ 58 notifications : ' + (e && e.stack || e)); }).then(() => t59()).catch(e => { ko++; fails.push('✗ 59 terminée en différé : ' + (e && e.stack || e)); }).then(() => t60()).catch(e => { ko++; fails.push('✗ 60 période du tableau de bord : ' + (e && e.stack || e)); }).then(() => t61()).catch(e => { ko++; fails.push('✗ 61 SKU introuvables : ' + (e && e.stack || e)); }).then(() => t62()).catch(e => { ko++; fails.push('✗ 62 fiche du chien : ' + (e && e.stack || e)); }).then(() => t67()).catch(e => { ko++; fails.push('✗ 67 suivi Boxtal du site : ' + (e && e.stack || e)); }).then(() => t90()).catch(e => { ko++; fails.push('✗ 90 avoirs : ' + (e && e.stack || e)); }).then(() => t78()).catch(e => { ko++; fails.push('✗ 78 anti-gaspi : ' + (e && e.stack || e)); }).then(() => {
   /* ---------- bilan ---------- */
   fails.forEach(f => console.log(f));
   console.log(`\n${ko ? '✗' : '✓'} ${ok} test(s) réussi(s), ${ko} en échec`);
