@@ -228,6 +228,10 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Liste des rendez-vous du jour à côté (ou dessous sur téléphone) en lignes avec icône en pastille ronde, titre en gras, méta en gris.
 - La sous-navigation de l'Agenda utilise `.seg` (voir §5).
 
+### Avoirs (`js/avoirs.js`, 2026-12-29)
+- Une personne = une ligne `.pt-card.av-row` : nom cliquable (ouvre la fiche), code du site en `.tag` + pastille d'état (`Avoirs.stateBadge`), montant `.pt-due`, puis « Avoir utilisé » (caramel) et « Créer / Modifier le code » (verre). Passe à la ligne sur téléphone.
+- Répertoire → Partenaires & avoirs : second `.seg` en trois parties sous la barre d'onglets.
+
 ### Suivi de colis
 - `WooCmd.trackCard(id)` dans un `[data-bx-card]` : dernière étape en badge, référence et lien du colis, puis frise verticale (`.bx-list`, étape en cours en vert). Version une ligne : `WooCmd.trackChip(id)` dans un `[data-bx-chip]`.
 

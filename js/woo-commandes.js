@@ -49,6 +49,7 @@ const WooCmd = {
         if (added.length) U.toast(`🌐 ${added.length} commande${added.length > 1 ? 's' : ''} du site reçue${added.length > 1 ? 's' : ''} (Paniers → Commandes du site).`);
         if (cancelled.length) setTimeout(() => U.toast(`🌐 ${cancelled.length} commande${cancelled.length > 1 ? 's' : ''} annulée${cancelled.length > 1 ? 's' : ''} sur le site : panier marqué « annulée ».`, true), added.length ? 2800 : 0);
       }
+      if (typeof Avoirs !== 'undefined') await Avoirs.fromSite();   // avoirs dépensés (ou rendus) par les commandes du site
       if (typeof Gaspi !== 'undefined') Gaspi.tick();   // anti-gaspi épuisé ou date passée : la fiche quitte le site
       if (this._touched.length && typeof Woo !== 'undefined' && Woo.trackSiteOrder) Woo.trackSiteOrder(this._touched);
     } catch (e) { this.lastErr = String(e && e.message || e); console.warn('WooCmd.sync', e); }
@@ -124,7 +125,8 @@ const WooCmd = {
     const fullName = (first + ' ' + last).trim() || String(b.email || '').trim() || 'Client site n° ' + (o.number || o.id);
     const client = this._client(fullName, o);
     const sub = (o.items || []).reduce((a, l) => a + U.num(l.subtotal || l.total), 0);
-    const reduction = sub > 0 && U.num(o.discount_total) > 0 ? Math.round(U.num(o.discount_total) / sub * 10000) / 100 : 0;
+    const avoir = typeof Avoirs !== 'undefined' ? Avoirs.ofOrder(o) : 0, disc = Math.max(0, U.num(o.discount_total) - avoir);   // l'avoir est un paiement, pas une réduction (2026-12-29)
+    const reduction = sub > 0 && disc > 0.005 ? Math.round(disc / sub * 10000) / 100 : 0;
     const shipLine = (o.shipping_lines || [])[0], pickup = shipLine && /retrait|click|collect|sur place/i.test(shipLine.method || '');
     const now = Date.now();
     const rec = {
@@ -132,7 +134,7 @@ const WooCmd = {
       label: 'Commande site n° ' + (o.number || o.id), note: '', validUntil: '', mode: pickup ? 'clickcollect' : 'livraison', balOn: false,
       items: [], budget: Math.round(sub * 100) / 100, livraison: Math.round(U.num(o.shipping_total) * 100) / 100, reduction, reductionCode: this._code(o.coupons),
       nbChiens: 1, dropped: [], qtyCap: {},
-      woo: { id: o.id, number: String(o.number || o.id), date: o.date || '', total: U.num(o.total), payment: o.payment || '', status: o.status || '', v: 2, ...this._detailOf(o) }
+      woo: { id: o.id, number: String(o.number || o.id), date: o.date || '', total: U.num(o.total), payment: o.payment || '', status: o.status || '', v: 2, ...(avoir ? { avoir } : {}), ...this._detailOf(o) }
     };
     this.applyLines(rec);
     const notes = [this._missingNote(rec), this._panierNote(rec)].filter(Boolean);
@@ -294,7 +296,7 @@ const WooCmd = {
   amounts(rec) {
     const w = rec.woo || {}, total = U.num(w.total) || U.num(rec.budget) + U.num(rec.livraison);
     const ship = w.ship != null ? U.num(w.ship) : U.num(rec.livraison);
-    return { total, ship, produits: Math.max(0, Math.round((total - ship) * 100) / 100) };
+    return { total, ship, produits: Math.max(0, Math.round((total - ship + U.num(w.avoir)) * 100) / 100) };
   },
   _missingNote(rec) {
     const m = this.missingLines(rec).map(i => rec.woo.lines[i]);
@@ -538,7 +540,7 @@ const WooCmd = {
 
   /* Code promo à reprendre sur la vente : celui d'un PARTENAIRE s'il y en a un (il déclenche le reversement), sinon les codes tels quels */
   _code(coupons) {
-    const list = (coupons || []).filter(Boolean);
+    const list = (coupons || []).filter(c => c && !(typeof Avoirs !== 'undefined' && Avoirs.byCode(c)));   // un code d'avoir n'est pas un code de réduction
     const part = typeof Partners !== 'undefined' ? list.find(c => Partners.byCode(c)) : null;
     return part || list.join(', ');
   },
@@ -627,9 +629,10 @@ const WooCmd = {
       <div class="table-wrap mt"><table><thead><tr><th class="num">Qté</th><th>Produit</th><th>SKU</th><th></th><th class="num">Total</th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">Aucun article transmis</td></tr>'}</tbody></table></div>
       <div style="text-align:right;margin-top:8px;line-height:1.7;">
         ${(() => {
-          const net = Math.round(lines.reduce((a, l) => a + U.num(l.total), 0) * 100) / 100, disc = U.num(w.discount), ship = U.num(w.ship ?? rec.livraison);
-          return `<div>Articles${disc > 0 ? ' (avant code)' : ''} : <b>${U.eur(Math.round((net + disc) * 100) / 100)}</b></div>
-        ${disc > 0 ? `<div>Code promo ${U.esc((w.coupons || []).join(', ') || rec.reductionCode || '')} : <b>−${U.eur(disc)}</b></div><div>Articles après code : <b>${U.eur(net)}</b></div>` : ''}
+          const net = Math.round(lines.reduce((a, l) => a + U.num(l.total), 0) * 100) / 100, av = U.num(w.avoir), disc = Math.max(0, Math.round((U.num(w.discount) - av) * 100) / 100), ship = U.num(w.ship ?? rec.livraison);
+          return `<div>Articles${disc > 0 ? ' (avant code)' : ''} : <b>${U.eur(Math.round((net + disc + av) * 100) / 100)}</b></div>
+        ${disc > 0 ? `<div>Code promo ${U.esc(this._code(w.coupons) || rec.reductionCode || '')} : <b>−${U.eur(disc)}</b></div><div>Articles après code : <b>${U.eur(net + av)}</b></div>` : ''}
+        ${av > 0 ? `<div>Avoir utilisé : <b>−${U.eur(av)}</b></div>` : ''}
         <div>Frais d'envoi : <b>${ship > 0 ? U.eur(ship) : 'offerts'}</b></div>`; })()}
         <div style="font-size:1.15rem;">Total payé (articles + frais d'envoi) : <b>${U.eur(U.num(w.total))}</b></div>
       </div>
@@ -903,6 +906,11 @@ const WooCmd = {
       }
     }
     if (!String(s.boxtalRef || '').trim() && typeof Ship !== 'undefined') { const bx = Ship.boxtalPick(o.boxtal || []); if (bx) { s.boxtalRef = bx; done.push('réf. Boxtal ' + bx); } }
+    const av = typeof Avoirs !== 'undefined' ? Avoirs.ofOrder(o) : 0;
+    if (av > 0 && !s.avoirWoo) {   // payée en partie avec un avoir : la fiche est tenue par la commande (Avoirs.reconcile), une déduction faite à la main est rendue
+      if (U.num(s.balanceApplied) > 0) Clients.adjustBalance(s.customerName, s.balanceApplied, 'Déduction reprise par la commande du site n° ' + (o.number || o.id));
+      s.balanceApplied = av; s.avoirWoo = true; done.push('avoir ' + U.eur(av));
+    }
     if (!String(s.discountCode || '').trim()) {
       const code = this._code(o.coupons);
       if (code) { s.discountCode = code; if (typeof Partners !== 'undefined') Partners.stamp(s); done.push('code ' + code); }

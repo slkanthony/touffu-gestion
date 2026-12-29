@@ -639,6 +639,7 @@ const Store = {
     }
     if (domains.includes('purchases') && window.App && !window.App.isTeam && !window.App.isViewer) setTimeout(() => { try { if (typeof Achats !== 'undefined') Achats.syncReceptions(); } catch (e) { console.error(e); } }, 0);   // toute modification d'achat : la copie « Réception » de l'équipe suit
     domains.forEach(d => this._dirty.add(d));
+    if (typeof Avoirs !== 'undefined') Avoirs.onSave(domains);   // avoirs : partenaires automatiques et codes du site (2026-12-29)
     if (typeof Moves !== 'undefined') Moves.onSave(domains);   // historique des mouvements de stock
     if (this.remote && this._dirty.has('journal') && this.isAdmin()) this._dirty.add('journalAdmin');
     if (this.remote && this.isAdmin() && typeof Visite !== 'undefined') Visite.keysFor(domains).forEach(k => this._dirty.add(k));   // la copie nettoyée du compte visite suit chaque enregistrement (voir visite.js)   // le coffre part avec le journal (voir _wire)

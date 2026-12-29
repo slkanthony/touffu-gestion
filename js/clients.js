@@ -98,11 +98,11 @@ const Clients = {
     log.forEach(l => { if (!l.id) l.id = U.uid(); });
     c.balanceLog = log; c.balance = Math.round(log.reduce((a, l) => a + U.num(l.amount), 0) * 100) / 100;
   },
-  adjustBalance(name, delta, note) {
+  adjustBalance(name, delta, note, extra) {   // extra : { woo: id } = ligne tenue par une commande du site (Avoirs.reconcile)
     delta = Math.round(U.num(delta) * 100) / 100; if (!delta) return;
     const c = this.ensure(name); if (!c) return;
     this._recalc(c);
-    c.balanceLog.unshift({ id: U.uid(), ts: Date.now(), amount: delta, note: note || '' }); this._recalc(c);
+    c.balanceLog.unshift({ id: U.uid(), ts: Date.now(), amount: delta, note: note || '', ...(extra || {}) }); this._recalc(c);
     Store.save('clients');
   },
   addBalEntry(cid) {
@@ -113,7 +113,7 @@ const Clients = {
   },
   editBalEntry(cid, eid, field, v) {
     if (this.ro()) return; const c = this.list().find(x => x.id === cid); if (!c) return;
-    const l = (c.balanceLog || []).find(x => x.id === eid); if (!l) return;
+    const l = (c.balanceLog || []).find(x => x.id === eid); if (!l || l.woo) return;
     if (field === 'amount') l.amount = Math.round(U.num(v) * 100) / 100; else l.note = String(v || '').trim();
     this._recalc(c); Store.save('clients'); Repertoire.render();
   },
@@ -130,7 +130,8 @@ const Clients = {
     return `<details class="fold mt" ${this._balOpen[c.id] ? 'open' : ''} ontoggle="Clients._balOpen['${c.id}']=this.open" style="border:1px solid ${col};border-left:5px solid ${col};border-radius:10px;${b ? `background:color-mix(in srgb, ${col} 10%, transparent);` : ''}"><summary style="padding:10px 14px;cursor:pointer;display:flex;gap:10px;align-items:center;flex-wrap:wrap;"><b>💶 Solde / avoir</b><span class="muted help">Positif = je lui dois (avoir : déduit automatiquement de sa prochaine commande). Négatif = il me doit (ajouté à sa prochaine commande). Le solde est la somme des lignes ci-dessous : tu peux modifier ou supprimer une ligne.</span><span style="${b ? `color:${col};font-weight:700;` : ''}">${sum}</span></summary>
       <div class="fold-body" style="padding:6px 14px 12px;">
       <div class="frow" style="align-items:flex-end;gap:8px;"><div class="fg" style="max-width:150px;"><label>Montant (€)</label><input id="cl_ba_${c.id}" type="number" step="0.01" placeholder="ex : 1,70 ou -3"></div><div class="fg"><label>Motif</label><input id="cl_bn_${c.id}" placeholder="ex : monnaie rendue en trop le 02/10"></div><button class="btn-cta btn-sm" style="flex:0 0 auto;" onclick="Clients.addBalEntry('${c.id}')">＋ Ajouter</button></div>
-      ${log.length ? `<table class="pack-tbl" style="margin-top:8px;"><tbody>${log.map(l => `<tr><td class="muted" style="white-space:nowrap;">${l.ts ? new Date(l.ts).toLocaleDateString('fr-FR') : '—'}</td><td style="width:110px;"><input type="number" step="0.01" value="${U.num(l.amount)}" onchange="Clients.editBalEntry('${c.id}','${l.id}','amount',this.value)"></td><td><input value="${U.esc(l.note || '')}" onchange="Clients.editBalEntry('${c.id}','${l.id}','note',this.value)"></td><td><button class="btn-icon" title="Supprimer cette ligne" onclick="Clients.delBalEntry('${c.id}','${l.id}')">🗑️</button></td></tr>`).join('')}</tbody></table>` : ''}
+      ${log.length ? `<table class="pack-tbl" style="margin-top:8px;"><tbody>${log.map(l => l.woo ? `<tr><td class="muted" style="white-space:nowrap;">${new Date(l.ts).toLocaleDateString('fr-FR')}</td><td class="num">${U.eur(l.amount)}</td><td>${U.esc(l.note || '')}</td><td></td></tr>` : `<tr><td class="muted" style="white-space:nowrap;">${l.ts ? new Date(l.ts).toLocaleDateString('fr-FR') : '—'}</td><td style="width:110px;"><input type="number" step="0.01" value="${U.num(l.amount)}" onchange="Clients.editBalEntry('${c.id}','${l.id}','amount',this.value)"></td><td><input value="${U.esc(l.note || '')}" onchange="Clients.editBalEntry('${c.id}','${l.id}','note',this.value)"></td><td><button class="btn-icon" title="Supprimer cette ligne" onclick="Clients.delBalEntry('${c.id}','${l.id}')">🗑️</button></td></tr>`).join('')}</tbody></table>` : ''}
+      ${typeof Avoirs !== 'undefined' ? Avoirs.codeLine(c) : ''}
     </div></details>`;
   },
   /* Réduction HABITUELLE d'un client (partenaire d'élevage…, Antho 2026-10-11) : c.discOn + c.discPct (%) + c.discCode (texte libre). Elle se remplit toute seule dans Paniers et Ventes quand on choisit ce client (modifiable par ticket). */
@@ -256,7 +257,8 @@ const Clients = {
   async remove(cid) {
     if (this.ro()) return;
     const c = this.list().find(x => x.id === cid); if (!c) return;
-    if (!await U.confirm(`Supprimer la fiche de « ${c.name} » et de ses chiens ? (Ses ventes restent, avec son nom.)`)) return;
+    if (!await U.confirm(`Supprimer la fiche de « ${c.name} » et de ses chiens ? (Ses ventes restent, avec son nom.)${U.num(c.balance) > 0 ? '\n\nSon avoir de ' + U.eur(c.balance) + ' sera perdu.' : ''}`)) return;
+    if (typeof Avoirs !== 'undefined' && !await Avoirs._off(c)) return;   // le code du site ne doit pas survivre à la fiche
     const snap = Store.snapshot('clients', c);
     Store.state.clients = this.list().filter(x => x.id !== cid);
     const entry = Store.commitSnapshot(snap, 'client', `Client supprimé — ${c.name}`);

@@ -462,7 +462,7 @@ const Ventes = {
     this.source = lines.some(l => l.src === 'event') ? 'event' : 'general'; this.kind = 'M';
     this.cart = lines.map(({ u, qty, price, src, lotId, det }) => { const lot = lotId && !u.vLots ? (u.lots || []).find(l => l.id === lotId && this.lotQtyS(l, src) > 0) : null; return ({ key: u.key, kind: u.kind || 'M', pId: u.pId, vId: u.vId, lotId: lot ? lot.id : '', lotLabel: lot ? (lot.lotNumber || 'sans n°') + (lot.dluo ? ' · ' + U.frDate(lot.dluo) : '') : (u.vLots ? 'pris sur la variante principale' : ''), name: u.name, label: u.label, sku: u.sku, price, qty, src, needLot: u.kind !== 'A' && !u.vLots, ...(u.vLots ? { vLots: u.vLots } : {}), ...(det && det.length ? { det } : {}) }); });
     this._basketOthers = rec.others || []; this._fromComposer = !!rec.fromComposer;
-    this._woo = rec.woo && !rec.woo.cancelled ? { id: rec.woo.id, number: rec.woo.number, boxtal: rec.woo.boxtal || [], ship: U.num(rec.livraison), delivery: rec.mode === 'clickcollect' ? 'clickcollect' : 'livraison',
+    this._woo = rec.woo && !rec.woo.cancelled ? { id: rec.woo.id, number: rec.woo.number, boxtal: rec.woo.boxtal || [], avoir: U.num(rec.woo.avoir), ship: U.num(rec.livraison), delivery: rec.mode === 'clickcollect' ? 'clickcollect' : 'livraison',
       pay: /virement|bacs|transfer/i.test(rec.woo.payment || '') ? 'virement' : /esp[eè]ces|cash|cod/i.test(rec.woo.payment || '') ? 'cash' : 'stripe' } : null;   // commande du site (2026-12-09) : port réellement payé + n° de commande
     this.customerName = rec.name; this._basketId = rec.id; this._pro = rec.kind === 'pro'; this.balOn = rec.balOn !== false; this._devisNo = Devis.no(rec.dv);
     const rp = U.num(rec.reduction); this.discOn = rp > 0; if (rp > 0) this.discPct = rp; this.discCode = rec.reductionCode || ''; this._discAuto = false; this._discFor = Clients.key(rec.name);   // réduction (+ code) du panier → réduction du ticket
@@ -532,6 +532,7 @@ const Ventes = {
     this.render();
   },
   _balApplied(total) {   // > 0 : avoir déduit ; < 0 : dette réglée (ajoutée au ticket)
+    if (this._woo && U.num(this._woo.avoir) > 0) return U.num(this._woo.avoir);   // avoir déjà utilisé sur le site : montant de la commande
     const b = Clients.balanceOf(this.customerName);
     if (!this.balOn || !b) return 0;
     return b > 0 ? Math.round(Math.min(b, Math.max(0, total)) * 100) / 100 : b;
@@ -558,7 +559,7 @@ const Ventes = {
       <div class="fg mt" style="max-width:420px;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" ${this.discOn ? 'checked' : ''} onchange="Ventes.discOn=this.checked;Ventes.render()"> 🏷️ Réduction sur la commande (client partenaire…)</label>
         ${this.discOn ? `<div class="frow" style="align-items:center;gap:6px;margin-top:6px;"><input id="v_disc" type="number" step="0.5" min="0" max="100" value="${U.esc(String(this.discPct))}" style="width:90px;" onchange="Ventes.discPct=U.num(this.value);Ventes.render()"> <span>% sur tout le ticket</span><input id="v_disc_code" type="text" value="${U.esc(this.discCode || '')}" placeholder="code (option)" data-clcombo="codes" autocomplete="off" style="width:170px;" onchange="Ventes.setDiscCode(this.value)" title="Code utilisé (information : gardé dans l'historique de la vente)"></div>` : `<div class="frow" style="margin-top:6px;"><input id="v_disc_code" type="text" value="${U.esc(this.discCode || '')}" placeholder="🏷️ code partenaire / réduction…" data-clcombo="codes" autocomplete="off" style="width:240px;" onchange="Ventes.setDiscCode(this.value)" title="Un code de partenaire applique tout seul sa réduction"></div>`}</div>
       <div class="fg mt" style="max-width:320px;"><label>Client (optionnel)</label>${U.autocomplete({ id: 'v_customer', value: this.customerName || '', placeholder: 'nom du client…', options: this.custOpen ? this._custSuggestions() : [], open: this.custOpen, onInput: 'Ventes.setCust', onPick: 'Ventes.pickCust', onClose: 'Ventes.closeCustMenu' })}</div>
-      ${bal ? `<label class="mt" style="display:flex;align-items:center;gap:8px;cursor:pointer;max-width:420px;padding:8px 10px;border:1px solid var(--caramel);border-radius:8px;"><input type="checkbox" ${this.balOn ? 'checked' : ''} onchange="Ventes.balOn=this.checked;Ventes.render()"> 💶 ${bal > 0 ? 'Déduire l\'avoir de ' + U.eur(bal) : 'Ajouter le solde dû de ' + U.eur(-bal)}</label>` : ''}
+      ${bal && !(this._woo && this._woo.avoir) ? `<label class="mt" style="display:flex;align-items:center;gap:8px;cursor:pointer;max-width:420px;padding:8px 10px;border:1px solid var(--caramel);border-radius:8px;"><input type="checkbox" ${this.balOn ? 'checked' : ''} onchange="Ventes.balOn=this.checked;Ventes.render()"> 💶 ${bal > 0 ? 'Déduire l\'avoir de ' + U.eur(bal) : 'Ajouter le solde dû de ' + U.eur(-bal)}</label>` : ''}
       ${(() => { const co = this._thanksConso(); return co ? `<label class="mt" style="display:flex;align-items:center;gap:8px;cursor:pointer;max-width:420px;padding:8px 10px;border:1px solid var(--card-border);border-radius:8px;"><input type="checkbox" ${this.thanksOn ? 'checked' : ''} onchange="Ventes.thanksOn=this.checked"> 💌 Carte de remerciement incluse <span class="muted">(coût ${U.eur(U.num(co.costUnit) * Pricing.vatK())})</span></label>` : '<p class="muted mt" style="font-size:.82rem;">💌 Pour compter ta carte de remerciement dans chaque commande, relie-la à un consommable : Paramètres → Réglages financiers → Consommables.</p>'; })()}
       <div class="frow mt">
         <button class="btn-ok" onclick="Ventes.validate()">✅ Valider la sortie de stock</button>
@@ -636,7 +637,8 @@ const Ventes = {
     if (pct > 0) { const gross = this.cart.reduce((a, c) => a + c.price * c.qty, 0); sale.total = Math.round(sale.total * 100) / 100; sale.discountPct = pct; sale.discountAmount = Math.round((gross - sale.total) * 100) / 100; if (String(this.discCode || '').trim()) sale.discountCode = String(this.discCode).trim(); }
     Partners.stamp(sale);   // code partenaire reconnu → lien et % de reversement figés sur la vente
     const ba = this._balApplied(sale.total);
-    if (ba) { sale.balanceApplied = ba; Clients.adjustBalance(sale.customerName, -ba, (ba > 0 ? 'Avoir utilisé' : 'Solde réglé') + ' — vente du ' + U.frDate(U.today())); }
+    if (ba && this._woo && this._woo.avoir) { sale.balanceApplied = ba; sale.avoirWoo = true; }   // déjà retiré de la fiche à l'arrivée de la commande
+    else if (ba) { sale.balanceApplied = ba; Clients.adjustBalance(sale.customerName, -ba, (ba > 0 ? 'Avoir utilisé' : 'Solde réglé') + ' — vente du ' + U.frDate(U.today())); }
     if (this._woo) { sale.wooOrder = this._woo.number; if (this._woo.id) sale.wooId = this._woo.id; }   // wooId : lien « Voir sur WooCommerce » (2026-12-12)
     if (this._woo && this._woo.boxtal) { const bx = Ship.boxtalPick(this._woo.boxtal); if (bx) sale.boxtalRef = bx; }   // référence d'envoi Boxtal posée sur la commande du site (2026-12-12)
     if (delivery === 'livraison' && this._woo) {   // commande du site : le port vient de la commande, pas du forfait des réglages
@@ -775,7 +777,7 @@ const Ventes = {
     if (!await U.confirm((s.invoice ? 'Cette vente a déjà une facture émise (n° ' + s.invoice.no + ') : elle reste numérotée et ne disparaît pas, mais pense à régulariser avec le client (l\'appli ne gère pas encore les avoirs).\n\n' : '') + 'Annuler cette sortie et re-créditer le stock ?')) return;
     (s.undoOps || []).forEach(op => this.applyUndoOp(op));
     s.cancelled = true;
-    if (s.balanceApplied) Clients.adjustBalance(s.customerName, s.balanceApplied, 'Vente annulée — solde remis');
+    if (s.balanceApplied && !s.avoirWoo) Clients.adjustBalance(s.customerName, s.balanceApplied, 'Vente annulée — solde remis');
     Store.log('vente', `Sortie annulée — ${U.eur(s.total)} du ${U.frDateTime(s.ts)}`);
     Store.save('sales', 'stockM', 'catalogA', 'consumables');
     this.render();

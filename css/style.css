@@ -1715,6 +1715,14 @@ table.cl-ord-tbl tbody tr.cl-ord.sel td { background: var(--caramel) !important;
 .pt-code .btn-icon { flex: 0 0 auto; }
 .pt-due { font-size: 1.15rem; font-weight: 700; color: var(--caramel); }
 @media (max-width: 700px) { .pt-code .fg { flex: 1 1 100% !important; } .pt-code .pt-del { margin-left: auto; } }
+/* Avoirs (js/avoirs.js, 2026-12-29) */
+.pt-auto { width: fit-content; max-width: 100%; margin-bottom: 10px; }
+.av-row { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; }
+.av-who { flex: 1 1 260px; min-width: 0; }
+.av-name { background: none; border: 0; padding: 0; min-height: 0; font: inherit; font-weight: 700; color: var(--texte); cursor: pointer; text-align: left; box-shadow: none; }
+.av-name:hover { color: var(--caramel-2); }
+.av-site { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.av-act { display: flex; gap: 8px; flex-wrap: wrap; }
 tr.pt-ord { cursor: pointer; }
 table tbody tr.pt-ord:hover td { background: rgba(166, 113, 83, .22); }
 .nsel-panel.pt-codes .pp-row:not(.active) .pp-c { color: var(--caramel-2); font-weight: 700; }
