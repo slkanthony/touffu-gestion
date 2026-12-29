@@ -236,7 +236,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 
 ### Raccourcis d'une page à l'autre (2026-12-28)
 - **Stock faible → Achats** : bouton icône par ligne, `shopping-cart` = créer la commande « à recevoir », `truck` en `--ok` = déjà commandé (ouvre la commande). Toujours une info-bulle qui dit l'action. Dans « Commande à passer », bouton caramel « Créer dans Achats » par fournisseur.
-- **Cadeau** : même pastille `.tk-gift` sous le prix dans le ticket (Ventes) et dans le panier composé (Paniers) ; une fois offert : pastille verte « Offert », 0,00 € et valeur barrée. Sur le devis partagé, la ligne dit « Offert ».
+- **Cadeau** : seulement dans le ticket de vente (pastille `.tk-gift` sous le prix ; une fois offert : pastille verte « Offert » et 0,00 €). Pas dans le panier composé : le cadeau se choisit au moment de la vente (Antho 2026-12-29).
 - **Étiquettes d'un lot** : bouton icône `tag` sur la ligne du lot (`Etiq.openLot`), arrive directement sur les quantités.
 - **Valeur reprise d'une autre page** (agenda, dernière édition) : champ pré-rempli modifiable + message court « Repris de… » ; ne jamais écraser ce qui a été tapé.
 

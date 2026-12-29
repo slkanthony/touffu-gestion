@@ -2331,7 +2331,6 @@ async function t78() {
 /* ══════════ 79. RACCOURCIS ENTRE PAGES (Antho 2026-12-28) ══════════
    a) Retour d'événement : emplacement (centimes dans l'agenda) et km de l'agenda, sinon la fiche. 45,50 € et 80 km ; 7 L/100 à 2 €/L → 80 × 0,07 × 2 = 11,20 €, + 5 € de péages (fiche) = 16,20 €.
    b) Stock faible → Achats. Spratt au kilo : 100G + 250G = une ligne de 1 kg. Sabot à la pièce : seuil 10, stock 3 → 7. Boucles : prix pour un lot de 100, seuil 150, stock 20 → il manque 130 = 2 lots.
-   c) Cadeau dans Paniers : 2 × 4 € offerts + 1 × 4 € payé → total 4 €, deux lignes séparées jusqu'au ticket ; coût des 3 toujours compté.
    d) Étiquettes depuis un lot : produit, lot, DLUO déjà choisis. */
 async function t79() {
   reset({ fuelConsumption: 7, fuelPrice: 2, events: ['Marché de Noël', 'Salon'], eventInfo: { 'Marché de Noël': { stand: 30, km: 50, tolls: 5 }, Salon: { stand: 100, km: 200 } }, suppliers: [{ id: 's1', name: 'Alpha', types: ['mastication'], vatRate: 5.5 }, { id: 's2', name: 'Beta', types: ['matiere'] }] });
@@ -2365,15 +2364,6 @@ async function t79() {
   eq('79b matière achetée par lot de 100 : 2 lots', run(L), [['matiere', 'm1', 'Boucle 20 mm', 2, 'lot', '', true]]);
   run(`Achats._d = null; Achats.mode = 'list'; Achats._dirty = false; App.isTeam = true; __n = Stock._buyBtn({ key: 'M|sa|u' }); App.isTeam = false;`);
   eq('79b équipe : pas de bouton (Achats réservé à l\'admin)', run(`__n`), '');
-
-  run(`Store.state.catalogM = []; Store.state.stockM[1].catalogId = ''; Paniers.reduction = 0; Paniers.livraison = 0; Paniers.client = ''; Paniers.basket = [{ pId: 'sa', vId: 'u', lotId: 'L3', name: 'Sabot', variant: '1 pièce', price: 4, qty: 2 }, { pId: 'sa', vId: 'u', lotId: 'L3', name: 'Sabot', variant: '1 pièce', price: 4, qty: 1 }]; Paniers.toggleGift(0);`);
-  eq('79c cadeau : 0 €, prix gardé, verrouillé', run(`[Paniers.basket[0].price, Paniers.basket[0].free, Paniers.basket[0].origPrice, Paniers.basket[0].locked]`), [0, true, 4, true]);
-  eq('79c devis : total 4 €, ligne offerte signalée', run(`(() => { const d = Paniers._shareData(); return [d.total, d.lines.map(l => l.free), Paniers._shareInner(d).includes('Offert')]; })()`), [4, [true, false], true]);
-  eq('79c coût des 3 pièces compté, vente 4 €', run(`(() => { const f = Paniers._finData(); return [f.totCost, f.totVente]; })()`), [3, 4]);
-  run(`U.ask = async () => true; U.confirm = async () => true;`); await run(`Paniers._sendRecToSale({ id: null, name: '', items: Paniers.basket })`);
-  eq('79c ticket : cadeau et payé séparés, offert repris', run(`Ventes.cart.map(c => [c.qty, c.price, !!c.free, c.origPrice || 0])`), [[2, 0, true, 4], [1, 4, false, 0]]);
-  eq('79c re-clic : prix rétabli ; prix tapé : plus un cadeau', run(`(Paniers.toggleGift(0), __p = [Paniers.basket[0].price, 'free' in Paniers.basket[0]], Paniers.toggleGift(0), Paniers.setItemPrice(0, '3'), __p.concat([Paniers.basket[0].price, 'free' in Paniers.basket[0]]))`), [4, false, 3, false]);
-  eq('79c panier du site : les centimes d\'arrondi ne tombent jamais sur le cadeau', run(`WooCmd.composedItems([{ price: 0, free: true, qty: 1 }, { price: 3, qty: 3 }, { price: 1, qty: 1 }], 9.99, 'x').map(i => i.price)`), [0, 3, 0.99]);
 
   eq('79d étiquettes : lot numéroté → quantités ; sans numéro → choix du lot', run(`(Etiq.openLot('sp', 'a', 'L1'), __e = [Etiq._s.step, Etiq._s.pId, Etiq._s.lot, Etiq._s.dluo], Etiq.openLot('sp', 'b', 'L2'), __e.concat([Etiq._s.step, Etiq._s.pId]))`), ['qty', 'sp', '338', '2027-05-12', 'lot', 'sp']);
   run(`Etiq._s = null; StoreAg.events = []; Ventes.cart = []; Ventes.retourData = null; Paniers.basket = []; U.toast = __k79.toast; Ventes.render = __k79.vr; Achats.render = __k79.ar; Paniers.render = __k79.pr; U.confirm = __k79.conf; U.ask = __k79.ask; U.modal = __k79.modal; Etiq.draw = __k79.draw; Paniers._stockWarn = __k79.sw;`);

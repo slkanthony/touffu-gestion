@@ -940,9 +940,9 @@ const Paniers = {
       eligible.sort((a, b) => score(b) - score(a));
       let pick = eligible[0];
       // Même produit et même taille déjà dans le panier : on reste sur SA ligne (même lot) tant qu'il en reste — jamais deux lignes pour le même produit
-      { const same = basket.find(b => b.pId === pick.pId && b.vId === pick.vId && b.lotId !== pick.lotId && !b.free), sc = same && cands.find(c => c.pId === same.pId && c.vId === same.vId && c.lotId === same.lotId && c.avail > 0); if (sc) pick = sc; }
+      { const same = basket.find(b => b.pId === pick.pId && b.vId === pick.vId && b.lotId !== pick.lotId), sc = same && cands.find(c => c.pId === same.pId && c.vId === same.vId && c.lotId === same.lotId && c.avail > 0); if (sc) pick = sc; }
 
-      const existing = basket.find(b => b.pId === pick.pId && b.vId === pick.vId && b.lotId === pick.lotId && !b.free);
+      const existing = basket.find(b => b.pId === pick.pId && b.vId === pick.vId && b.lotId === pick.lotId);
       if (existing) {
         existing.qty++;
       } else {
@@ -982,7 +982,7 @@ const Paniers = {
         return true;
       };
       const put = c => {
-        const ex = basket.find(x => x.pId === c.pId && x.vId === c.vId && x.lotId === c.lotId && !x.free);
+        const ex = basket.find(x => x.pId === c.pId && x.vId === c.vId && x.lotId === c.lotId);
         if (ex) ex.qty++;
         else basket.push({ pId: c.pId, vId: c.vId, lotId: c.lotId, name: c.name, meat: c.meat, variant: c.variant, price: c.price, qty: 1, dluo: c.dluo, daysLeft: c.daysLeft, coeff: c.coeff, lotNumber: c.lotNumber, locked: false, gen: true, family: c.family, dog: this._dogTag(c), ...this._simOf(c) });
         c.avail--; usedProducts.add(c.pId); usedMeats[c.meat] = (usedMeats[c.meat] || 0) + 1;
@@ -1255,15 +1255,6 @@ const Paniers = {
   setItemPrice(idx, v) {   // prix TTC modifié à la main pour CE panier seulement (le stock n'est pas touché)
     const item = this.basket[idx]; if (!item) return;
     item.price = Math.max(0, Math.round(U.num(v) * 100) / 100);
-    if (item.free && item.price > 0) { delete item.free; delete item.origPrice; }   // un prix tapé : ce n'est plus un cadeau
-    this.render();
-  },
-  /* Cadeau (Antho 2026-12-28) : même règle et mêmes champs que dans le ticket de vente (Ventes.toggleCartGift) : 0 € pour la cliente, le coût reste compté,
-     le stock sera déduit. La ligne est verrouillée pour que « Générer » ne la remplace pas. */
-  toggleGift(idx) {
-    const b = this.basket[idx]; if (!b) return;
-    if (b.free) { b.price = U.num(b.origPrice); delete b.free; delete b.origPrice; }
-    else { b.origPrice = U.num(b.price); b.price = 0; b.free = true; b.locked = true; }
     this.render();
   },
   toggleLock(idx) {
@@ -1363,7 +1354,7 @@ const Paniers = {
   /* Fenêtre « client » : produit, variante, prix TTC seulement (pas de coeff, DLUO, viande…) — pour capture d'écran ou copie du texte */
   _shareData() {
     const dn = this._dogChoices();
-    const lines = this.basket.map(b => ({ name: b.name, variant: b.variant, qty: b.qty, total: b.price * b.qty, unit: b.price, free: !!b.free, dog: (b.dog && dn.length >= 2) ? b.dog : '', det: this._optLinesOf(b) }));
+    const lines = this.basket.map(b => ({ name: b.name, variant: b.variant, qty: b.qty, total: b.price * b.qty, unit: b.price, dog: (b.dog && dn.length >= 2) ? b.dog : '', det: this._optLinesOf(b) }));
     const sub = lines.reduce((a, l) => a + l.total, 0);
     const ship = this.livraison > 0 ? this.livraison : 0;
     const red = this._disc() > 0 ? Math.round(sub * this._disc() * 100) / 100 : 0;
@@ -1420,7 +1411,7 @@ const Paniers = {
     return no;
   },
   _shareInner(d) {
-    const rows = d.lines.map(l => `<tr><td style="padding:7px 10px;text-align:left;font-weight:700;">${U.esc(l.name)}${l.det.length ? `<div style="font-weight:500;font-size:.85rem;line-height:1.35;">${l.det.map(U.esc).join('<br>')}</div>` : ''}${l.dog ? `<div style="font-weight:600;font-size:.85rem;color:var(--caramel);">→ pour ${U.esc(l.dog)}</div>` : ''}</td><td style="padding:7px 10px;text-align:center;">${U.esc(l.variant || '')}</td><td style="padding:7px 10px;text-align:center;font-weight:700;">${U.qty(l.qty)}</td><td style="padding:7px 10px;text-align:right;white-space:nowrap;">${l.free ? '' : U.eur(l.unit)}</td><td style="padding:7px 10px;text-align:right;font-weight:700;white-space:nowrap;">${l.free ? 'Offert' : U.eur(l.total)}</td></tr>`).join('');
+    const rows = d.lines.map(l => `<tr><td style="padding:7px 10px;text-align:left;font-weight:700;">${U.esc(l.name)}${l.det.length ? `<div style="font-weight:500;font-size:.85rem;line-height:1.35;">${l.det.map(U.esc).join('<br>')}</div>` : ''}${l.dog ? `<div style="font-weight:600;font-size:.85rem;color:var(--caramel);">→ pour ${U.esc(l.dog)}</div>` : ''}</td><td style="padding:7px 10px;text-align:center;">${U.esc(l.variant || '')}</td><td style="padding:7px 10px;text-align:center;font-weight:700;">${U.qty(l.qty)}</td><td style="padding:7px 10px;text-align:right;white-space:nowrap;">${U.eur(l.unit)}</td><td style="padding:7px 10px;text-align:right;font-weight:700;white-space:nowrap;">${U.eur(l.total)}</td></tr>`).join('');
     const x = d.x;
     return `${d.no ? `<p style="margin:0 10px 6px;font-weight:800;">Devis n° ${U.esc(d.no)}</p>` : ''}${x.who ? `<p style="margin:0 10px 8px;font-weight:700;color:var(--caramel);">${U.esc(x.who)}</p>` : ''}<table style="width:100%;border-collapse:collapse;font-size:1rem;">
         <thead><tr style="border-bottom:2px solid var(--caramel);"><th style="padding:7px 10px;text-align:left;">Produit</th><th style="padding:7px 10px;text-align:center;">Variante</th><th style="padding:7px 10px;text-align:center;">Qté</th><th style="padding:7px 10px;text-align:right;">Prix unit.</th><th style="padding:7px 10px;text-align:right;">Sous-total</th></tr></thead>
@@ -1718,26 +1709,26 @@ const Paniers = {
   async _sendRecToSale(rec) {
     const units = Ventes.units(), merged = new Map(), warns = [], general = [];
     (rec.items || []).forEach((b, bi) => {
-      const ukey = b.kind === 'A' ? 'A|' + b.pId : 'M|' + b.pId + '|' + b.vId, det = this._optLinesOf(b), key = (det.length ? ukey + '#' + bi : b.gaspi ? ukey + '#ag' + b.gaspi : ukey) + (b.free ? '#free' : '');   // anti-gaspi : son lot et son prix, jamais mélangé au même article au prix normal
+      const ukey = b.kind === 'A' ? 'A|' + b.pId : 'M|' + b.pId + '|' + b.vId, det = this._optLinesOf(b), key = det.length ? ukey + '#' + bi : b.gaspi ? ukey + '#ag' + b.gaspi : ukey;   // anti-gaspi : son lot et son prix, jamais mélangé au même article au prix normal
       if (merged.has(key)) { const m = merged.get(key); m.qty += U.num(b.qty); if (m.lotId !== (b.lotId || '')) m.lotId = ''; }   // plusieurs lots différents du même produit : le lot se choisit dans le ticket
-      else merged.set(key, { key: ukey, name: b.name, variant: b.variant, price: U.num(b.price), qty: U.num(b.qty), lotId: b.kind === 'A' ? '' : (b.lotId || ''), det, gaspi: b.gaspi || '', ...(b.free ? { free: true, origPrice: U.num(b.origPrice) } : {}) });   // cadeau : jamais mélangé au même article payé
+      else merged.set(key, { key: ukey, name: b.name, variant: b.variant, price: U.num(b.price), qty: U.num(b.qty), lotId: b.kind === 'A' ? '' : (b.lotId || ''), det, gaspi: b.gaspi || '' });
     });
     const lines = [];
     merged.forEach(m => {
-      const u = units.find(x => x.key === m.key), gift = m.free ? { free: true, origPrice: m.origPrice } : {};
+      const u = units.find(x => x.key === m.key);
       if (!u) { warns.push(`<b>${U.esc(m.name)}</b> ${U.esc(m.variant || '')} : produit introuvable dans le stock (ignoré).`); return; }
       if (u.kind === 'A' && U.num(u.availE) + U.num(u.availG) < m.qty) warns.push(`🐕 <b>${U.esc(m.name)}</b> : stock fini insuffisant (${U.qty(m.qty)} demandé, ${U.qty(U.num(u.availE) + U.num(u.availG))} en stock) — à fabriquer.`);
       // Règle : toujours le stock ÉVÉNEMENT d'abord ; le manquant vient du stock général (confirmé dans la fenêtre)
       const agLot = m.gaspi && (u.lots || []).find(l => l.id === m.lotId);   // anti-gaspi : on regarde où est CE lot, pas la variante
       if (m.gaspi && !agLot) warns.push(`<b>${U.esc(m.name)}</b> ${U.esc(u.label)} : le lot anti-gaspi n'est plus en stock, choisis-en un autre dans le ticket.`);
       const e = Math.min(m.qty, Math.max(0, U.num(agLot ? agLot.qtyE : u.availE))), g = m.qty - e;
-      if (e > 0) lines.push({ u, qty: e, price: m.price, src: 'event', lotId: m.lotId, det: m.det, ...gift });
+      if (e > 0) lines.push({ u, qty: e, price: m.price, src: 'event', lotId: m.lotId, det: m.det });
       if (g > 0) {
-        lines.push({ u, qty: g, price: m.price, src: 'general', lotId: m.lotId, det: m.det, ...gift });
+        lines.push({ u, qty: g, price: m.price, src: 'general', lotId: m.lotId, det: m.det });
         general.push(`<b>${U.esc(m.name)}</b> ${U.esc(u.label)} : ${e > 0 ? `${U.qty(e)} en événement + ` : ''}<b>${U.qty(g)} en stock général</b>`);
         if (g > U.num(u.availG)) warns.push(`<b>${U.esc(m.name)}</b> ${U.esc(u.label)} : stock général insuffisant (${U.qty(g)} à prendre, ${U.qty(u.availG)} dispo).`);
       }
-      if (!m.gaspi && !m.free && Math.abs(u.price - m.price) > 0.004) warns.push(`<b>${U.esc(m.name)}</b> ${U.esc(u.label)} : prix modifié depuis (${U.eur(m.price)} dans le panier, ${U.eur(u.price)} aujourd'hui). Le prix du panier est conservé.`);
+      if (!m.gaspi && Math.abs(u.price - m.price) > 0.004) warns.push(`<b>${U.esc(m.name)}</b> ${U.esc(u.label)} : prix modifié depuis (${U.eur(m.price)} dans le panier, ${U.eur(u.price)} aujourd'hui). Le prix du panier est conservé.`);
       Clients.conflicts(rec.name, u).forEach(c => warns.push(`🐕 <b>${U.esc(m.name)}</b> : ${U.esc(c)}`));
     });
     if (!lines.length) { U.toast('Aucun produit à envoyer.', true); return; }
@@ -1831,8 +1822,8 @@ const Paniers = {
       if (l.dog) { x.fillStyle = car; x.font = font(600, 13); x.fillText('→ pour ' + l.dog, pad + 12, y + rowH / 2 + 12); x.fillStyle = fg; }
       x.font = font(500, 17); x.textAlign = 'center'; x.fillText(l.variant || '', cVar, y + rowH / 2);
       x.font = font(700, 18); x.fillText(U.qty(l.qty), cQty, y + rowH / 2);
-      x.font = font(500, 17); x.textAlign = 'right'; if (!l.free) x.fillText(U.eur(l.unit), rUnit, y + rowH / 2);
-      x.font = font(700, 18); x.fillText(l.free ? 'Offert' : U.eur(l.total), rTot, y + rowH / 2);
+      x.font = font(500, 17); x.textAlign = 'right'; x.fillText(U.eur(l.unit), rUnit, y + rowH / 2);
+      x.font = font(700, 18); x.fillText(U.eur(l.total), rTot, y + rowH / 2);
       if (l.det.length) { x.font = font(500, 15); x.fillStyle = fg; x.textAlign = 'left'; l.det.forEach((t, k) => { let tt = t; while (x.measureText(tt).width > inner * 0.62 && tt.length > 6) tt = tt.slice(0, -2); x.fillText(tt + (tt.length < t.length ? '…' : ''), pad + 28, y + rowH - 4 + k * OL + OL / 2); }); }
       y += rh;
     });
@@ -1886,7 +1877,7 @@ const Paniers = {
     const d = this._shareData();
     const eur = n => n.toFixed(2).replace('.', ',') + ' €';
     const text = ['Votre panier Touffu' + (d.no ? ' — Devis n° ' + d.no : '')].concat(d.x.who ? [d.x.who] : [], [''],
-      d.lines.flatMap(l => [`• ${l.name}${l.variant ? ' (' + l.variant + ')' : ''}${l.qty > 1 ? ' × ' + U.qty(l.qty) + (l.free ? '' : ' (' + eur(l.unit) + ' l\'unité)') : ''} — ${l.free ? 'offert' : eur(l.total)}${l.dog ? ' → pour ' + l.dog : ''}`].concat(l.det.map(t => '     – ' + t))),
+      d.lines.flatMap(l => [`• ${l.name}${l.variant ? ' (' + l.variant + ')' : ''}${l.qty > 1 ? ' × ' + U.qty(l.qty) + ' (' + eur(l.unit) + ' l\'unité)' : ''} — ${eur(l.total)}${l.dog ? ' → pour ' + l.dog : ''}`].concat(l.det.map(t => '     – ' + t))),
       [''], d.red > 0 ? [this._redLabel(d) + ' : − ' + eur(d.red)] : [], d.ship > 0 ? ['Livraison : ' + eur(d.ship)] : [], d.av > 0 ? ['Avoir déduit : − ' + eur(d.av)] : [], d.det > 0 ? ['Solde à régler : + ' + eur(d.det)] : [], [(d.x.vatMention ? 'Total' : 'Total TTC') + ' : ' + eur(d.total)],
       d.x.mode ? ['', d.x.mode] : [], d.x.valid ? ['', d.x.valid] : [], d.x.pay ? ['', d.x.pay] : [], d.x.ibanLines.length ? [''].concat(d.x.ibanLines, d.x.refHint ? [d.x.refHint] : []) : [], d.x.msg ? ['', d.x.msg] : [], d.x.vatMention ? ['', d.x.vatMention] : []).join('\n');
     const fallback = () => { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} ta.remove(); U.toast(ok ? 'Texte copié.' : 'Copie impossible', !ok); };
@@ -2030,7 +2021,7 @@ const Paniers = {
     const done = () => { if (silent) this._draft(); else { this.addQ = ''; this.addOpen = false; this.render(); } };
     if (kind === 'A') {   // accessoire : pas de lot ni de DLUO
       const c = this.accCandidates().find(x => x.pId === pId); if (!c) { U.toast('Accessoire introuvable.', true); return; }
-      const ex = this.basket.find(b => b.kind === 'A' && b.pId === pId && !b.free && Accessoires.optEmpty(b.opts));
+      const ex = this.basket.find(b => b.kind === 'A' && b.pId === pId && Accessoires.optEmpty(b.opts));
       if (ex) ex.qty++;
       else this.basket.push({ kind: 'A', pId: c.pId, vId: '', lotId: '', name: c.name, meat: '', category: c.category, variant: '', price: c.price, qty: 1, dluo: '', daysLeft: 9999, coeff: c.coeff, lotNumber: '', locked: true });
       done();
@@ -2041,7 +2032,7 @@ const Paniers = {
     const c = cands.find(x => x.pId === pId && x.vId === vId && x.lotId === lotId);
     if (!c) { U.toast('Produit introuvable ou plus en stock.', true); return; }
     if (c.daysLeft < 0) U.toast('⚠️ Lot périmé ajouté au panier : ' + c.name + ' (DLUO ' + U.frDate(c.dluo) + ').');
-    const existing = this.basket.find(b => b.pId === pId && b.vId === vId && b.lotId === lotId && !b.free);   // une ligne offerte reste à part : le même produit ajouté ensuite est payant
+    const existing = this.basket.find(b => b.pId === pId && b.vId === vId && b.lotId === lotId);
     if (existing) { existing.qty++; }
     else {
       this.basket.push({
@@ -2487,13 +2478,13 @@ const Paniers = {
               <td class="col-name">${U.esc(b.name)}${this._optSum(b)}${dogOpts.length ? `<div><select onchange="Paniers.setItemDog(${i},this.value)" title="Pour quel chien ? (vide = convient à tous, rien n'est affiché au client)"><option value="">🐕 tous</option>${dogOpts.concat(b.dog && !dogOpts.includes(b.dog) ? [b.dog] : []).map(n => `<option value="${U.esc(n)}" ${b.dog === n ? 'selected' : ''}>pour ${U.esc(n)}</option>`).join('')}</select></div>` : ''}</td>
               <td class="pl-var${b.kind !== 'A' && !b.variant ? ' pl-none' : ''}">${b.kind === 'A' ? `<button class="btn-ghost btn-sm" style="white-space:nowrap;" onclick="Paniers.itemOpts(${i})" title="Motif, couleurs de sangle, mousqueton, bouclerie, texte libre… (affichés sous le produit dans le devis, le ticket et la facture)">✏️ Détails</button>` : `<span class="tag">${U.esc(b.variant)}</span>`}</td>
               <td class="pl-meat">${b.kind === 'A' ? `<span class="badge info">🐕 ${U.esc(b.category || 'Accessoire')}</span>` : `<span class="badge info">${U.esc(b.meat || '—')}</span>`}</td>
-              <td class="num pl-price"><input type="number" step="0.1" min="0" value="${(Math.round(U.num(b.price) * 100) / 100)}" style="width:84px;text-align:right;" title="Prix TTC modifiable pour ce panier (le prix du stock ne change pas)" onchange="Paniers.setItemPrice(${i},this.value)"><div class="tk-gift"><button type="button" class="badge woo-link ${b.free ? 'ok' : 'info'}" aria-pressed="${!!b.free}" title="${b.free ? 'Cliquer pour remettre le prix' : 'Offrir ce produit : prix à 0 €, le stock sera quand même déduit à la vente'}" onclick="Paniers.toggleGift(${i})">${U.icon('gift')} ${b.free ? 'Offert' : 'Cadeau'}</button></div></td>
+              <td class="num pl-price"><input type="number" step="0.1" min="0" value="${(Math.round(U.num(b.price) * 100) / 100)}" style="width:84px;text-align:right;" title="Prix TTC modifiable pour ce panier (le prix du stock ne change pas)" onchange="Paniers.setItemPrice(${i},this.value)"></td>
               <td class="num pl-qty" style="white-space:nowrap;">
                 <button class="btn-icon" onclick="Paniers.changeQty(${i},-1)">−</button>
                 <input type="text" inputmode="numeric" value="${b.qty}" style="width:52px;text-align:center;font-weight:700;" title="Quantité : tape un nombre (0 = retirer du panier)" onfocus="this.select()" onchange="Paniers.setQty(${i},this.value)">
                 <button class="btn-icon" onclick="Paniers.changeQty(${i},1)">+</button>
               </td>
-              <td class="num pl-sub"><b>${U.eur(b.price * b.qty)}</b>${b.free && U.num(b.origPrice) > 0 ? `<s class="muted" title="Valeur du cadeau">${U.eur(b.origPrice * b.qty)}</s>` : ''}</td>
+              <td class="num pl-sub"><b>${U.eur(b.price * b.qty)}</b></td>
               <td class="pl-dluo${b.dluo ? '' : ' pl-none'}">${b.dluo ? `<span class="badge ${dluoClass}">${U.frDate(b.dluo)}${daysLeft !== null ? (daysLeft < 0 ? ` (périmé depuis ${-daysLeft} j)` : ` (${daysLeft} j)`) : ''}</span>` : '<span class="muted">—</span>'}</td>
               <td class="num pl-coef${b.coeff > 0 ? '' : ' pl-none'}">${b.coeff > 0 ? b.coeff.toFixed(2) : '<span class="muted">—</span>'}</td>
               <td class="pl-ac" style="white-space:nowrap;">${b.kind === 'A' ? `<button class="btn-icon" onclick="Paniers.dupItem(${i})" title="Dupliquer la ligne (même accessoire, autres couleurs / autre motif)">⧉</button>` : `<button class="btn-icon" onclick="Paniers.swapItem(${i})" title="Remplacer par un autre produit (il reste proposable)">🔄</button><button class="btn-icon" onclick="Paniers.excludeItem(${i})" title="Écarter : ne plus le proposer dans ce panier (remplacé tout de suite)">🚫</button>`}<button class="btn-icon" onclick="Paniers.removeItem(${i})" title="Retirer la ligne (pourra être reproposé par « Compléter »)">🗑️</button></td>
@@ -2563,7 +2554,6 @@ const Paniers = {
         cost = acc ? U.num(Pricing.accCalc(acc).cost) : U.num(sv ? sv.costUnit : 0);
         if (!(coeff > 0) && cost > 0) coeff = priceHT / cost;   // produit sans fiche Prix mastication liée : coefficient calculé sur le coût du stock
       }
-      if (b.free) { priceHT = 0; priceTTC = 0; coeff = 0; }   // cadeau : rien d'encaissé, le coût reste compté
       if (fd < 1) { priceHT *= fd; priceTTC *= fd; }   // réduction client : le prix encaissé baisse, pas le coût
       // Même règle que les autres écrans : bénéfice « assujetti » (hors TVA) pour les totaux ; le gain réel non assujetti vient en plus.
       const rate = (acc ? Pricing.socialRateHandmade() : U.num(S.socialTaxRate)) / 100;

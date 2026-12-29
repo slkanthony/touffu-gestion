@@ -585,7 +585,6 @@ button.badge.woo-link { cursor: pointer; font: inherit; font-size: .78rem; font-
 button.badge.woo-link:hover, button.badge.woo-link:focus-visible { transform: translateY(-1px); }
 .tk-gift { margin-top: 6px; }   /* « Cadeau » sous le prix d'une ligne du ticket en cours */
 .tk-gift button.badge { white-space: nowrap; }
-.pan-tbl .pl-sub s { display: block; font-size: .8rem; }   /* valeur du cadeau barrée sous 0,00 € */
 .wl-res { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .wl-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; min-height: 44px;
   border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--glass-soft); color: var(--texte); font: inherit; cursor: pointer; transition: background .15s var(--ease), border-color .15s var(--ease); }
