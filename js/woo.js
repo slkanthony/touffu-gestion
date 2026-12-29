@@ -161,7 +161,7 @@ const Woo = {
             <td class="col-name"${multi ? ' data-fmt="1"' : ''}>${label}${excl ? ' <span class="badge">exclu</span>' : ''}</td>
             <td>${l.meat || l.accCat ? `<span class="badge info">${U.esc(l.meat || l.accCat)}</span>` : '—'}</td>
             <td class="num">${this.includePrice ? U.eur(l.price) : '—'}</td>
-            <td class="num">${this.includeStock ? (l.stock === null ? '<span class="muted">pas de stock lié</span>' : U.qty(l.stock)) : '—'}</td>
+            <td class="num">${this.includeStock ? (l.stock === null ? `<span class="muted">${l.kind === 'Accessoires' ? 'à la commande' : 'pas de stock lié'}</span>` : U.qty(l.stock)) : '—'}</td>
             <td>${excl ? `<button class="btn-ghost btn-sm" onclick="Woo.toggleExclude('${skuJs}')">↩ Inclure</button>` : `<button class="btn-icon" title="Exclure ce produit du site (ne jamais l'envoyer)" onclick="Woo.toggleExclude('${skuJs}')">🚫</button>`}</td></tr>`;
     };
     return groups.map(g => {
@@ -1282,7 +1282,7 @@ const Woo = {
     chosen.forEach(m => {
       const row = raw[m.ri]; if (!row) return;
       if (m.link && iSku >= 0) row[iSku] = m.sku;   // ligne reliée : SumUp reçoit le SKU de l'appli (prioritaire)
-      if (this.sumupExpQty) row[iQty] = String(Math.round(U.num(m.appQty)));
+      if (this.sumupExpQty && m.kind !== 'A') row[iQty] = String(Math.round(U.num(m.appQty)));
       if (this.sumupExpPrice) { if (U.num(m.appPrice) > 0) row[iPrice] = U.num(m.appPrice).toFixed(2); else zeroSkipS.push(m); }   // prix à 0,00 : on laisse le prix SumUp tel quel
       touched.add(m.ri);
     });
@@ -1326,14 +1326,14 @@ const Woo = {
     const catA = (() => { for (const row of this._sumup.raw.slice(1)) { const c = String(row[iCat] || '').trim(); if (iName >= 0 && String(row[iName] || '').trim() && /accessoire/i.test(c)) return c; } return '#ACCESSOIRES'; })();
     const track = this.sumupExpQty;
     const mk = vals => { const row = head.map(() => ''); Object.entries(vals).forEach(([h, v]) => { const i = ix(h); if (i >= 0) row[i] = String(v); }); return row; };
-    const base = (name, cat) => ({ 'Item name': name, 'Variable price? (Yes/No)': 'No', 'On sale in Online Store?': 'No', 'Set up different prices and VAT for takeaway': 'No', 'Unit': 'each.each', 'Track inventory? (Yes/No)': track ? 'Yes' : 'No', 'Category': cat, 'Display item at Checkout? (Yes/No)': 'Yes', 'Display item in Online Store? (Yes/No)': 'No', 'Display service in Bookings? (Yes/No)': 'No' });
-    const priceQty = m => ({ 'Is variation visible? (Yes/No)': 'Yes', 'Price': U.num(m.appPrice).toFixed(2), 'SKU': m.sku, ...(track ? { 'Quantity': String(Math.round(U.num(m.appQty))), 'Low stock threshold': '0' } : {}) });
+    const base = (name, cat, acc) => ({ 'Item name': name, 'Variable price? (Yes/No)': 'No', 'On sale in Online Store?': 'No', 'Set up different prices and VAT for takeaway': 'No', 'Unit': 'each.each', 'Track inventory? (Yes/No)': track && !acc ? 'Yes' : 'No', 'Category': cat, 'Display item at Checkout? (Yes/No)': 'Yes', 'Display item in Online Store? (Yes/No)': 'No', 'Display service in Bookings? (Yes/No)': 'No' });
+    const priceQty = m => ({ 'Is variation visible? (Yes/No)': 'Yes', 'Price': U.num(m.appPrice).toFixed(2), 'SKU': m.sku, ...(track && m.kind !== 'A' ? { 'Quantity': String(Math.round(U.num(m.appQty))), 'Low stock threshold': '0' } : {}) });
     const optSet = m => m.kind === 'A' ? (m.sized ? 'TAILLES' : 'TAILLE DE LONGES') : m.mode === 'gram' ? 'poids' : m.mode === 'piece' ? 'LOT' : 'TAILLES';
     const out = [head.map(h => this._csvField(h)).join(',')];
     groups.forEach(g => {
       const f = g.rows[0], title = this._sumupGrpTitle(f), cat = f.kind === 'A' ? catA : (f.appType || '');
-      if (g.rows.length === 1 && !(f.kind === 'A' && f.gid)) { out.push(mk({ ...base(title, cat), ...priceQty(f) }).map(x => this._csvField(x)).join(',')); return; }
-      out.push(mk(base(title, cat)).map(x => this._csvField(x)).join(','));
+      if (g.rows.length === 1 && !(f.kind === 'A' && f.gid)) { out.push(mk({ ...base(title, cat, f.kind === 'A'), ...priceQty(f) }).map(x => this._csvField(x)).join(',')); return; }
+      out.push(mk(base(title, cat, f.kind === 'A')).map(x => this._csvField(x)).join(','));
       g.rows.forEach(m => { const lb = this._sumupRowLabel(m); out.push(mk({ 'Variations': lb, 'Option set 1': optSet(m), 'Option 1': lb, ...priceQty(m) }).map(x => this._csvField(x)).join(',')); });
     });
     U.download('sumup-ajout-groupe-' + U.today() + '.csv', out.join('\n') + '\n', 'text/csv;charset=utf-8');
@@ -1417,7 +1417,7 @@ const Woo = {
       seen.add(u.sku.trim().toUpperCase());
       const appQty = qOf(u);
       const priceOk = l.price != null && Math.round(l.price * 100) === Math.round(u.price * 100);
-      const qtyOk = !l.track ? null : (l.qty != null && Math.abs(l.qty - appQty) < 0.0005);
+      const qtyOk = !l.track || u.kind === 'A' ? null : (l.qty != null && Math.abs(l.qty - appQty) < 0.0005);
       matched.push({ ...l, sku: link ? u.sku.trim() : l.sku, link: link ? { sumupSku: l.sku } : null, dup: dup || null, appName: u.name + (u.label ? ' — ' + u.label : ''), appPrice: u.price, appQty, priceOk, qtyOk, kind: u.kind, appType: u.kind === 'A' ? 'Accessoires' : (u.type || '') });
     };
     this._sumup.lines.forEach(l => {
@@ -1876,11 +1876,12 @@ const Woo = {
       });
     });
     // 3) ACCESSOIRES (catalogA) : seulement ceux qui ont un SKU (Antho 2026-10-17 : ses fiches accessoires reçoivent leurs SKU un par un, la catégorie
-    //    « Accessoires » du filtre les isole). Stock = stock fini (général + événement). Avant cette date ils étaient exclus faute de SKU.
+    //    « Accessoires » du filtre les isole). Avant cette date ils étaient exclus faute de SKU.
+    //    Stock JAMAIS envoyé (null) : tout est fabriqué à la commande (Antho 2026-12-29) ; un « 0 » envoyé au site y bloquerait la vente.
     // Matières premières et consommables ne sont pas des produits vendus → jamais inclus.
     Accessoires.crafted().forEach(a => {
       const width = a.mainWidth || (Array.isArray(a.strapWidths) && a.strapWidths[0]) || '';
-      add(a.sku, a.name, Pricing.accCalc(a).priceTTC, U.num(a.stockGeneral) + U.num(a.stockEvent), 'Accessoires', '', { accCat: a.category || '', width: String(width || ''), bicolor: !!a.bicolor,
+      add(a.sku, a.name, Pricing.accCalc(a).priceTTC, null, 'Accessoires', '', { accCat: a.category || '', width: String(width || ''), bicolor: !!a.bicolor,
         gid: a.groupId || '', gname: a.groupName || '', vlabel: a.sizeLabel ? String(a.sizeLabel) : (Accessoires._lenOf(a) > 0 ? U.qty(Accessoires._lenOf(a)) + 'm' : ''), sized: !!a.sizeLabel,
         srank: Accessoires._sizeRank(a), len: Accessoires._lenOf(a), perso: Accessoires._persoRank(a) });
     });
