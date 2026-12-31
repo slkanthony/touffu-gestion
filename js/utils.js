@@ -262,6 +262,16 @@ const U = {
   /* TRI UNIQUE de toute l'appli (règle d'Antho 2026-10-06) : ALPHABÉTIQUE (accents/casse ignorés), puis par TAILLE pour deux libellés qui ne diffèrent que par leur taille :
      100G < 250G < 500G < 1KG, 10mm < 16mm < 20mm, XS < S < M < L < XL (et plus « 1KG avant 250G » ni « 10mm avant 5mm »). Ne JAMAIS retrier un menu à la main : utiliser U.sortFr. */
   sortFr: (a, b) => U._cmpSmart(a, b),
+  /* Préparation d'une commande (Antho 2026-12-31) : lignes rangées par type de viande, pour vider un bac en une seule fois.
+     of(ligne) → { meat, name } : viandes par ordre alphabétique, puis les groupes hors viande (LAST) ; dans un groupe, par produit puis format.
+     Renvoie [{ meat, rows }] ; la liste d'origine n'est pas modifiée. */
+  MEAT_LAST: ['Autre', 'Accessoires', 'Consommables', 'Paniers personnalisés', 'Non reconnus'],
+  byMeat(rows, of) {
+    const rank = m => U.MEAT_LAST.indexOf(m) + 1, by = new Map();
+    rows.map(r => ({ r, k: of(r) })).sort((a, b) => rank(a.k.meat) - rank(b.k.meat) || U.sortFr(a.k.meat, b.k.meat) || U.sortFr(a.k.name, b.k.name))
+      .forEach(x => { if (!by.has(x.k.meat)) by.set(x.k.meat, []); by.get(x.k.meat).push(x.r); });
+    return [...by].map(([meat, list]) => ({ meat, rows: list }));
+  },
   /* ───────── Recherche par MOTS (2026-10-03) — règle UNIQUE de toute l'appli ─────────
      U.has(texte, saisie) : vrai si CHAQUE mot saisi se retrouve dans le texte, dans n'importe quel ordre.
      • accents / majuscules ignorés (« œ » = oe) ; « 100 g » = « 100g » ; « lot 2 » = « lot2 » ; tirets et apostrophes = séparateurs (SKU compris) ;
