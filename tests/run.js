@@ -935,6 +935,13 @@ async function twoDevices() {
   eq('6h journal en base sans la copie d\'achat', db.rows.journal.data[0].undo.type, 'vault');
 }
 
+/* ══════════ 91. COMMANDE RANGÉE PAR VIANDE (Antho 2026-12-31) ══════════ */
+reset();
+run(`Store.state.stockM = [{ id: 'po', name: 'Ailes de Poulet', meatType: 'poulet', variants: [] }, { id: 'fl', name: 'Flétan', meatType: 'Poisson', variants: [] }, { id: 'ha', name: 'Harengs', meatType: 'Poisson', variants: [] }, { id: 'bo', name: 'Peau', meatType: 'Boeuf', variants: [] }];`);
+const g91 = run(`U.byMeat([['A', 'x', 'Longe'], ['M', 'po', 'Ailes de Poulet 250g'], ['M', 'fl', 'Flétan L'], ['M', '?', 'Inconnu'], ['M', 'ha', 'Harengs 100g'], ['M', 'po', 'Ailes de Poulet 100g'], ['M', 'bo', 'Peau 100g']], r => ({ meat: Stock.meatGroup(r[0], r[1]), name: r[2] })).map(g => [g.meat, g.rows.map(r => r[2])])`);
+eq('91 viandes par ordre alphabétique, le reste à la fin, petit format avant le grand', g91, [['Boeuf', ['Peau 100g']], ['Poisson', ['Flétan L', 'Harengs 100g']], ['Poulet', ['Ailes de Poulet 100g', 'Ailes de Poulet 250g']], ['Autre', ['Inconnu']], ['Accessoires', ['Longe']]]);
+eq('91 ligne du site retrouvée dans le panier, panier personnalisé à part', run(`(() => { const rec = { items: [{ kind: 'M', pId: 'po', wooLine: 0 }] }, by = { bySku: new Map(), byKey: new Map() }; return [WooCmd.lineGroup(rec, { name: 'x', sku: '' }, 0, by), WooCmd.lineGroup(rec, { name: 'y', sku: '', panier: true }, 1, by), WooCmd.lineGroup(rec, { name: 'z', sku: 'RIEN' }, 2, by)]; })()`), ['Poulet', 'Paniers personnalisés', 'Non reconnus']);
+
 /* ══════════ 38. COMMANDES DU SITE → PANIER EN ATTENTE (2026-12-09) ══════════ */
 reset();
 sandbox.__stock = [sp('m', 'Museau', { price: 6 })]; sandbox.__stock[0].variants[0].sku = 'MUS-1';

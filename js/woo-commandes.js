@@ -290,6 +290,14 @@ const WooCmd = {
     });
     return n;
   },
+  /* Groupe de préparation d'une ligne du site (i = son rang dans la commande ; -1 = ligne reprise du panier) */
+  lineGroup(rec, l, i, by) {
+    if (l.panier) return 'Paniers personnalisés';
+    by = by || this._unitsBy();
+    const it = i >= 0 ? (rec.items || []).find(x => x.wooLine === i) : (rec.items || []).find(x => x.name && l.name.startsWith(x.name) && (x.sku || '') === l.sku);
+    const u = it || this.unitOf(l, by);
+    return u ? Stock.meatGroup(u.kind || 'M', u.pId) : 'Non reconnus';
+  },
   missingLines(rec) { const w = rec.woo || {}; return (w.lines || []).map((l, i) => (!l.ok && !l.linked && !l.panier && U.num(l.qty) > 0 ? i : -1)).filter(i => i >= 0); },
   pendingPaniers(rec) { return ((rec.woo || {}).paniers || []).filter(p => !p.done); },
   /* Montants de la commande, TTC tels que payés : total, dont frais d'envoi, et produits sans frais d'envoi (après code promo) */
@@ -597,12 +605,16 @@ const WooCmd = {
         ? `<button type="button" class="badge warn woo-link" onclick="WooCmd.linkLine('${rec.id}',${i})" title="Associer ce produit à un article du stock (retenu pour les prochaines commandes)">${lbl} · ${U.icon('link')} Associer</button>`
         : `<span class="badge warn" title="Ce produit n'a pas de SKU connu de l'appli : il ne sera pas chargé dans la vente">${lbl}</span>`;
     };
-    const rows = lines.map((l, i) => {
+    const row = i => {
+      const l = lines[i];
       const nameCell = !l.panier && !l.ok && !l.linked && admin && w.lines && !w.cancelled && !(old && by.bySku.has(this._skuKey(l.sku)))
         ? `<a href="javascript:void 0" onclick="WooCmd.linkLine('${rec.id}',${i})" title="Associer à un article du stock">${U.esc(l.name)}</a>` : U.esc(l.name);
       // réponses du questionnaire collées à l'article (sous sa ligne), pour ne rien aller vérifier sur le site (Antho 2026-12-14)
       const qa = (l.meta || []).length ? `<tr class="woo-qrow"><td></td><td colspan="4"><dl class="woo-qline">${l.meta.map(x => `<dt>${U.esc(x.k)}</dt><dd>${U.esc(x.v)}</dd>`).join('')}</dl></td></tr>` : '';
-      return `<tr${qa ? ' class="woo-hasq"' : ''}><td class="num"><b>${U.qty(l.qty)}×</b></td><td>${nameCell}</td><td class="muted">${l.sku ? U.esc(l.sku) : '—'}</td><td>${status(l, i)}</td><td class="num" style="white-space:nowrap;">${U.eur(l.total)}</td></tr>${qa}`; }).join('');
+      return `<tr${qa ? ' class="woo-hasq"' : ''}><td class="num"><b>${U.qty(l.qty)}×</b></td><td>${nameCell}</td><td class="muted">${l.sku ? U.esc(l.sku) : '—'}</td><td>${status(l, i)}</td><td class="num" style="white-space:nowrap;">${U.eur(l.total)}</td></tr>${qa}`; };
+    // rangées par viande (Antho 2026-12-31) : tout le poulet d'un coup, puis tout le bœuf…
+    const rows = U.byMeat(lines.map((l, i) => i), i => ({ meat: this.lineGroup(rec, lines[i], w.lines ? i : -1, by), name: lines[i].name }))
+      .map(g => `<tr class="meat-row"><th colspan="5">${U.esc(g.meat)} <span>${U.qty(g.rows.reduce((a, i) => a + U.num(lines[i].qty), 0))} art.</span></th></tr>` + g.rows.map(row).join('')).join('');
     const addrTxt = [a.name, a.company, a.l1, a.l2, [a.postcode, a.city].filter(Boolean).join(' '), a.country && a.country !== 'FR' ? a.country : ''].filter(Boolean).map(U.esc).join('<br>');
     const todo = this.pendingPaniers(rec).length;
     const follow = this._can() && rec.mode !== 'clickcollect' && !w.cancelled && /^\d+$/.test(String(w.id));   // suivi Boxtal (2026-12-22)

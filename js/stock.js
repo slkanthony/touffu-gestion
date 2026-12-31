@@ -213,6 +213,13 @@ const Stock = {
     const q = Store.state.stockM.find(x => x.id === p.twinId);
     return q && q.twinId === p.id ? q : null;   // liaison valable seulement dans les deux sens
   },
+  /* Groupe de préparation d'une ligne de panier / ticket : la viande du produit (kind M), sinon Accessoires / Consommables */
+  meatGroup(kind, pId) {
+    if (kind === 'A') return 'Accessoires';
+    if (kind === 'C') return 'Consommables';
+    const p = (Store.state.stockM || []).find(x => x.id === pId), m = p ? String(p.meatType || '').trim() : '';
+    return m ? m.charAt(0).toUpperCase() + m.slice(1) : 'Autre';
+  },
   twinIdOf(pId) { const t = this.twinOf(Store.state.stockM.find(x => x.id === pId)); return t ? t.id : ''; },
   _twinKey(name) {
     return String(name || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')

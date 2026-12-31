@@ -537,6 +537,12 @@ const Ventes = {
     if (!this.balOn || !b) return 0;
     return b > 0 ? Math.round(Math.min(b, Math.max(0, total)) * 100) / 100 : b;
   },
+  /* Ticket venant d'un panier / d'une commande : lignes affichées par viande (Antho 2026-12-31). Affichage seulement : l'ordre de this.cart ne change pas. */
+  _cartRows(row) {
+    if (!this._basketId && !this._woo && !this._fromComposer) return this.cart.map(row).join('');
+    return U.byMeat(this.cart.map((c, i) => i), i => ({ meat: Stock.meatGroup(this.cart[i].kind, this.cart[i].pId), name: this.cart[i].name + ' ' + (this.cart[i].label || '') }))
+      .map(g => `<tr class="meat-row"><th colspan="7">${U.esc(g.meat)} <span>${U.qty(g.rows.reduce((a, i) => a + U.num(this.cart[i].qty), 0))} art.</span></th></tr>` + g.rows.map(i => row(this.cart[i], i)).join('')).join('');
+  },
   ticketCard() {
     this._autoLots();
     const gross = this.cart.reduce((a, c) => a + c.price * c.qty, 0);
@@ -548,13 +554,13 @@ const Ventes = {
       <h2>🛒 Ticket en cours (${this.cart.length}) — stock ${this.source === 'event' ? 'événement' : 'général'}</h2>
       ${this.cart.some(c => c.needLot) ? `<div class="badge warn" style="margin-bottom:8px;white-space:normal;">📋 Venant d'un panier — choisis le lot de chaque ligne (vérifie le n° de lot / la DLUO du produit que tu as en main). La validation est bloquée tant qu'un lot manque.</div>` : ''}
       <div class="table-wrap"><table><thead><tr><th class="col-name">Produit</th><th>Lot</th><th>DLUO</th><th class="num">Prix</th><th class="num">Qté</th><th class="num">Total</th><th></th></tr></thead>
-        <tbody>${this.cart.map((c, i) => `<tr>
+        <tbody>${this._cartRows((c, i) => `<tr>
           <td class="col-name"><b>${U.esc(c.name)}</b> <span class="muted">${U.esc(c.label)}</span>${c.det && c.det.length ? `<div class="muted" style="font-size:.8rem;">${c.det.map(U.esc).join(' · ')}</div>` : ''}${c.kind === 'C' ? this._consoDimsTxt(c.pId) + ' <span class="badge info">conso</span>' : ''}${c.src && c.src !== this.source ? ` <span class="badge warn" title="Cette ligne sera déduite d'un autre stock que le reste du ticket">stock ${c.src === 'event' ? 'événement' : 'général'}</span>` : ''}${U.num(c.vLots) >= 2 ? ` <span class="badge info">lot de ${c.vLots} · ${U.qty(c.qty * c.vLots)} pièces</span>` : ''}</td>
           ${(() => { const lp = this._lotParts(c.lotLabel); return `<td>${c.needLot ? this._lotPicker(c, i) : (lp.lots ? lp.lots : '—')}</td><td>${lp.dluos || '—'}</td>`; })()}
           <td class="num"><input type="number" step="0.01" value="${c.price.toFixed(2)}" style="width:80px;" onchange="Ventes.setCartPrice(${i},this.value)">${c.kind === 'C' ? '' : `<div class="tk-gift"><button type="button" class="badge woo-link ${c.free ? 'ok' : 'info'}" aria-pressed="${!!c.free}" title="${c.free ? 'Cliquer pour remettre le prix' : 'Offrir ce produit : prix à 0 €, le stock est quand même déduit'}" onclick="Ventes.toggleCartGift(${i})">🎁 ${c.free ? 'Offert' : 'Cadeau'}</button></div>`}</td>
           <td class="num"><input type="number" step="1" min="1" value="${c.qty}" style="width:74px;" onchange="Ventes.cart[${i}].qty=Math.max(1,Math.round(U.num(this.value)));Ventes.render()"></td>
           <td class="num"><b>${U.eur(c.price * c.qty)}</b>${c.free && U.num(c.origPrice) > 0 ? `<br><s class="muted" title="Valeur du cadeau">${U.eur(c.origPrice * c.qty)}</s>` : ''}</td>
-          <td><button class="btn-icon" onclick="Ventes.cart.splice(${i},1);Ventes.render()">🗑️</button></td></tr>`).join('')}</tbody>
+          <td><button class="btn-icon" onclick="Ventes.cart.splice(${i},1);Ventes.render()">🗑️</button></td></tr>`)}</tbody>
         <tfoot>${this.discOn ? `<tr><th colspan="5">Sous-total</th><th class="num">${U.eur(gross)}</th><th></th></tr><tr><th colspan="5">Réduction (${U.qty(pct)} %)</th><th class="num">− ${U.eur(disc)}</th><th></th></tr>` : ''}<tr><th colspan="5">Total</th><th class="num">${U.eur(total)}</th><th></th></tr>${ba ? `<tr><th colspan="5">${ba > 0 ? 'Avoir déduit' : 'Solde à régler'}</th><th class="num">${ba > 0 ? '−' : '+'} ${U.eur(Math.abs(ba))}</th><th></th></tr><tr><th colspan="5">À payer</th><th class="num">${U.eur(total - ba)}</th><th></th></tr>` : ''}</tfoot></table></div>
       <div class="fg mt" style="max-width:420px;"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" ${this.discOn ? 'checked' : ''} onchange="Ventes.discOn=this.checked;Ventes.render()"> 🏷️ Réduction sur la commande (client partenaire…)</label>
         ${this.discOn ? `<div class="frow" style="align-items:center;gap:6px;margin-top:6px;"><input id="v_disc" type="number" step="0.5" min="0" max="100" value="${U.esc(String(this.discPct))}" style="width:90px;" onchange="Ventes.discPct=U.num(this.value);Ventes.render()"> <span>% sur tout le ticket</span><input id="v_disc_code" type="text" value="${U.esc(this.discCode || '')}" placeholder="code (option)" data-clcombo="codes" autocomplete="off" style="width:170px;" onchange="Ventes.setDiscCode(this.value)" title="Code utilisé (information : gardé dans l'historique de la vente)"></div>` : `<div class="frow" style="margin-top:6px;"><input id="v_disc_code" type="text" value="${U.esc(this.discCode || '')}" placeholder="🏷️ code partenaire / réduction…" data-clcombo="codes" autocomplete="off" style="width:240px;" onchange="Ventes.setDiscCode(this.value)" title="Un code de partenaire applique tout seul sa réduction"></div>`}</div>
