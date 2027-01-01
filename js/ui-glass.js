@@ -201,6 +201,7 @@ const Notif = {
     const out = [], s = n => n > 1 ? 's' : '';
     const web = Woo._canPush() && Woo.stockMode() !== 'off' ? Woo.pendingItems().length : 0;
     if (web) out.push({ key: 'web:' + web, group: 'À faire', ico: 'globe', title: web + ' stock' + s(web) + ' à envoyer au site', sub: 'Modifié' + s(web) + ' dans l\'appli depuis le dernier envoi', go: 'Woo.askPending()' });
+    if (typeof Urssaf !== 'undefined') out.push(...Urssaf.notifItems());   // déclaration à faire (2027-01-01)
     const todo = Ventes.todoCount();
     if (todo) out.push({ key: 'traiter:' + todo, group: 'À faire', ico: 'clipboard-list', title: todo + ' article' + s(todo) + ' vendu' + s(todo) + ' à traiter', sub: 'Pas encore sorti' + s(todo) + ' du stock', go: 'Ventes.openTodo()' });
     out.push(...Gaspi.notifItems());
