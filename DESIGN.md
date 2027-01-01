@@ -232,6 +232,11 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Une personne = une ligne `.pt-card.av-row` : nom cliquable (ouvre la fiche), code du site en `.tag` + pastille d'état (`Avoirs.stateBadge`), montant `.pt-due`, puis « Avoir utilisé » (caramel) et « Créer / Modifier le code » (verre). Passe à la ligne sur téléphone.
 - Répertoire → Partenaires & avoirs : second `.seg` en trois parties sous la barre d'onglets.
 
+### Compte rendu URSSAF (`js/urssaf.js`, `css/urssaf.css`, 2027-01-01)
+- Achats → bouton en verre « Compte rendu URSSAF » à côté de « Nouvelle facture » : fenêtre large, mois en haut, **note rouge** `.ur-note` (montant facturé, pas le net Stripe ; `.warn` ambre pour un avertissement), deux sections `.ur-sec`, totaux `.ur-total`.
+- Une ligne `.ur-row` = une case à cocher sur toute la ligne (≥ 48 px) ; décochée : estompée **et** montant barré. Une ligne douteuse porte un badge écrit, jamais la couleur seule.
+- L'image exportée est dessinée par l'appli (canvas, `U.imgPalette`), comme les devis : pas de html2canvas (ressource externe, et il ne sait pas rendre le verre).
+
 ### Suivi de colis
 - `WooCmd.trackCard(id)` dans un `[data-bx-card]` : dernière étape en badge, référence et lien du colis, puis frise verticale (`.bx-list`, étape en cours en vert). Version une ligne : `WooCmd.trackChip(id)` dans un `[data-bx-chip]`.
 

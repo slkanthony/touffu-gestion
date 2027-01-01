@@ -1,0 +1,29 @@
+/* COMPTE RENDU URSSAF (2027-01-01, js/urssaf.js) — mise en page seulement : couleurs, rayons et ombres viennent des variables (DESIGN.md §2 et §4). */
+.ur-month { max-width: 280px; margin-bottom: 12px; }
+.ur-note { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 12px 14px; border: 1px solid var(--alerte); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--alerte) 14%, transparent); }
+.ur-note.warn { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); font-size: .9rem; }
+.ur-note > span { flex: 1 1 auto; min-width: 0; }
+.ur-note .ico { flex: none; width: 20px; height: 20px; color: var(--alerte); }
+.ur-note.warn .ico { color: var(--warn); }
+.ur-load { padding: 28px 0; text-align: center; }
+.ur-sec { margin-bottom: 16px; padding: 12px 14px; border: 1px solid var(--glass-border); border-radius: var(--radius-sm); background: var(--glass-soft); }
+.ur-head { display: flex; align-items: center; gap: 10px; }
+.ur-head h3 { flex: 1 1 auto; margin: 0; }
+.ur-head > b { font-size: 1.1rem; }
+.ur-ico { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 999px; background: var(--well); color: var(--caramel-2); }
+.ur-row { display: grid; grid-template-columns: 24px 44px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 48px; padding: 8px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.ur-head + .ur-row { margin-top: 10px; }
+.ur-row input { margin: 0; }
+.ur-day { color: var(--gris); font-size: .85rem; }
+.ur-what { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.ur-what small { color: var(--gris); }
+.ur-what .badge { white-space: normal; }
+.ur-amt { white-space: nowrap; }
+.ur-row.off :is(.ur-day, .ur-amt, .ur-what > b, .ur-what > small) { opacity: .5; }   /* le badge « à vérifier » reste lisible */
+.ur-row.off .ur-amt { text-decoration: line-through; }
+.ur-total { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--caramel); border-radius: var(--radius-sm); background: var(--well); }
+.ur-total > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.ur-total .all { padding-top: 8px; border-top: 1px solid var(--line); font-weight: 700; font-size: 1.1rem; }
+.ur-total .all b { font-size: 1.6rem; color: var(--caramel-2); white-space: nowrap; }
+.ur-total small { color: var(--gris); }
+.ur-foot { margin: 10px 0 0; font-size: .82rem; }
