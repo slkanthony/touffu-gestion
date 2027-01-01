@@ -71,10 +71,6 @@ run(`Store.state.stockM = [{ id: 'sp', name: 'Spratt', variants: [
   __r = { id: 'r1', productId: 'sp', productName: 'Spratt', lot: '338126', dluo: '2027-05-12', lines: [{ vId: 'v100', label: '100G', qty: 24 }, { vId: 'v250', label: '250G', qty: 12 }], status: 'todo' };
   Store.state.labels = [__r];`);
 eq('0a plan : +24 sur le lot existant, +12 sur un lot à créer', run(`Etiq.stockPlan(__r, __r.lines).map(x => [x.vId, x.delta, x.newLot])`), [['v100', 24, false], ['v250', 12, true]]);
-eq('0a case « Entrer en stock » : cochée si une taille du lot est nouvelle', run(`Etiq.stockDefault(__r)`), true);
-eq('0a ré-étiquetage d’un lot déjà en stock : décochée', run(`Etiq.stockDefault(Object.assign({}, __r, { lines: [{ vId: 'v100', qty: 24 }] }))`), false);
-eq('0a n° de lot inconnu : cochée', run(`Etiq.stockDefault(Object.assign({}, __r, { lot: 'NOUVEAU', lines: [{ vId: 'v100', qty: 24 }] }))`), true);
-eq('0a demande déjà entrée en stock : décochée', run(`Etiq.stockDefault(Object.assign({}, __r, { applied: { v100: { lotId: 'L1', qty: 24 } } }))`), false);
 eq('0a deux lignes appliquées', run(`Etiq.applyStock(__r, __r.lines)`), 2);
 eq('0a 100G : 5 + 24 = 29 sur le lot 338126 (stock événement intact)', run(`(() => { const l = Store.state.stockM[0].variants[0].lots[0]; return [l.qtyGeneral, l.qtyEvent]; })()`), [29, 2]);
 eq('0a 250G : lot 338126 créé avec 12, DLUO et coût de la variante', run(`(() => { const l = Store.state.stockM[0].variants[1].lots[0]; return [l.lotNumber, l.qtyGeneral, l.dluo, l.costUnit]; })()`), ['338126', 12, '2027-05-12', 1.9]);
@@ -89,6 +85,25 @@ eq('0c tout retiré : 100G revient à 5, 250G à 0, plus rien d’appliqué', ru
 /* Retrait plus grand que le lot (stock vendu entre-temps) : jamais sous 0. */
 run(`__r.applied = { v100: { lotId: 'L1', qty: 20 } }; Store.state.stockM[0].variants[0].lots[0].qtyGeneral = 3; Etiq.applyStock(__r, []);`);
 eq('0d jamais de stock négatif', run(`Store.state.stockM[0].variants[0].lots[0].qtyGeneral`), 0);
+/* Case du stock jamais cochée d'avance, décochée = le stock ne bouge pas ; l'historique entre le stock après coup (Antho 2027-01-01).
+   Lot L1 à 5, demande de 24. Faites sans cocher → 5. Historique sans cocher → 5. Historique coché → 29. Remise à faire, 20 sans cocher → 29. Historique coché → 25. */
+run(`__k0 = { modal: U.modal, close: U.closeModal, num: U.numVal, val: U.val, toast: U.toast, get: document.getElementById, open: Sachets.open };
+  __chk = false; __q = 24; U.modal = m => { __m = m; }; U.closeModal = () => {}; U.numVal = () => __q; U.val = () => '2027-05-12'; U.toast = () => {}; Sachets.open = () => {};
+  document.getElementById = i => i === 'edStock' ? { checked: __chk } : i === 'edDluo' ? {} : null;
+  __l0 = { id: 'L1', lotNumber: '338126', dluo: '', qtyGeneral: 5, qtyEvent: 0 }; Store.state.stockM[0].variants[0].lots = [__l0];
+  __h = { id: 'h1', productId: 'sp', lot: '338126', lines: [{ vId: 'v100', label: '100G', qty: 24 }], status: 'todo' }; Store.state.labels = [__h];
+  __go = (q, c) => { __q = q; __chk = c; Etiq.markDone('h1'); __m.onOk(); return [__l0.qtyGeneral, __h.status]; };
+  __box = () => { Etiq.markDone('h1'); return /id="edStock"/.test(__m.body) && !/checked/.test(__m.body.match(/<input type="checkbox"[^>]*?onchange/)[0]); };`);
+eq('0a case présente et décochée, lot déjà en stock', run(`__box()`), true);
+eq('0a case présente et décochée, lot nouveau', run(`(__h.lot = 'NOUVEAU', __x = __box(), __h.lot = '338126', __x)`), true);
+eq('0a faites sans cocher : stock inchangé', run(`__go(24, false)`), [5, 'done']);
+run(`__h.doneAt = 111;`);
+eq('0a historique sans cocher : stock inchangé', run(`[__go(24, false)[0], !!__h.applied]`), [5, false]);
+eq('0a historique coché : 5 + 24 = 29, date de validation gardée', run(`[__go(24, true)[0], __h.doneAt, __h.stockAt > 0]`), [29, 111, true]);
+eq('0a déjà entrée, toujours décochée', run(`__box()`), true);
+eq('0a refaite à 20 sans cocher : stock inchangé', run(`(__h.status = 'todo', __go(20, false))`), [29, 'done']);
+eq('0a historique coché ensuite : seule la différence, 25', run(`__go(20, true)[0]`), 25);
+run(`U.modal = __k0.modal; U.closeModal = __k0.close; U.numVal = __k0.num; U.val = __k0.val; U.toast = __k0.toast; document.getElementById = __k0.get; Sachets.open = __k0.open; Store.state.labels = [];`);
 /* Lots proposés : en stock (toutes tailles, même n°) regroupés ; texte à copier pour le skill d'impression. */
 eq('0e lots regroupés par n°', run(`Etiq.lotsFor(Store.state.stockM[0]).map(l => [l.lot, l.inStock])`), [['338126', true]]);
 eq('0f texte à copier', run(`Etiq.copyTxt({ productId: 'sp', lot: '338126', dluo: '2027-05-12', lines: [{ label: '100G', qty: 24 }, { label: '250G', qty: 12 }] })`), 'Spratt — lot 338126 — DLUO 12/05/2027 : 24 × 100G, 12 × 250G');
