@@ -222,9 +222,10 @@ const Urssaf = {
   open() {
     if (App.isViewer || App.isTeam) return;
     const D = this.due(); this.month = D.state === 'now' || D.state === 'late' ? D.per : U.monthKey(Date.now());
-    U.modal({ title: `${U.icon('landmark')} Compte rendu URSSAF`, wide: true, okLabel: `${U.icon('image')} Exporter en image`, onOk: () => { this.exportImg(); return false; },
+    U.modal({ title: `${U.icon('landmark')} Compte rendu URSSAF`, wide: true, okLabel: `${U.icon('image')} Copier l'image`, onOk: () => { this.copyImg(); return false; },
       body: `<div class="fg ur-month"><label>Période à déclarer</label><select id="urMonth" onchange="Urssaf.setMonth(this.value)">${this._options()}</select></div>
         <div class="ur-note" role="note">${U.icon('info')}<span><b>${this.NOTE}</b></span></div><div id="urBox" aria-live="polite"></div>` });
+    document.getElementById('modalOk').insertAdjacentHTML('beforebegin', `<button type="button" class="btn-ghost" id="urSave" onclick="Urssaf.exportImg()">${U.icon('download')} Enregistrer</button>`);
     this.load();
   },
   setMonth(k) { this.month = k; this.load(); },
@@ -270,7 +271,7 @@ const Urssaf = {
   _day(ts) { const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); },
   paint() {
     const box = document.getElementById('urBox'), ok = document.getElementById('modalOk'); if (!box) return;
-    if (ok) ok.disabled = this.busy;
+    [ok, document.getElementById('urSave')].forEach(b => { if (b) b.disabled = this.busy; });
     if (this.busy) { box.innerHTML = '<p class="muted ur-load">Lecture des commandes du site…</p>'; return; }
     const d = this._data(), T = this.totals(d, this.month), wait = d.site.filter(l => l.flag === 'wait').length, n = d.skipped;
     box.innerHTML = `${this.err ? `<div class="ur-note warn" role="alert">${U.icon('triangle-alert')}<span>${U.esc(this.err)}</span><button type="button" class="btn-ghost btn-sm" onclick="Urssaf.load()">Réessayer</button></div>` : ''}
@@ -318,13 +319,23 @@ const Urssaf = {
     notes.forEach(t => { txt(t, pad, y + 4, font(500, 15), P.fg); y += 22; });
     return cv;
   },
-  async exportImg() {
+  async _png() { const cv = await this.canvas(), blob = await new Promise(r => cv.toBlob(r, 'image/png')); if (!blob) throw new Error('image'); return { blob, url: cv.toDataURL('image/png') }; },
+  /* Antho 2027-01-01 : coller l'image directement dans une conversation ; si le navigateur refuse la copie (http://), elle est enregistrée */
+  async copyImg() {
     if (this.busy) return;
     try {
-      const name = 'URSSAF-' + this.month + '.png', cv = await this.canvas(), blob = await new Promise(r => cv.toBlob(r, 'image/png'));
-      if (!blob) throw new Error('image');
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-      U.toast('Image enregistrée : ' + name);
+      const im = await this._png();
+      if (await U.copyImage(im.blob, im.url)) { U.toast('Image copiée : colle-la dans ta conversation.'); return; }
+      this._save(im.blob); U.toast('Copie refusée par le navigateur : l\'image est enregistrée dans tes téléchargements.', true);
     } catch (e) { U.toast('Impossible de créer l\'image.', true); }
+  },
+  _save(blob) {
+    const name = 'URSSAF-' + this.month + '.png', a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    return name;
+  },
+  async exportImg() {
+    if (this.busy) return;
+    try { U.toast('Image enregistrée : ' + this._save((await this._png()).blob)); } catch (e) { U.toast('Impossible de créer l\'image.', true); }
   }
 };
