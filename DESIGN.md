@@ -238,6 +238,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - **Nature** sous chaque ligne (`.ur-nat`, caramel) : achat-revente / artisanat ; article non reconnu = petit `.seg` pour trancher. Totaux en grille `.ur-grid` (natures en lignes, Site / En direct / Total en colonnes), jamais un `<table>` (il serait empilé sur téléphone).
 - **Remboursement du site** : la commande affiche son reste (« 15 € remboursés sur 40 € ») ; fait un mois suivant, il est rappelé ce mois-là dans une note ambre.
 - **Alerte** : Paramètres → Réglages financiers → Déclaration URSSAF (`Urssaf.settingsHtml()`), ligne « À faire » dans la cloche et question à l'ouverture, une fois par jour, jusqu'à « J'ai fait cette déclaration ».
+- Bouton principal « Copier l'image » (`U.copyImage`, à coller dans une conversation), « Enregistrer » en verre à côté ; copie refusée : l'image est enregistrée.
 - L'image exportée est dessinée par l'appli (canvas, `U.imgPalette`), comme les devis : pas de html2canvas (ressource externe, et il ne sait pas rendre le verre).
 
 ### Suivi de colis
