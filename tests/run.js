@@ -2518,12 +2518,37 @@ async function t91() {
     __d = Urssaf.build('2026-12', __O, __S2, true);`);
   eq('91a site : total facturé port compris, au mois de la commande', run(`__d.site.map(l => [l.key, l.amount, l.on])`), [['w4', 20, true], ['sc', 75, false], ['w2', 44.61, true], ['w3', 30.3, true]]);
   eq('91b direct : port compris, annulée et autre mois exclus', run(`__d.direct.map(l => [l.key, l.amount, l.on])`), [['sd', 70.3, true], ['se', 56.8, true], ['sf', 642.8, true]]);
-  eq('91c totaux', run(`(T => [T.site, T.direct, T.all, T.off, T.offAmount])(Urssaf.totals(__d, {}))`), [94.91, 769.9, 864.81, 1, 75]);
-  eq('91d décocher / cocher', run(`(T => [T.site, T.direct, T.all, T.off])(Urssaf.totals(__d, { w3: 0, sc: 1, se: 0 }))`), [139.61, 713.1, 852.71, 2]);
+  eq('91c totaux', run(`(T => [T.site.t, T.direct.t, T.all.t, T.off, T.offAmount])(Urssaf.totals(__d, '2026-12'))`), [94.91, 769.9, 864.81, 1, 75]);
+  eq('91d décocher / cocher', run(`(Store.state.meta.urssafPick = { w3: 0, sc: '2026-12', se: 0 }, (T => [T.site.t, T.direct.t, T.all.t, T.off])(Urssaf.totals(__d, '2026-12')))`), [139.61, 713.1, 852.71, 2]);
+  run(`Store.state.meta.urssafPick = {};`);
   eq('91e annulées et remboursées comptées à part, paiement attendu signalé', run(`[__d.skipped, __d.site.find(l => l.key === 'w3').flag]`), [2, 'wait']);
   eq('91f site injoignable : la vente de l’appli est la seule trace, elle compte', run(`Urssaf.build('2026-12', [], [__S2[0], __S2[1]], false).site.map(l => [l.key, l.amount, l.on])`), [['sa', 78, true], ['sb', 44.61, true]]);
   eq('91g vente directe du même montant qu’une commande sans vente : signalée, pas retirée', run(`(d => [d.direct[0].flag, d.direct[0].on])(Urssaf.build('2026-12', [__o(9, 'completed', '2026-12-05T10:00:00Z', 70.3)], [__S2[3]], true))`), ['dup', true]);
-  eq('91h centimes : pas d’erreur d’arrondi', run(`Urssaf.totals({ site: [0.1, 0.2, 33.335].map((a, i) => ({ key: 'x' + i, amount: Urssaf._r(a), on: true })), direct: [] }, {}).all`), 33.64, 0.0001);
+  eq('91h centimes : pas d’erreur d’arrondi', run(`Urssaf.totals({ site: [0.1, 0.2, 33.335].map((v, i) => ({ key: 'x' + i, amount: Urssaf._r(v), a: 0, on: true })), direct: [] }, '2026-12').all.t`), 33.64, 0.0001);
+  /* Nature : commande 30,30 = 2 + 4,50 de mastication + laisse 17 (sans SKU, devinée) + 6,80 de port au prorata → artisanat 30,30 × 17 / 23,50 = 21,92.
+     Vente reliée : 30 d'accessoire + 20 de mastication, 50 + 5 de port → artisanat 33. Panier sur mesure sans vente : achat-revente. */
+  run(`__l = (name, sku, total) => ({ name, sku, qty: 1, subtotal: total, total });
+    Store.state.stockM = [{ id: 'pm', name: 'Moules', meatType: 'Poisson', variants: [{ id: 'v', mode: 'gram', value: 50, sku: 'MOULES', enabled: true, lots: [] }] }]; Store.state.catalogA = [{ id: 'pa', name: 'Longe', category: 'Longe', sku: 'LONGE-X', bom: [], stockGeneral: 0, stockEvent: 0 }];
+    Store.state.settings.wooPaniers = [{ id: 'p', sku: 'PANIER-M', name: 'Panier M' }];
+    __N = [__o(20, 'on-hold', '2026-12-28T10:00:00Z', 30.3, { items: [__l('Nerf', 'MOULES', 2), __l('Moules', 'MOULES', 4.5), __l('Laisse Classique - 1m20', '', 17)] }), __o(21, 'completed', '2026-12-02T10:00:00Z', 55, { items: [__l('Panier', 'PANIER-M', 50)] }),
+      __o(22, 'completed', '2026-12-03T10:00:00Z', 40, { items: [__l('Panier', 'PANIER-M', 40)] }), __o(23, 'completed', '2026-12-04T10:00:00Z', 25, { items: [__l('Autre nom', 'LONGE-X', 25)] })];
+    __NS = [__v('n1', '2026-12-04T10:00:00Z', 50, { ...__on, wooId: 21, items: [{ kind: 'A', pId: 'pa', price: 30, qty: 1 }, { kind: 'M', pId: 'pm', price: 10, qty: 2 }] }),
+      __v('n2', '2026-12-05T10:00:00Z', 44.9, { payment: 'sumup', source: 'event', origin: '', eventName: 'Marché', items: [{ kind: 'M', name: 'LONGES 19MM 5M', price: 25, qty: 1 }, { kind: 'M', name: 'Poignée', price: 9.9, qty: 1 }, { kind: 'M', pId: 'pm', name: 'Moules', price: 10, qty: 1 }] })];
+    __nd = Urssaf.build('2026-12', __N, __NS, true);`);
+  eq('91k part artisanat et part devinée', run(`__nd.site.concat(__nd.direct).map(l => [l.key, l.a, l.u, l.g])`), [['w21', 33, 0, 'm'], ['w22', 0, 0, 'm'], ['w23', 25, 0, 'm'], ['w20', 21.92, 21.92, 'a'], ['sn2', 34.9, 34.9, 'a']]);
+  eq('91l tableau achat-revente / artisanat × site / direct', run(`(T => [T.site, T.direct, T.all, T.unsure])(Urssaf.totals(__nd, '2026-12'))`), [{ m: 70.38, a: 79.92, t: 150.3 }, { m: 10, a: 34.9, t: 44.9 }, { m: 80.38, a: 114.82, t: 195.2 }, 2]);
+  eq('91m nature choisie par Antho', run(`(Store.state.meta.urssafNat = { w20: 'm' }, (l => [l.a, l.u, l.g])(Urssaf.build('2026-12', __N, [], true).site.find(l => l.key === 'w20')))`), [0, 21.92, 'm']);
+  /* Report : chèque du 28 décembre décoché, encaissé en janvier → compté une seule fois, en janvier */
+  run(`Store.state.meta.urssafNat = {}; Store.state.meta.urssafPick = { w3: 0, '2026-12': { w1: 0 } }; __t = per => (d => [Urssaf.totals(d, per).site.t, (d.site.find(l => l.key === 'w3') || {}).flag || ''])(Urssaf.full(per, __O, [], true));`);
+  eq('91n décochée : reproposée en janvier, pas comptée d’office', run(`[__t('2026-12'), __t('2027-01')]`), [[64.61, 'wait'], [55, 'late']]);
+  eq('91o cochée en janvier : comptée là seulement', run(`(Store.state.meta.urssafPick.w3 = '2027-01', [__t('2026-12'), __t('2027-01'), __t('2027-02')])`), [[64.61, 'moved'], [85.3, 'late'], [0, '']]);
+  eq('91p trimestre = somme des trois mois', run(`(Store.state.meta.urssafPick = {}, ['2026-T4', '2026-10', '2026-11', '2026-12'].map(p => Urssaf.totals(Urssaf.full(p, __O, __S2, true), p).all.t))`), [1026.06, 0, 161.25, 864.81]);
+  /* Alerte : du 1er au 15 */
+  run(`__due = (d, f) => { Store.state.settings.urssafFreq = f; const x = Urssaf.due(new Date(d)); return [x.per, x.key, x.state]; };`);
+  eq('91q chaque mois', run(`[__due('2027-01-01T08:00', 'month'), __due('2027-01-15T22:00', 'month'), __due('2027-01-16T00:10', 'month')]`), [['2026-12', 'm2026-12', 'now'], ['2026-12', 'm2026-12', 'now'], ['2026-12', 'm2026-12', 'late']]);
+  eq('91r chaque trimestre', run(`[__due('2027-01-02T08:00', 'quarter'), __due('2027-03-31T08:00', 'quarter'), __due('2027-04-01T08:00', 'quarter')]`), [['2026-T4', 'q2026-10', 'now'], ['2026-T4', 'q2026-10', 'late'], ['2027-T1', 'q2027-01', 'now']]);
+  eq('91s jour choisi, mois court, déjà déclarée, coupée', run(`(Store.state.settings.urssafAlert = { on: true, from: 31, to: 31 }, [__due('2027-02-27T08:00', 'month')[2], __due('2027-02-28T08:00', 'month')[2], (Store.state.meta.urssafDone = { 'm2027-01': '2027-02-28' }, __due('2027-02-28T08:00', 'month')[2]), (Store.state.settings.urssafAlert.on = false, Urssaf._active())])`), ['soon', 'now', 'done', null]);
+  run(`Store.state.meta.urssafPick = {}; Store.state.meta.urssafDone = {};`);
   const inv = [];
   sandbox.__inv = inv;
   run(`App.isViewer = false; WooCmd.__can = WooCmd._can; WooCmd._can = () => true; WooCmd.__i = WooCmd._invoke; WooCmd._invoke = async b => { __inv.push(b); return { ok: true, complet: true, orders: [{ id: 2, number: '2', status: 'completed', total: 44.61, date: '2026-12-05T10:00:00Z' }] }; };

@@ -137,7 +137,7 @@ const App = {
     if (this.visitMode) document.body.classList.add('visit-mode');
     if (this.isViewer || this.isTeam) { const b = document.querySelector('.topnav-brand'); if (b) b.title = this.isViewer ? 'Mode lecture seule' : 'Profil équipe'; }
     Store.logConnexion();
-    if (!this.isViewer && !this.isTeam) setTimeout(() => this._maybeAskCleanup(), 4000); setTimeout(() => { Backup.auto().catch(e => console.error(e)); }, 2500); setTimeout(() => { if (typeof Compta !== 'undefined') Compta.maybeRemind(); }, 7000);
+    if (!this.isViewer && !this.isTeam) setTimeout(() => this._maybeAskCleanup(), 4000); setTimeout(() => { Backup.auto().catch(e => console.error(e)); }, 2500); setTimeout(() => { if (typeof Compta !== 'undefined') Compta.maybeRemind(); }, 7000); setTimeout(() => { if (typeof Urssaf !== 'undefined') Urssaf.remind(); }, 9000);
     this._syncVisitEye();
     this.buildNav();
     if (typeof StoreAg !== 'undefined') StoreAg.start();

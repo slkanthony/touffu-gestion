@@ -8,7 +8,11 @@
    · Jamais deux fois la même vente : une vente « en ligne » de l'appli est déjà comptée par sa commande. Si aucune commande ne lui correspond, elle est
      montrée « à vérifier », non cochée (cochée si le site n'a pas pu être lu : c'est alors la seule trace).
    · Annulée, remboursée, échouée, jamais payée : pas dans la liste (le nombre est affiché).
-   Les cases changées sont gardées par mois dans meta.urssafPick { 'AAAA-MM': { clé: 0 | 1 } } (seulement ce qui diffère du choix par défaut). Réservé à l'admin. */
+   · Nature (Antho 2027-01-01) : achat-revente (mastication) ou artisanat (accessoires), d'après les articles de la vente reliée, sinon ceux de la commande
+     (SKU, association mémorisée). Le port suit les articles au prorata. Un article inconnu est classé d'après son nom et reste modifiable (meta.urssafNat).
+   · Report : une ligne décochée est proposée, non cochée, dans les périodes suivantes (12 mois) ; cochée là, elle n'est comptée que là.
+   Période : 'AAAA-MM' ou 'AAAA-Tn' (déclaration au trimestre). meta.urssafPick { clé de ligne: 0 (pas comptée) | 'AAAA-MM' (comptée ce mois-là) },
+   seulement ce qui diffère du choix par défaut. Alerte : settings.urssafAlert { on, from, to } + meta.urssafDone (partagé avec la Compta). Réservé à l'admin. */
 const Urssaf = {
   KO: ['cancelled', 'refunded', 'failed', 'trash', 'pending', 'checkout-draft', 'auto-draft', 'draft', 'envoi-direct'],
   NOTE: 'L\'URSSAF attend le montant facturé au client, pas le net reçu après les frais Stripe.',
@@ -17,27 +21,57 @@ const Urssaf = {
   /* ---------- Calcul ---------- */
   _r(v) { return Math.round(U.num(v) * 100) / 100; },
   _monthName(k) { const [y, m] = k.split('-'); return ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'][+m - 1] + ' ' + y; },
-  /* Mois (« AAAA-MM »), commandes du site, ventes de l'appli → { site: [ligne], direct: [ligne], skipped }.
-     ligne = { key, ts, who, info, amount, on (choix par défaut), flag: '' | 'wait' | 'check' | 'dup' | 'avoir', flagTxt } */
-  build(month, orders, sales, live) {
+  _label(per) { const q = /^(\d{4})-T(\d)$/.exec(per); return q ? q[2] + (q[2] === '1' ? 'er' : 'e') + ' trimestre ' + q[1] : this._monthName(per); },
+  /* Période → { from, to } (ms, to exclu), heure locale */
+  range(per) {
+    const q = /^(\d{4})-T(\d)$/.exec(per), y = q ? +q[1] : +per.slice(0, 4), m = q ? (+q[2] - 1) * 3 : +per.slice(5) - 1;
+    return { from: new Date(y, m, 1).getTime(), to: new Date(y, m + (q ? 3 : 1), 1).getTime() };
+  },
+  _lastMonth(per) { return U.monthKey(this.range(per).to - 43200000); },
+  _has(per, k) { const r = this.range(per), t = new Date(+k.slice(0, 4), +k.slice(5) - 1, 2).getTime(); return t >= r.from && t < r.to; },   // le mois k est-il dans la période ?
+
+  /* ---------- Nature : part artisanat d'une ligne ---------- */
+  _craftName(n) {
+    const cats = (Store.state.settings.accCategories || []).map(c => WooCmd._nk(c)).filter(c => c && c !== 'autre'), t = ' ' + WooCmd._nk(n).replace(/s\b/g, '') + ' ';
+    return ['laisse', 'longe', 'collier', 'harnai', 'poignee', 'porte cle', 'sangle', 'mousqueton', 'medaille', 'personnalisation'].concat(cats.map(c => c.replace(/s\b/g, ''))).some(c => t.includes(' ' + c + ' '));
+  },
+  /* → { a: €, u: € artisanat + revente dont la nature est devinée } ; fix = choix d'Antho ('a' | 'm') pour la part devinée */
+  nature(amount, sale, order, by, fix) {
+    let m = 0, a = 0, um = 0, ua = 0;
+    const guess = (n, v) => { if (this._craftName(n)) ua += v; else um += v; };
+    ((sale && sale.items) || []).forEach(i => {
+      const v = U.num(i.price) * U.num(i.qty); if (!v || i.kind === 'C') return;
+      if (i.kind === 'A') a += v; else if (!i.pId && (this._craftName(i.name) || /^(commande|montant personnalis)/i.test(String(i.name || '').trim()))) guess(i.name, v); else m += v;   // ticket SumUp importé : article sans fiche
+    });
+    if (!(m + a + um + ua > 0)) ((order && order.items) || []).forEach(l => {
+      const v = U.num(l.total); if (!v) return;
+      if (WooCmd.panierCfgOf(l) || (typeof Gaspi !== 'undefined' && Gaspi.of(l))) { m += v; return; }
+      const u = by && WooCmd.unitOf(l, by);
+      if (!u) guess(l.name, v); else if (u.kind === 'A') a += v; else m += v;
+    });
+    const t = m + a + um + ua; if (!(t > 0)) return { a: fix === 'a' ? amount : 0, u: amount, g: fix || 'm' };   // aucun détail d'article
+    const g = fix || (ua && um ? '' : ua ? 'a' : 'm'), art = a + (fix ? (fix === 'a' ? um + ua : 0) : ua);
+    return { a: this._r(amount * art / t), u: this._r(amount * (um + ua) / t), g };
+  },
+  /* Période (ou { from, to }), commandes du site, ventes de l'appli → { site: [ligne], direct: [ligne], skipped }.
+     ligne = { key, ts, who, info, amount, a (part artisanat), u (part de nature devinée), g, on (choix par défaut), flag: '' | 'wait' | 'check' | 'dup' | 'avoir' | 'late' | 'moved', flagTxt } */
+  build(per, orders, sales, live) {
+    const R = typeof per === 'string' ? this.range(per) : per, inR = ts => ts >= R.from && ts < R.to, by = WooCmd._unitsBy(), nat = (Store.state.meta || {}).urssafNat || {};
+    const cls = (l, s, o) => Object.assign(l, this.nature(l.amount, s, o, by, nat[l.key]));
     const site = [], direct = [], ok = [], known = new Set(); let skipped = 0;
     (orders || []).forEach(o => {
       const num = String(o.number || o.id), ts = Date.parse(o.date || '');
       known.add('i' + o.id); known.add('n' + num);
-      const mine = Number.isFinite(ts) && U.monthKey(ts) === month;
+      const mine = Number.isFinite(ts) && inR(ts);
       if (this.KO.includes(o.status)) { if (mine) skipped++; return; }
       ok.push(o);
       if (!mine) return;
       const wait = o.status === 'on-hold';
-      site.push({ key: 'w' + o.id, ts, num, who: WooCmd._orderName(o)[0] || '', info: 'Commande n° ' + num + (o.payment ? ' · ' + o.payment : ''), amount: this._r(o.total), on: true,
+      site.push({ key: 'w' + o.id, ts, num, who: WooCmd._orderName(o)[0] || '', info: 'Commande n° ' + num + (o.payment ? ' · ' + o.payment : ''), amount: this._r(o.total), on: true, o,
         flag: wait ? 'wait' : '', flagTxt: wait ? 'Paiement pas encore reçu' : '' });
     });
     const act = (sales || []).filter(s => !s.cancelled), linked = new Map();
     act.forEach(s => { if (s.wooId) linked.set('i' + s.wooId, s); if (s.wooOrder) linked.set('n' + s.wooOrder, s); });
-    ok.forEach(o => {   // nom du client : celui de la vente reliée quand la commande ne le donne pas (commandes anciennes)
-      const l = site.find(x => x.key === 'w' + o.id), s = linked.get('i' + o.id) || linked.get('n' + String(o.number || o.id));
-      if (l && !l.who && s) l.who = String(s.customerName || '').trim();
-    });
     const free = ok.filter(o => !linked.has('i' + o.id) && !linked.has('n' + String(o.number || o.id))), used = new Set();
     // ventes en ligne d'abord : elles « prennent » leur commande avant qu'une vente directe du même montant soit signalée comme doublon
     const list = act.map(s => ({ s, kind: Ventes._saleKind(s) })).sort((a, b) => (b.kind === 'online') - (a.kind === 'online') || a.s.ts - b.s.ts);
@@ -45,11 +79,11 @@ const Urssaf = {
       const isLinked = !!(s.wooId || s.wooOrder);
       if (isLinked && ((s.wooId && known.has('i' + s.wooId)) || (s.wooOrder && known.has('n' + s.wooOrder)))) return;   // déjà comptée par sa commande
       const same = !isLinked && kind !== 'event' ? free.find(o => !used.has(o) && WooCmd.sameAmount(s, o) && WooCmd.sameDate(s, o)) : null;
-      if (same && kind === 'online') { used.add(same); return; }
-      if (U.monthKey(s.ts) !== month) return;
+      if (same && kind === 'online') { used.add(same); linked.set('i' + same.id, s); return; }
+      if (!inR(s.ts)) return;
       const amount = this._r(U.num(s.total) + U.num(s.shippingFeeCollected)); if (!amount) return;
       const pay = Ventes.paymentLabel(s).replace(/^[^\p{L}—]+/u, ''), name = String(s.customerName || '').trim();
-      const l = { key: 's' + s.id, ts: s.ts, amount, on: true, flag: '', flagTxt: '' };
+      const l = cls({ key: 's' + s.id, ts: s.ts, amount, on: true, flag: '', flagTxt: '' }, s, null);
       if (isLinked || kind === 'online') {
         site.push(Object.assign(l, { who: name || 'Vente en ligne', info: (s.wooOrder ? 'Commande n° ' + s.wooOrder : 'Vente en ligne saisie dans l\'appli') + ' · ' + pay, on: !live, flag: 'check',
           flagTxt: live ? 'À vérifier : aucune commande du site à ce montant' : 'Lue dans l\'appli' }));
@@ -59,24 +93,89 @@ const Urssaf = {
       else if (U.num(s.balanceApplied) > 0) { l.flag = 'avoir'; l.flagTxt = 'Dont ' + U.eur(s.balanceApplied) + ' réglés par avoir'; }
       direct.push(Object.assign(l, { who: String(s.eventName || '').trim() || name || (kind === 'event' ? 'Marché / événement' : 'Vente directe'), info: (kind === 'event' ? 'Événement' : 'Vente directe') + ' · ' + pay }));
     });
-    const by = (a, b) => a.ts - b.ts || (a.key < b.key ? -1 : 1);
-    return { site: site.sort(by), direct: direct.sort(by), skipped };
+    site.forEach(l => {   // la vente reliée donne la nature exacte des articles (panier composé, article sans SKU) et le nom des commandes anciennes
+      const o = l.o; if (!o) return; delete l.o;
+      const s = linked.get('i' + o.id) || linked.get('n' + String(o.number || o.id));
+      if (!l.who && s) l.who = String(s.customerName || '').trim();
+      cls(l, s, o);
+    });
+    return { site: site.sort(this._by), direct: direct.sort(this._by), skipped };
   },
-  isOn(l, picks) { const p = (picks || {})[l.key]; return p === undefined ? l.on : !!p; },
-  totals(d, picks) {
-    const sum = L => this._r(L.reduce((a, l) => a + (this.isOn(l, picks) ? Math.round(l.amount * 100) : 0), 0) / 100);
-    const site = sum(d.site), direct = sum(d.direct), off = d.site.concat(d.direct).filter(l => !this.isOn(l, picks));
-    return { site, direct, all: this._r(site + direct), off: off.length, offAmount: this._r(off.reduce((a, l) => a + l.amount, 0)) };
+  _by: (a, b) => a.ts - b.ts || (a.key < b.key ? -1 : 1),
+  _pick(key) { const v = ((Store.state.meta || {}).urssafPick || {})[key]; return v === 0 || typeof v === 'string' ? v : undefined; },
+  isOn(l, per) { const p = this._pick(l.key); return p === undefined ? l.on : p !== 0 && this._has(per, p); },
+  /* Lignes de la période + lignes décochées dans les 12 mois d'avant (flag 'late') */
+  full(per, orders, sales, live) {
+    const d = this.build(per, orders, sales, live), R = this.range(per), f = new Date(R.from), P = (Store.state.meta || {}).urssafPick || {};
+    d.site.concat(d.direct).forEach(l => { const p = this._pick(l.key); if (p && !this._has(per, p)) { l.flag = 'moved'; l.flagTxt = 'Comptée en ' + this._monthName(p).toLowerCase(); } });
+    if (!Object.keys(P).some(k => this._pick(k) !== undefined)) return d;
+    const old = this.build({ from: new Date(f.getFullYear() - 1, f.getMonth(), 1).getTime(), to: R.from }, orders, sales, live);
+    ['site', 'direct'].forEach(k => {
+      const late = old[k].filter(l => { const p = this._pick(l.key); return l.on && (p === 0 || (p && this._has(per, p))); });
+      late.forEach(l => { l.on = false; l.late = true; l.flag = 'late'; l.flagTxt = 'Pas comptée en ' + this._monthName(U.monthKey(l.ts)).toLowerCase() + ' : coche-la si tu as été payé'; });
+      d[k] = late.concat(d[k]);
+    });
+    return d;
+  },
+  /* → { site, direct, all : { m: achat-revente, a: artisanat, t: total }, off, offAmount, unsure } */
+  totals(d, per) {
+    const c = v => Math.round(v * 100), e = v => Math.round(v) / 100, out = {};
+    ['site', 'direct'].forEach(k => { let a = 0, t = 0; d[k].forEach(l => { if (this.isOn(l, per)) { a += c(l.a); t += c(l.amount); } }); out[k] = { m: e(t - a), a: e(a), t: e(t) }; });
+    out.all = {}; ['m', 'a', 't'].forEach(k => { out.all[k] = e(c(out.site[k]) + c(out.direct[k])); });
+    const L = d.site.concat(d.direct), off = L.filter(l => !l.late && !this.isOn(l, per)), nat = (Store.state.meta || {}).urssafNat || {};
+    return Object.assign(out, { off: off.length, offAmount: e(off.reduce((x, l) => x + c(l.amount), 0)), unsure: L.filter(l => l.u && !nat[l.key] && this.isOn(l, per)).length });
+  },
+
+  /* ---------- Alerte « déclaration à faire » ---------- */
+  freq() { return Store.state.settings.urssafFreq === 'month' ? 'month' : 'quarter'; },
+  cfg() { const A = Store.state.settings.urssafAlert || {}, d = (v, x) => Math.min(31, Math.max(1, Math.round(U.num(v)) || x)), from = d(A.from, 1); return { on: A.on !== false, from, to: Math.max(from, d(A.to, 15)) }; },
+  /* Dernière période terminée → { per, key (celle de la Compta), label, from, to, state: 'soon' | 'now' | 'late' | 'done' } */
+  due(now = new Date()) {
+    const C = this.cfg(), y = now.getFullYear(), m = now.getMonth(), f = this.freq(), p = n => String(n).padStart(2, '0');
+    const s = f === 'month' ? new Date(y, m - 1, 1) : new Date(y, Math.floor(m / 3) * 3 - 3, 1), w = new Date(s.getFullYear(), s.getMonth() + (f === 'month' ? 1 : 3), 1);   // w = mois où l'on déclare
+    const last = new Date(w.getFullYear(), w.getMonth() + 1, 0).getDate(), day = n => new Date(w.getFullYear(), w.getMonth(), Math.min(n, last));
+    const key = (f === 'month' ? 'm' : 'q') + s.getFullYear() + '-' + p(s.getMonth() + 1), per = f === 'month' ? key.slice(1) : s.getFullYear() + '-T' + (s.getMonth() / 3 + 1), from = day(C.from), to = day(C.to);
+    const state = (Store.state.meta.urssafDone || {})[key] ? 'done' : now < from ? 'soon' : now >= new Date(to.getFullYear(), to.getMonth(), to.getDate() + 1) ? 'late' : 'now';
+    return { per, key, label: this._label(per), from, to, state };
+  },
+  _active() { const D = this.cfg().on && !App.isViewer && !App.isTeam ? this.due() : null; return D && (D.state === 'now' || D.state === 'late') ? D : null; },
+  notifItems() {
+    const D = this._active(); if (!D) return [];
+    return [{ key: 'urssaf:' + D.key + ':' + D.state, group: 'À faire', ico: 'landmark', title: 'Déclaration URSSAF à faire', sub: D.label + (D.state === 'late' ? ' · en retard sur la date que tu as choisie' : ' · jusqu\'au ' + this._day(D.to)), go: 'Urssaf.open()' }];
+  },
+  /* À l'ouverture de l'appli, une fois par jour et par appareil tant que la déclaration n'est pas marquée faite */
+  remind() {
+    const D = this._active(), K = 'touffu_urssafRappel'; if (!D) return;
+    try { if (localStorage.getItem(K) === U.today()) return; } catch (e) {}
+    if (document.getElementById('askBg') || document.getElementById('modalBg')) { setTimeout(() => this.remind(), 20000); return; }   // ne coupe jamais une fenêtre ouverte
+    try { localStorage.setItem(K, U.today()); } catch (e) {}
+    U.ask({ title: `${U.icon('landmark')} Déclaration URSSAF`, okLabel: 'Ouvrir le compte rendu', cancelLabel: 'Plus tard',
+      html: `<p>C'est le moment de déclarer ton chiffre d'affaires : <b>${D.label}</b>${D.state === 'late' ? '. La date que tu avais choisie est passée.' : `, jusqu'au ${this._day(D.to)}.`}</p>` }).then(ok => { if (ok) this.open(); });
+  },
+  setAlert(k, v) {
+    const S = Store.state.settings, c = this.cfg(); c[k] = v;
+    S.urssafAlert = { on: !!c.on, from: U.num(c.from), to: U.num(c.to) }; const ok = this.cfg(); S.urssafAlert = ok;
+    if (k === 'from' && U.num(c.to) < ok.from) S.urssafAlert.to = ok.from;
+    Store.save('settings'); this._refresh(); App.rerender();
+  },
+  setFreq(v) { Store.state.settings.urssafFreq = v === 'month' ? 'month' : 'quarter'; Store.save('settings'); this._refresh(); App.rerender(); },
+  _refresh() { if (typeof Notif !== 'undefined') Notif.refresh(); },
+  settingsHtml() {
+    const C = this.cfg(), D = this.due(), days = sel => Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${sel === i + 1 ? 'selected' : ''}>${i === 0 ? '1er' : i + 1}</option>`).join('');
+    return `<label class="ur-alert"><input type="checkbox" ${C.on ? 'checked' : ''} onchange="Urssaf.setAlert('on',this.checked)"><span><b>Me rappeler de faire ma déclaration</b> ${U.info('Une alerte à l\'ouverture de l\'appli (une fois par jour) et une ligne dans la cloche, à partir du premier jour choisi, jusqu\'à ce que tu marques la déclaration comme faite. Pour une date précise, mets le même jour aux deux endroits.')}</span></label>
+      <div class="grid c3"><div class="fg"><label>Je déclare à l'URSSAF</label><select onchange="Urssaf.setFreq(this.value)"><option value="month" ${this.freq() === 'month' ? 'selected' : ''}>chaque mois</option><option value="quarter" ${this.freq() === 'quarter' ? 'selected' : ''}>chaque trimestre</option></select></div>
+      <div class="fg"><label>Alerte à partir du</label><select onchange="Urssaf.setAlert('from',+this.value)">${days(C.from)}</select></div><div class="fg"><label>Jusqu'au</label><select onchange="Urssaf.setAlert('to',+this.value)">${days(C.to)}</select></div></div>
+      <p class="muted">${this.freq() === 'month' ? 'Chaque mois, pour le mois précédent.' : 'En janvier, avril, juillet et octobre, pour le trimestre précédent.'} ${D.label} : ${{ done: 'déclaration faite', soon: 'alerte à venir le ' + this._day(D.from), now: 'à déclarer', late: 'à déclarer, date dépassée' }[D.state]}.</p>`;
   },
 
   /* ---------- Lecture du site ---------- */
   async load() {
-    const seq = ++this._seq, month = this.month, [y, m] = month.split('-').map(Number);
+    const seq = ++this._seq, R = this.range(this.month), P = (Store.state.meta || {}).urssafPick || {}, back = Object.keys(P).some(k => k[0] === 'w' && this._pick(k) !== undefined);
     this.busy = true; this.err = ''; this.orders = []; this.live = false; this.paint();
     const by = new Map(); let live = false, err = '', table = false;
     if (!WooCmd._can()) err = 'Commandes du site indisponibles sur cet appareil (mode local).';
     else {
-      const from = new Date(y, m - 1, 1 - 35), p = n => String(n).padStart(2, '0');   // 35 jours avant : commandes du mois d'avant validées en vente ce mois-ci
+      const d0 = new Date(R.from), from = new Date(d0.getFullYear(), d0.getMonth() - (back ? 12 : 0), 1 - 35), p = n => String(n).padStart(2, '0');   // 35 jours avant : commandes du mois d'avant validées en vente ce mois-ci ; un an si des commandes ont été décochées
       const [r, t] = await Promise.all([
         WooCmd._invoke({ action: 'origines', depuis: `${from.getFullYear()}-${p(from.getMonth() + 1)}-${p(from.getDate())}T00:00:00` }).catch(e => ({ ok: false, error: String(e && e.message || e) })),
         Promise.resolve(Store.sb.from('woo_commandes').select('id,status,data').order('id', { ascending: false }).limit(1000)).catch(e => ({ error: e }))
@@ -100,32 +199,58 @@ const Urssaf = {
     for (let k = now; k >= first && out.length < 120; k = y + '-' + String(m).padStart(2, '0')) { out.push(k); if (!--m) { m = 12; y--; } }
     return out;
   },
+  _options() {
+    const ms = this.months(), qs = this.freq() === 'quarter' ? [...new Set(ms.map(k => k.slice(0, 4) + '-T' + Math.ceil(+k.slice(5) / 3)))] : [];
+    const o = k => `<option value="${k}" ${k === this.month ? 'selected' : ''}>${this._label(k)}</option>`;
+    return qs.map(o).join('') + ms.map(o).join('');
+  },
+  /* S'ouvre sur la période à déclarer tant qu'elle ne l'est pas, sinon sur le mois en cours */
   open() {
     if (App.isViewer || App.isTeam) return;
-    this.month = U.monthKey(Date.now());
+    const D = this.due(); this.month = D.state === 'now' || D.state === 'late' ? D.per : U.monthKey(Date.now());
     U.modal({ title: `${U.icon('landmark')} Compte rendu URSSAF`, wide: true, okLabel: `${U.icon('image')} Exporter en image`, onOk: () => { this.exportImg(); return false; },
-      body: `<div class="fg ur-month"><label>Mois à déclarer</label><select id="urMonth" onchange="Urssaf.setMonth(this.value)">${this.months().map(k => `<option value="${k}">${this._monthName(k)}</option>`).join('')}</select></div>
+      body: `<div class="fg ur-month"><label>Période à déclarer</label><select id="urMonth" onchange="Urssaf.setMonth(this.value)">${this._options()}</select></div>
         <div class="ur-note" role="note">${U.icon('info')}<span><b>${this.NOTE}</b></span></div><div id="urBox" aria-live="polite"></div>` });
     this.load();
   },
   setMonth(k) { this.month = k; this.load(); },
-  _picks() { return ((Store.state.meta || {}).urssafPick || {})[this.month] || {}; },
-  _data() { return this.build(this.month, this.orders, Store.state.sales || [], this.live); },
+  _data() { return this.full(this.month, this.orders, Store.state.sales || [], this.live); },
   toggle(key, on) {
     const d = this._data(), l = d.site.concat(d.direct).find(x => x.key === key); if (!l) return;
-    const m = Store.state.meta, all = m.urssafPick = m.urssafPick || {}, p = all[this.month] = all[this.month] || {};
-    if (on === l.on) delete p[key]; else p[key] = on ? 1 : 0;
-    if (!Object.keys(p).length) delete all[this.month];
+    const P = Store.state.meta.urssafPick = Store.state.meta.urssafPick || {};
+    if (!l.late && on === l.on) delete P[key]; else P[key] = !on ? 0 : l.late ? this._lastMonth(this.month) : U.monthKey(l.ts);
     Store.save('meta');
     const row = document.querySelector(`#urBox [data-k="${CSS.escape(key)}"]`); if (row) row.classList.toggle('off', !on);
-    const T = this.totals(d, this._picks()), set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
-    set('urSite', U.eur(T.site)); set('urSite2', U.eur(T.site)); set('urDirect', U.eur(T.direct)); set('urDirect2', U.eur(T.direct)); set('urAll', U.eur(T.all)); set('urOff', this._offTxt(T));
+    const T = this.totals(d, this.month), set = (id, h) => { const e = document.getElementById(id); if (e) e.innerHTML = h; };
+    set('urSite', U.eur(T.site.t)); set('urDirect', U.eur(T.direct.t)); set('urTot', this._totHtml(T));
   },
-  _offTxt(T) { return T.off ? `${T.off} ligne${T.off > 1 ? 's' : ''} non comptée${T.off > 1 ? 's' : ''} (${U.eur(T.offAmount)})` : 'Toutes les lignes sont comptées'; },
-  _section(title, ico, list, id, tot, picks, empty) {
+  setNat(key, v) { const m = Store.state.meta; m.urssafNat = m.urssafNat || {}; m.urssafNat[key] = v; Store.save('meta'); this.paint(); },
+  /* Clé de la déclaration (Compta) qui contient la période affichée, '' si elle n'est pas terminée ou pas de la bonne durée */
+  _doneKey() {
+    const per = this.month, q = /-T(\d)$/.exec(per); if (this.range(per).to > Date.now() || (this.freq() === 'quarter') !== !!q) return '';
+    return q ? 'q' + per.slice(0, 5) + String(q[1] * 3 - 2).padStart(2, '0') : 'm' + per;
+  },
+  setDone() {
+    const k = this._doneKey(), m = Store.state.meta; if (!k) return;
+    m.urssafDone = m.urssafDone || {}; const on = !m.urssafDone[k]; if (on) m.urssafDone[k] = U.today(); else delete m.urssafDone[k];
+    Store.save('meta'); this._refresh(); this.paint(); U.toast(on ? 'Déclaration marquée comme faite : plus d\'alerte pour cette période.' : 'Déclaration remise « à faire ».');
+  },
+  _offTxt(T) { return T.off ? `${T.off} ligne${T.off > 1 ? 's' : ''} non comptée${T.off > 1 ? 's' : ''} (${U.eur(T.offAmount)})` : 'Toutes les lignes de la période sont comptées'; },
+  _natTxt(l) { return l.a <= 0 ? 'Achat-revente' : l.a >= l.amount ? 'Artisanat' : `Achat-revente ${U.eur(this._r(l.amount - l.a))} · Artisanat ${U.eur(l.a)}`; },
+  _natHtml(l) {
+    const b = (v, t) => `<button type="button" class="${l.g === v ? 'on' : ''}" aria-pressed="${l.g === v}" onclick="event.preventDefault();Urssaf.setNat(this.closest('[data-k]').dataset.k,'${v}')">${t}</button>`;
+    return `<small class="ur-nat sensitive">${this._natTxt(l)}</small>${l.u ? `<span class="ur-pick"><small>Article non reconnu (${U.eur(l.u)}) :</small><span class="seg sm">${b('m', 'Achat-revente')}${b('a', 'Artisanat')}</span></span>` : ''}`;
+  },
+  _totHtml(T) {
+    const row = (t, k, c = '') => `<span class="${c}">${t}</span>${['site', 'direct', 'all'].map(x => `<b class="num sensitive ${c}">${U.eur(T[x][k])}</b>`).join('')}`, k = this._doneKey(), done = k && (Store.state.meta.urssafDone || {})[k];
+    return `<div class="ur-grid"><i></i><small>Site</small><small>En direct</small><small>Total</small>${row('Achat-revente', 'm')}${row('Artisanat', 'a')}${row('Total', 't', 'sum')}</div>
+      <div class="all"><span>Total à déclarer</span><b class="num sensitive" id="urAll">${U.eur(T.all.t)}</b></div><small id="urOff">${this._offTxt(T)}</small>
+      ${k ? `<button type="button" class="btn-ghost" onclick="Urssaf.setDone()">${U.icon(done ? 'circle-check' : 'landmark')} ${done ? 'Déclarée le ' + U.frDate(done) + ' · annuler' : 'J\'ai fait cette déclaration'}</button>` : ''}`;
+  },
+  _section(title, ico, list, id, tot, empty) {
     return `<section class="ur-sec"><div class="ur-head"><span class="ur-ico">${U.icon(ico)}</span><h3>${title}</h3><b class="num sensitive" id="${id}">${U.eur(tot)}</b></div>
-      ${list.length ? list.map(l => { const on = this.isOn(l, picks); return `<label class="ur-row${on ? '' : ' off'}" data-k="${U.esc(l.key)}"><input type="checkbox" ${on ? 'checked' : ''} onchange="Urssaf.toggle(this.closest('[data-k]').dataset.k,this.checked)">
-        <span class="ur-day num">${U.esc(this._day(l.ts))}</span><span class="ur-what"><b>${U.esc(l.who || 'Client du site')}</b><small>${U.esc(l.info)}</small>${l.flag ? `<span class="badge ${l.flag === 'avoir' ? 'info' : 'warn'}">${U.esc(l.flagTxt)}</span>` : ''}</span>
+      ${list.length ? list.map(l => { const on = this.isOn(l, this.month); return `<label class="ur-row${on ? '' : ' off'}" data-k="${U.esc(l.key)}"><input type="checkbox" ${on ? 'checked' : ''} onchange="Urssaf.toggle(this.closest('[data-k]').dataset.k,this.checked)">
+        <span class="ur-day num">${U.esc(this._day(l.ts))}</span><span class="ur-what"><b>${U.esc(l.who || 'Client du site')}</b><small>${U.esc(l.info)}</small>${this._natHtml(l)}${l.flag ? `<span class="badge ${['avoir', 'moved'].includes(l.flag) ? 'info' : 'warn'}">${U.esc(l.flagTxt)}</span>` : ''}</span>
         <b class="ur-amt num sensitive">${U.eur(l.amount)}</b></label>`; }).join('') : `<p class="muted">${empty}</p>`}</section>`;
   },
   _day(ts) { const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); },
@@ -133,46 +258,47 @@ const Urssaf = {
     const box = document.getElementById('urBox'), ok = document.getElementById('modalOk'); if (!box) return;
     if (ok) ok.disabled = this.busy;
     if (this.busy) { box.innerHTML = '<p class="muted ur-load">Lecture des commandes du site…</p>'; return; }
-    const d = this._data(), picks = this._picks(), T = this.totals(d, picks), wait = d.site.filter(l => l.flag === 'wait').length, n = d.skipped;
+    const d = this._data(), T = this.totals(d, this.month), wait = d.site.filter(l => l.flag === 'wait').length, n = d.skipped;
     box.innerHTML = `${this.err ? `<div class="ur-note warn" role="alert">${U.icon('triangle-alert')}<span>${U.esc(this.err)}</span><button type="button" class="btn-ghost btn-sm" onclick="Urssaf.load()">Réessayer</button></div>` : ''}
-      ${wait ? `<div class="ur-note warn">${U.icon('triangle-alert')}<span>${wait > 1 ? `${wait} commandes attendent encore leur paiement (chèque ou virement). Décoche celles que tu n'as pas reçues, et déclare-les` : 'Une commande attend encore son paiement (chèque ou virement). Décoche-la si tu n\'as rien reçu, et déclare-la'} le mois où l'argent arrive.</span></div>` : ''}
-      ${this._section('Site internet', 'globe', d.site, 'urSite', T.site, picks, 'Aucune commande du site ce mois-ci.')}
-      ${this._section('En direct', 'store', d.direct, 'urDirect', T.direct, picks, 'Aucune vente directe ce mois-ci.')}
-      <div class="ur-total"><div><span>Site internet</span><b class="num sensitive" id="urSite2">${U.eur(T.site)}</b></div><div><span>En direct</span><b class="num sensitive" id="urDirect2">${U.eur(T.direct)}</b></div>
-        <div class="all"><span>Total à déclarer</span><b class="num sensitive" id="urAll">${U.eur(T.all)}</b></div><small id="urOff">${this._offTxt(T)}</small></div>
-      <p class="muted ur-foot">${n ? `${n} commande${n > 1 ? 's' : ''} du site annulée${n > 1 ? 's' : ''}, remboursée${n > 1 ? 's' : ''} ou jamais payée${n > 1 ? 's' : ''} : pas dans la liste. ` : ''}Frais de port facturés compris. Une commande du site compte à sa date de commande. Un remboursement partiel n'est pas déduit, et une ligne décochée n'est pas reportée au mois suivant.${Store.state.settings.vatActive ? ' <b>Tu es assujetti à la TVA : ces montants sont TTC, l\'URSSAF attend le HT.</b>' : ''}</p>`;
+      ${T.unsure ? `<div class="ur-note warn">${U.icon('triangle-alert')}<span>${T.unsure > 1 ? T.unsure + ' lignes contiennent' : 'Une ligne contient'} un article que l'appli ne reconnaît pas : je l'ai classé d'après son nom. Vérifie « Achat-revente » ou « Artisanat ».</span></div>` : ''}
+      ${wait ? `<div class="ur-note warn">${U.icon('triangle-alert')}<span>${wait > 1 ? `${wait} commandes attendent encore leur paiement (chèque ou virement). Décoche celles que tu n'as pas reçues : elles te seront reproposées` : 'Une commande attend encore son paiement (chèque ou virement). Décoche-la si tu n\'as rien reçu : elle te sera reproposée'} le mois suivant.</span></div>` : ''}
+      ${this._section('Site internet', 'globe', d.site, 'urSite', T.site.t, 'Aucune commande du site sur cette période.')}
+      ${this._section('En direct', 'store', d.direct, 'urDirect', T.direct.t, 'Aucune vente directe sur cette période.')}
+      <div class="ur-total" id="urTot">${this._totHtml(T)}</div>
+      <p class="muted ur-foot">${n ? `${n} commande${n > 1 ? 's' : ''} du site annulée${n > 1 ? 's' : ''}, remboursée${n > 1 ? 's' : ''} ou jamais payée${n > 1 ? 's' : ''} : pas dans la liste. ` : ''}Frais de port facturés compris, répartis comme les articles. Une commande du site compte à sa date de commande. Un remboursement partiel n'est pas déduit. Une ligne décochée est reproposée pendant un an.${Store.state.settings.vatActive ? ' <b>Tu es assujetti à la TVA : ces montants sont TTC, l\'URSSAF attend le HT.</b>' : ''}</p>`;
   },
 
   /* ---------- Image (dessinée par l'appli, comme les devis : rien à charger depuis Internet) ---------- */
   async canvas() {
-    const d = this._data(), picks = this._picks(), T = this.totals(d, picks), P = U.imgPalette('urssaf');
+    const d = this._data(), T = this.totals(d, this.month), P = U.imgPalette('urssaf');
     if (document.fonts && document.fonts.load) { try { await Promise.all([500, 700].map(w => document.fonts.load(w + ' 16px Quicksand'))); } catch (e) {} }
-    const font = (w, px) => `${w} ${px}px Quicksand, "Segoe UI", sans-serif`, W = 820, pad = 36, k = 2, secs = [['Site internet', d.site, T.site], ['En direct', d.direct, T.direct]].map(s => [s[0], s[1].filter(l => this.isOn(l, picks)), s[2]]);
+    const font = (w, px) => `${w} ${px}px Quicksand, "Segoe UI", sans-serif`, W = 820, pad = 36, k = 2, secs = [['Site internet', d.site, T.site.t], ['En direct', d.direct, T.direct.t]].map(s => [s[0], s[1].filter(l => this.isOn(l, this.month)), s[2]]);
     const tmp = document.createElement('canvas').getContext('2d');
     const wrap = (t, f) => { tmp.font = f; const out = []; let c = ''; t.split(' ').forEach(w => { const x = c ? c + ' ' + w : w; if (c && tmp.measureText(x).width > W - 2 * pad) { out.push(c); c = w; } else c = x; }); return out.concat(c); };
     const notes = [this.NOTE].concat(this.err ? ['Attention : ' + this.err] : [], T.off ? [this._offTxt(T) + '.'] : []).flatMap(t => wrap(t, font(500, 15)));
-    const H = pad + 76 + secs.reduce((a, s) => a + 52 + Math.max(1, s[1].length) * 46 + 22, 0) + 142 + notes.length * 22 + pad;
+    const H = pad + 76 + secs.reduce((a, s) => a + 52 + Math.max(1, s[1].length) * 46 + 22, 0) + 200 + notes.length * 22 + pad;
     const cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k;
     const g = cv.getContext('2d'); g.scale(k, k); g.textBaseline = 'middle';
     const txt = (t, x, y, f, col, al = 'left', max = 0) => { g.font = f; g.fillStyle = col; g.textAlign = al; let s = String(t); while (max && s.length > 2 && g.measureText(s).width > max) s = s.replace(/…$/, '').slice(0, -1) + '…'; g.fillText(s, x, y); };
     const block = (x, y, w, h, r, col) => { g.fillStyle = col; g.beginPath(); if (g.roundRect) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h); g.fill(); };
     g.fillStyle = P.bg; g.fillRect(0, 0, W, H);
-    txt('Compte rendu URSSAF', pad, pad + 14, font(700, 28), P.fg); txt(this._monthName(this.month), W - pad, pad + 14, font(700, 22), P.headFg, 'right'); txt('Touffu Shop · montants facturés aux clients', pad, pad + 44, font(500, 15), P.headFg);
+    txt('Compte rendu URSSAF', pad, pad + 14, font(700, 28), P.fg); txt(this._label(this.month), W - pad, pad + 14, font(700, 22), P.headFg, 'right'); txt('Touffu Shop · montants facturés aux clients', pad, pad + 44, font(500, 15), P.headFg);
     let y = pad + 76;
     secs.forEach(([name, list, tot]) => {
       block(pad, y, W - 2 * pad, 42, 14, P.th); txt(name, pad + 16, y + 21, font(700, 18), P.headFg); txt(U.eur(tot), W - pad - 16, y + 21, font(700, 18), P.headFg, 'right'); y += 52;
       if (!list.length) { txt('Aucune ligne', pad + 16, y + 20, font(500, 15), P.fg); y += 46; }
       list.forEach((l, i) => {
         if (i) { g.fillStyle = P.th; g.fillRect(pad + 16, y - 1, W - 2 * pad - 32, 1); }
-        txt(this._day(l.ts), pad + 16, y + 22, font(700, 15), P.headFg); txt(l.who || 'Client du site', pad + 76, y + 14, font(700, 16), P.fg, 'left', 500); txt(l.info, pad + 76, y + 33, font(500, 13), P.fg, 'left', 500);
+        txt(this._day(l.ts), pad + 16, y + 22, font(700, 15), P.headFg); txt(l.who || 'Client du site', pad + 76, y + 14, font(700, 16), P.fg, 'left', 500); txt(this._natTxt(l) + ' · ' + l.info, pad + 76, y + 33, font(500, 13), P.fg, 'left', 500);
         txt(U.eur(l.amount), W - pad - 16, y + 22, font(700, 17), P.fg, 'right'); y += 46;
       });
       y += 22;
     });
-    block(pad, y, W - 2 * pad, 118, 20, P.th);
-    txt('Site internet', pad + 20, y + 24, font(500, 16), P.fg); txt(U.eur(T.site), W - pad - 20, y + 24, font(700, 16), P.fg, 'right');
-    txt('En direct', pad + 20, y + 50, font(500, 16), P.fg); txt(U.eur(T.direct), W - pad - 20, y + 50, font(700, 16), P.fg, 'right');
-    txt('Total à déclarer', pad + 20, y + 90, font(700, 22), P.headFg); txt(U.eur(T.all), W - pad - 20, y + 90, font(700, 28), P.headFg, 'right'); y += 142;
+    block(pad, y, W - 2 * pad, 176, 20, P.th);
+    const cx = [W - pad - 320, W - pad - 170, W - pad - 20];
+    ['Site internet', 'En direct', 'Total'].forEach((t, i) => txt(t, cx[i], y + 22, font(700, 14), P.headFg, 'right'));
+    [['Achat-revente', 'm'], ['Artisanat', 'a'], ['Total', 't']].forEach(([t, k2], i) => { const yy = y + 50 + i * 28, f = font(i === 2 ? 700 : 500, 16); txt(t, pad + 20, yy, f, P.fg); ['site', 'direct', 'all'].forEach((x, j) => txt(U.eur(T[x][k2]), cx[j], yy, font(700, 16), P.fg, 'right')); });
+    txt('Total à déclarer', pad + 20, y + 148, font(700, 22), P.headFg); txt(U.eur(T.all.t), W - pad - 20, y + 148, font(700, 28), P.headFg, 'right'); y += 200;
     notes.forEach(t => { txt(t, pad, y + 4, font(500, 15), P.fg); y += 22; });
     return cv;
   },

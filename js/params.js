@@ -19,7 +19,7 @@ const Params = {
     const S = Store.state.settings;
     const vp = S.variantPresets || { gram: [], piece: [], size: [] };
     // Ordre déplaçable des blocs de Réglages financiers (↑↓). Stocké dans S.finOrder ; les blocs absents/nouveaux sont ajoutés à la fin.
-    const finDef = ['general', 'amort', 'masti', 'acc', 'conso', 'port', 'paniers', 'facture', 'events'];
+    const finDef = ['general', 'amort', 'masti', 'acc', 'conso', 'port', 'paniers', 'facture', 'urssaf', 'events'];
     let finOrder = Array.isArray(S.finOrder) ? S.finOrder.filter(k => finDef.includes(k)) : [];
     finDef.forEach(k => { if (!finOrder.includes(k)) finOrder.push(k); });
     const finPos = k => finOrder.indexOf(k);
@@ -191,6 +191,10 @@ const Params = {
           <div class="fg" style="grid-column:span 3;"><label>Autre mention (option)</label><input id="p_fa_note" onchange="Params.saveFa()" value="${U.esc(S.faNote || '')}" placeholder="ex : Merci pour votre confiance 🐾"></div>
         </div>
         <p class="muted" style="margin:6px 0 0;font-size:.82rem;">Prochain n° de facture : <b>${U.esc(Facture.peek())}</b></p>
+        </div>
+        <div class="fin-block" id="finUrssaf" style="order:${finPos('urssaf')}">${finTools('urssaf')}
+        <div style="font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:8px;">${U.icon('landmark')} Déclaration URSSAF</div>
+        ${Urssaf.settingsHtml()}
         </div>
         <div class="fin-block" style="order:${finPos('events')}">${finTools('events')}
         <div style="font-size:.82rem;text-transform:uppercase;letter-spacing:.05em;color:var(--gris);margin-bottom:8px;">🚗 Événements & déplacements ${U.info("Sert à calculer les frais de déplacement de chaque événement (km aller-retour de sa fiche × consommation × prix du litre), pré-remplis au retour d'événement. Les fiches se gèrent dans Paramètres → Référentiels → Événements.")}</div>
@@ -786,7 +790,7 @@ const Params = {
   /* Réordonnancement des blocs de Réglages financiers (↑↓). L'ordre est stocké dans S.finOrder ; l'affichage suit via CSS flex `order`. */
   moveFin(key, dir) {
     const S = Store.state.settings;
-    const def = ['general', 'amort', 'masti', 'acc', 'conso', 'port', 'paniers', 'facture', 'events'];
+    const def = ['general', 'amort', 'masti', 'acc', 'conso', 'port', 'paniers', 'facture', 'urssaf', 'events'];
     let order = (Array.isArray(S.finOrder) ? S.finOrder.filter(k => def.includes(k)) : []);
     def.forEach(k => { if (!order.includes(k)) order.push(k); });
     const i = order.indexOf(key), j = i + dir;

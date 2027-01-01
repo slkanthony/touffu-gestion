@@ -19,11 +19,19 @@
 .ur-what small { color: var(--gris); }
 .ur-what .badge { white-space: normal; }
 .ur-amt { white-space: nowrap; }
-.ur-row.off :is(.ur-day, .ur-amt, .ur-what > b, .ur-what > small) { opacity: .5; }   /* le badge « à vérifier » reste lisible */
+.ur-row.off :is(.ur-day, .ur-amt, .ur-what > b, .ur-what > small, .ur-pick) { opacity: .5; }   /* le badge « à vérifier » reste lisible */
 .ur-row.off .ur-amt { text-decoration: line-through; }
 .ur-total { display: grid; gap: 6px; padding: 14px 16px; border: 1px solid var(--caramel); border-radius: var(--radius-sm); background: var(--well); }
-.ur-total > div { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.ur-total .all { padding-top: 8px; border-top: 1px solid var(--line); font-weight: 700; font-size: 1.1rem; }
+.ur-total .all { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); font-weight: 700; font-size: 1.1rem; }
 .ur-total .all b { font-size: 1.6rem; color: var(--caramel-2); white-space: nowrap; }
+.ur-total > button { justify-self: start; margin-top: 6px; }
 .ur-total small { color: var(--gris); }
 .ur-foot { margin: 10px 0 0; font-size: .82rem; }
+.ur-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(3, minmax(0, 1fr)); align-items: baseline; gap: 8px 10px; }
+.ur-grid > small, .ur-grid > b { text-align: right; white-space: nowrap; }
+.ur-grid > .sum { padding-top: 6px; border-top: 1px solid var(--line); font-weight: 700; }
+.ur-what .ur-nat { color: var(--caramel-2); font-weight: 600; }
+.ur-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px 0; }
+.ur-alert { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 8px; cursor: pointer; }
+@media (max-width: 560px) { .ur-grid { gap: 8px 6px; font-size: .84rem; } .ur-total { padding: 12px; } }
+@media (max-width: 560px) { .ur-row > .ur-amt { align-self: start; } }   /* le montant ne touche pas le choix achat-revente / artisanat */

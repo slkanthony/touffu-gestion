@@ -235,6 +235,8 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 ### Compte rendu URSSAF (`js/urssaf.js`, `css/urssaf.css`, 2027-01-01)
 - Achats → bouton en verre « Compte rendu URSSAF » à côté de « Nouvelle facture » : fenêtre large, mois en haut, **note rouge** `.ur-note` (montant facturé, pas le net Stripe ; `.warn` ambre pour un avertissement), deux sections `.ur-sec`, totaux `.ur-total`.
 - Une ligne `.ur-row` = une case à cocher sur toute la ligne (≥ 48 px) ; décochée : estompée **et** montant barré. Une ligne douteuse porte un badge écrit, jamais la couleur seule.
+- **Nature** sous chaque ligne (`.ur-nat`, caramel) : achat-revente / artisanat ; article non reconnu = petit `.seg` pour trancher. Totaux en grille `.ur-grid` (natures en lignes, Site / En direct / Total en colonnes), jamais un `<table>` (il serait empilé sur téléphone).
+- **Alerte** : Paramètres → Réglages financiers → Déclaration URSSAF (`Urssaf.settingsHtml()`), ligne « À faire » dans la cloche et question à l'ouverture, une fois par jour, jusqu'à « J'ai fait cette déclaration ».
 - L'image exportée est dessinée par l'appli (canvas, `U.imgPalette`), comme les devis : pas de html2canvas (ressource externe, et il ne sait pas rendre le verre).
 
 ### Suivi de colis
