@@ -12,7 +12,7 @@
 //    Boxtal est déjà reliée (site/touffu-suivi-boxtal.php) : pas de clé API Boxtal à créer (2026-12-22).
 // 7) Stock partagé (2026-12-15) : à l'arrivée d'une commande payée (ou à son annulation), si un article partage son stock avec d'autres variantes
 //    (unité + lots sans stock propre dans l'appli, lu dans app_state « stockM »), les autres variantes sont recalculées et posées sur le site — voir partage.ts.
-//    POST { action: "origines", depuis? } envoyé PAR L'APPLI (admin) : n°, date, total et origine (Google, Instagram…) des commandes, pour les statistiques.
+//    POST { action: "origines", depuis?, remboursements? } envoyé PAR L'APPLI (admin) : n°, date, total et origine (Google, Instagram…) des commandes, pour les statistiques.
 // 6) POST { action: "commande", numero } envoyé PAR L'APPLI (admin) : relit UNE commande du site (par n° de commande) et la renvoie, sans la ranger
 //    dans woo_commandes (sinon elle redeviendrait un panier en attente) — sert à compléter une vente saisie avant l'intégration (2026-12-12).
 // 8) Promotions planifiées (2026-12-15, voir promo.ts) :
@@ -497,19 +497,44 @@ async function envoyerBoxtal(req: Request, envoi: unknown) {
 // ---------- Origine des commandes, pour les statistiques (2026-12-20) ----------
 // POST { action: "origines", depuis?: "AAAA-MM-JJTHH:MM:SS" } (admin) : commandes du site (100 par page, 2 000 au plus par appel, des plus anciennes
 // aux plus récentes) avec seulement n°, statut, date, total et origine. complet = false → rappeler avec depuis = date de la dernière reçue.
-async function origines(req: Request, depuis: unknown) {
+// remboursements = true (compte rendu URSSAF, 2027-01-01) : ajoute à chaque commande ses remboursements { id, date, total, items }, relus un par un car la
+// liste des commandes n'en donne pas la date. Si l'un d'eux est illisible, il part sans date et la réponse porte remboursements: false.
+// deno-lint-ignore no-explicit-any
+async function remboursementsDe(api: Api, o: any): Promise<{ ok: boolean; list: unknown[] }> {
+  const pos = (v: unknown) => Math.abs(num(v));
+  try {
+    const r = await fetch(`${api.base}/orders/${o.id}/refunds?per_page=100`, { headers: { Authorization: api.auth } });
+    const l = r.ok ? await r.json() : null;
+    // deno-lint-ignore no-explicit-any
+    if (Array.isArray(l)) return { ok: true, list: l.map((x: any) => ({
+      id: x.id, date: x.date_created_gmt ? x.date_created_gmt + "Z" : dateOf(x.date_created), total: pos(x.amount),
+      // deno-lint-ignore no-explicit-any
+      items: (x.line_items || []).map((i: any) => ({ name: i.name || "", sku: i.sku || "", qty: pos(i.quantity), total: pos(i.total) + pos(i.total_tax), product_id: i.product_id, variation_id: i.variation_id || 0 })).filter((i: any) => i.total > 0),
+    })) };
+  } catch { /* repli ci-dessous */ }
+  // deno-lint-ignore no-explicit-any
+  return { ok: false, list: o.refunds.map((x: any) => ({ id: x.id, date: "", total: pos(x.total), items: [] })) };
+}
+async function origines(req: Request, depuis: unknown, avecRemb = false) {
   if ((await roleOf(req)) !== "admin") return json({ ok: false, error: "réservé à l'administrateur" }, 403);
   const api = wooApi();
   if (!api) return json({ ok: false, error: NO_API }, 400);
   const after = typeof depuis === "string" && /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2})?$/.test(depuis) ? depuis : "";
-  const list = await toutes(api, "/orders?orderby=date&order=asc&_fields=id,number,status,date_created_gmt,date_created,total,meta_data" + (after ? "&after=" + encodeURIComponent(after) : ""));
+  const list = await toutes(api, "/orders?orderby=date&order=asc&_fields=id,number,status,date_created_gmt,date_created,total,meta_data" + (avecRemb ? ",refunds" : "") + (after ? "&after=" + encodeURIComponent(after) : ""));
   if (typeof list === "string") return json({ ok: false, error: list }, 502);
+  // deno-lint-ignore no-explicit-any
+  const remb = new Map<number, { ok: boolean; list: unknown[] }>();
+  if (avecRemb) {
+    const avec = list.filter((o) => Array.isArray(o.refunds) && o.refunds.length);
+    for (let i = 0; i < avec.length; i += 5) await Promise.all(avec.slice(i, i + 5).map(async (o) => { remb.set(o.id, await remboursementsDe(api, o)); }));
+  }
   // deno-lint-ignore no-explicit-any
   const orders = list.filter((o: any) => !estEnvoiDirect(o)).map((o: any) => ({
     id: o.id, number: String(o.number || o.id), status: o.status, total: num(o.total),
     date: o.date_created_gmt ? o.date_created_gmt + "Z" : dateOf(o.date_created), origin: originOf(o.meta_data),
+    ...(remb.has(o.id) ? { refunds: remb.get(o.id)!.list } : {}),
   }));
-  return json({ ok: true, orders, complet: list.length < 2000 });
+  return json({ ok: true, orders, complet: list.length < 2000, ...(avecRemb ? { remboursements: [...remb.values()].every((x) => x.ok) } : {}) });
 }
 
 // ---------- Promotions planifiées (2026-12-15) ----------
@@ -950,7 +975,7 @@ Deno.serve(async (req) => {
     if (body.action === "terminer") return await terminer(req, body.id, body.maintenant === true);
     if (["differes", "differes-annuler", "terminer-differes"].includes(body.action)) return await differes(req, body);
     if (body.action === "commande") return await commande(req, body.numero);
-    if (body.action === "origines") return await origines(req, body.depuis);
+    if (body.action === "origines") return await origines(req, body.depuis, body.remboursements === true);
     if (body.action === "promos-catalogue") return await promosCatalogue(req);
     if (body.action === "promos-envoyer") return await promosEnvoyer(req, body);
     if (body.action === "gaspi-creer") return await gaspiCreer(req, body);
