@@ -442,10 +442,9 @@ const Etiq = {
     if (!lines.length && !s.editId) { U.toast('Indique au moins une quantité.', true); return; }
     if (s.editId) {
       const r = this.get(s.editId); if (!r) { U.closeModal(); return; }
-      const snaps = r.applied ? this._snaps(r) : null;
       r.lines = lines; r.note = String(s.note || '').trim(); r.upd = now; r.updBy = me;
-      if (r.applied && this.isAdmin()) { const n = this.applyStock(r, r.lines); if (n) this._logStock(r, snaps, 'Étiquettes modifiées → stock corrigé'); }
       Store.save('labels'); U.closeModal(); App.rerender(); U.toast('Demande modifiée.');
+      if (r.applied && this.canStock(r) && this.stockPlan(r, r.lines).length) this.askFix(r.id);
       return;
     }
     const r = { id: U.uid(), ts: now, by: me, productId: s.pId, productName: p ? p.name : '', lot: s.lot || '', dluo: s.dluo || '', src: s.src || null, lines, note: String(s.note || '').trim(), status: 'todo', upd: now, updBy: me };
@@ -483,8 +482,8 @@ const Etiq = {
       return { vId, label: Pricing.labelVariant(v), lotId: lot ? lot.id : '', newLot: !lot, delta, qty: want[vId] || 0 };
     }).filter(x => x && x.delta !== 0);
   },
-  /* Case « Entrer en stock » cochée d'avance ? Oui si au moins une taille du lot est nouvelle ; non pour un ré-étiquetage (lot déjà en stock) ou une demande déjà entrée. */
-  stockDefault(r) { return !r.applied && this.stockPlan(r, r.lines).some(x => x.newLot); },
+  /* « Ajouter au stock » possible : admin, produit toujours là, au moins une quantité d'un conditionnement suivi en stock. */
+  canStock(r) { return this.isAdmin() && !!this.product(r.productId) && (!!r.applied || (r.lines || []).some(l => l.vId)); },
   /* Applique le plan : ajoute (ou retire, jamais sous 0) la différence au stock général du lot ; crée le lot s'il n'existe pas encore dans cette taille.
      Lot venu d'un achat pas encore rangé : le lot créé est inscrit dans le tri de cet achat (comme « ＋ Ajouter un lot » du Stock). Renvoie le nombre de lignes touchées. */
   applyStock(r, lines, dluo) {
@@ -527,40 +526,52 @@ const Etiq = {
     return out;
   },
   _logStock(r, snaps, what) { const e = Store.log('stock', `${what} — ${r.productName || ''}${r.lot ? ' lot ' + r.lot : ''} : ${this.linesTxt(r)}`, { type: 'restoreBatch', data: snaps }); return e; },
+  /* Demande déjà entrée en stock puis modifiée : le stock ne suit que si on dit oui. */
+  async askFix(id) {
+    let r = this.get(id); if (!r) return;
+    const txt = this.stockPlan(r, r.lines).map(x => (x.delta > 0 ? '+' : '−') + Math.abs(x.delta) + ' × ' + x.label).join(', ');
+    if (!await U.ask({ title: 'Corriger aussi le stock ?', html: `<p>Ces étiquettes ont déjà été entrées en stock. Différence à appliquer : <b>${U.esc(txt)}</b>.</p>`, okLabel: 'Corriger le stock', cancelLabel: 'Laisser le stock' })) return;
+    r = this.get(id); if (!r) return;
+    const snaps = this._snaps(r), n = this.applyStock(r, r.lines); if (!n) return;
+    r.stockAt = Date.now(); r.stockBy = Team.meId(); Store.save('labels');
+    const e = this._logStock(r, snaps, 'Étiquettes modifiées → stock corrigé');
+    App.rerender(); U.toast('Stock corrigé.', false, e && e.id);
+  },
+  /* « Étiquettes faites », et la même fenêtre depuis l'historique (demande déjà faite) pour entrer le stock après coup.
+     La case du stock n'est JAMAIS cochée d'avance, et décochée = le stock ne bouge pas (Antho 2027-01-01). */
   markDone(id) {
     const r = this.get(id); if (!r) return;
-    const admin = this.isAdmin(), p = this.product(r.productId);
-    const canStock = admin && !!p && (r.lines || []).some(l => l.vId);
-    const stockOn = canStock && this.stockDefault(r);
+    const hist = r.status === 'done', p = this.product(r.productId), canStock = this.canStock(r);
     const known = canStock && !r.applied ? this.stockPlan(r, r.lines).filter(x => !x.newLot).map(x => x.label) : [];
     U.modal({
-      title: `${U.icon('circle-check')} Étiquettes faites`, okLabel: 'Valider',
+      title: hist ? `${U.icon('arrow-down-to-line')} ${r.applied ? 'Corriger le stock' : 'Ajouter au stock'}` : `${U.icon('circle-check')} Étiquettes faites`, okLabel: 'Valider',
       body: `<p><b>${U.esc(p ? p.name : r.productName)}</b>${r.lot ? ' · lot ' + U.esc(r.lot) : ''}</p>
         <p class="muted help">Nombre d’étiquettes réellement imprimées (modifiable).</p>
         <div class="etq-qtys">${(r.lines || []).map((l, i) => `<div class="etq-qty"><span class="etq-v">${U.esc(l.label)}</span><input id="edN_${i}" type="number" inputmode="numeric" min="0" value="${U.num(l.qty)}"></div>`).join('')}</div>
-        ${canStock ? `<label class="ach-chk mt"><input type="checkbox" id="edStock" ${stockOn ? 'checked' : ''} onchange="document.getElementById('edDl').style.display=this.checked?'':'none'"> ${U.icon('arrow-down-to-line')} Entrer ces quantités en stock${r.lot ? ' (lot ' + U.esc(r.lot) + ')' : ''}${r.applied ? ' <span class="muted">— déjà fait : seule la différence est appliquée</span>' : ''}</label>
+        ${canStock ? `<label class="ach-chk mt"><input type="checkbox" id="edStock" onchange="document.getElementById('edDl').style.display=this.checked?'':'none'"> ${U.icon('arrow-down-to-line')} Entrer ces quantités en stock${r.lot ? ' (lot ' + U.esc(r.lot) + ')' : ''}${r.applied ? ' <span class="muted">— déjà fait : seule la différence est appliquée</span>' : ''}</label>
           ${known.length ? `<p class="muted help">Lot déjà en stock en ${U.esc(known.join(', '))} : ne coche que si ce sont de nouveaux produits, pas pour un simple ré-étiquetage.</p>` : ''}
-          <div id="edDl" class="fg" ${stockOn ? '' : 'style="display:none"'}><label>DLUO du lot</label><input id="edDluo" type="date" value="${U.esc(r.dluo || '')}"></div>
+          <div id="edDl" class="fg" style="display:none"><label>DLUO du lot</label><input id="edDluo" type="date" value="${U.esc(r.dluo || '')}"></div>
           <p class="muted help">${r.src && this._recvOpen(r.src) ? 'Lot venu d’un achat pas encore rangé : il est inscrit dans le tri de cet achat (Achats).' : 'Les quantités s’ajoutent au stock général du lot ; le lot est créé dans la taille s’il n’existe pas.'}</p>` : ''}`,
       onOk: () => {
+        const st = document.getElementById('edStock'), toStock = canStock && !!(st && st.checked);
+        if (hist && !toStock) { U.toast('Coche « Entrer ces quantités en stock » pour valider, ou ferme la fenêtre.', true); return; }
         const snaps = this._snaps(r);
         (r.lines || []).forEach((l, i) => { l.qty = Math.max(0, Math.round(U.numVal('edN_' + i))); });
         r.lines = r.lines.filter(l => l.qty > 0);
-        r.status = 'done'; r.doneAt = Date.now(); r.doneBy = Team.meId(); r.upd = r.doneAt; r.updBy = r.doneBy;
-        const st = document.getElementById('edStock');
-        let n = 0;
-        if (canStock && (st ? st.checked : false)) n = this.applyStock(r, r.lines, document.getElementById('edDluo') ? U.val('edDluo') : undefined);
-        else if (r.applied && admin) n = this.applyStock(r, r.lines);   // déjà entrée en stock : les quantités corrigées suivent
+        r.upd = Date.now(); r.updBy = Team.meId();
+        if (!hist) { r.status = 'done'; r.doneAt = r.upd; r.doneBy = r.updBy; }   // depuis l'historique : la date de validation reste celle d'origine
+        const n = toStock ? this.applyStock(r, r.lines, document.getElementById('edDluo') ? U.val('edDluo') : undefined) : 0;
+        if (n) { r.stockAt = r.upd; r.stockBy = r.updBy; }
         Store.save('labels');
-        if (typeof Push !== 'undefined' && r.by && r.by !== Team.meId()) Push.notify(Equipe.pushMsg('labdone', r));
-        const e = n ? this._logStock(r, snaps, 'Étiquettes faites → stock') : null;
+        if (!hist && typeof Push !== 'undefined' && r.by && r.by !== Team.meId()) Push.notify(Equipe.pushMsg('labdone', r));
+        const e = n ? this._logStock(r, snaps, hist ? 'Historique des étiquettes → stock' : 'Étiquettes faites → stock') : null;
         if (n && typeof Woo !== 'undefined') {
           const pWoo = this.product(r.productId);
           const skusIn = pWoo ? Object.keys(r.applied || {}).map(vId => { const v = pWoo.variants.find(x => x.id === vId); return v ? String(v.sku || '').trim() : ''; }).filter(Boolean) : [];
           if (skusIn.length) Woo.trackStockIn(skusIn);
         }
         U.closeModal(); App.rerender();
-        U.toast(n ? 'Étiquettes faites, stock mis à jour.' : 'Étiquettes marquées faites.', false, e && e.id);
+        U.toast(hist ? (n ? 'Stock mis à jour.' : 'Rien à changer : ces quantités sont déjà en stock.') : n ? 'Étiquettes faites, stock mis à jour.' : canStock ? 'Étiquettes faites, stock non modifié.' : 'Étiquettes marquées faites.', false, e && e.id);
         if (n && this._packs.length) Sachets.open(this._packs);
       }
     });
@@ -575,6 +586,7 @@ const Etiq = {
     Store.state.labels = this.list().filter(x => x.id !== id); this._outbox(o => o.filter(x => x.id !== id));
     Store.save('labels'); App.rerender();
   },
+  _when(ts) { return ts ? new Date(ts).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'; },
   render() {
     const all = this.list(), todo = all.filter(r => r.status !== 'done').length;
     const rows = all.filter(r => this.filter === 'all' ? true : this.filter === 'done' ? r.status === 'done' : r.status !== 'done')
@@ -582,13 +594,16 @@ const Etiq = {
     const card = r => {
       const p = this.product(r.productId), done = r.status === 'done';
       const ap = r.applied ? Object.entries(r.applied).map(([vId, a]) => { const v = p && p.variants.find(x => x.id === vId); return '+' + a.qty + ' ' + (v ? Pricing.labelVariant(v) : ''); }).join(', ') : '';
+      const ecart = ap && this.stockPlan(r, r.lines).length;   // quantités corrigées sans toucher au stock
       return `<article class="etq-card${done ? ' done' : ''}">
         ${Team.dot(r.by, { size: 'lg' })}
         <div class="etq-main"><div class="etq-what"><b>${U.esc(this.linesTxt(r))}</b></div>
           <div><b>${U.esc(p ? p.name : r.productName || 'Produit')}</b>${r.lot ? ` <span class="badge info">lot ${U.esc(r.lot)}</span>` : ''}${r.dluo ? ` <span class="badge info">DLUO ${U.frDate(r.dluo)}</span>` : ''}${r.src && !ap ? ' <span class="badge warn">achat pas encore en stock</span>' : ''}</div>
           ${r.note ? `<div class="etq-note">${U.icon('notebook-pen')} ${U.esc(r.note)}</div>` : ''}
-          <div class="muted etq-when">${U.esc(Team.name(r.by))} · ${Notif._ago(r.ts)}${done ? ` · faites par ${U.esc(Team.name(r.doneBy))} ${Notif._ago(r.doneAt)}` : ''}${ap ? ` · <span class="badge ok">${U.icon('arrow-down-to-line')} entré en stock : ${U.esc(ap)}</span>` : ''}</div></div>
+          <div class="muted etq-when">${U.esc(Team.name(r.by))} · ${Notif._ago(r.ts)}${done ? ` · faites par ${U.esc(Team.name(r.doneBy))} le ${this._when(r.doneAt)}` : ''}</div>
+          ${ap || done ? `<div class="etq-stock">${ap ? `<span class="badge ok">${U.icon('arrow-down-to-line')} Entré en stock : ${U.esc(ap)}</span>${r.stockAt ? ` <span class="muted">le ${this._when(r.stockAt)}</span>` : ''}` : '<span class="badge warn">Stock non mis à jour</span>'}${ecart ? ' <span class="badge warn">Quantités différentes du stock entré</span>' : ''}</div>` : ''}</div>
         <div class="etq-acts">
+          ${done && this.canStock(r) ? `<button type="button" class="${ap ? 'btn-ghost' : 'btn-cta'} btn-sm" onclick="Etiq.markDone('${r.id}')">${U.icon('arrow-down-to-line')} ${ap ? 'Corriger le stock' : 'Ajouter au stock'}</button>` : ''}
           ${done ? `<button type="button" class="btn-ghost btn-sm" onclick="Etiq.reopen('${r.id}')">${U.icon('refresh-cw')} Remettre à faire</button>` : `<button type="button" class="btn-cta btn-sm" onclick="Etiq.markDone('${r.id}')">${U.icon('circle-check')} Étiquettes faites</button>`}
           <button type="button" class="btn-ghost btn-sm" onclick="Etiq.copy('${r.id}')" title="Copier le texte pour le skill d’impression">${U.icon('files')} Copier</button>
           <button type="button" class="btn-icon" title="Modifier les quantités" aria-label="Modifier" onclick="Etiq.open('${r.id}')">${U.icon('pencil')}</button>
@@ -598,11 +613,11 @@ const Etiq = {
     const perm = typeof Push !== 'undefined' && !Push.active() && !Push.why() && this.isAdmin();
     return `<div class="toolbar todo-bar">${U.seg([
         { l: `À faire (${todo})`, on: this.filter === 'todo', js: "Etiq.filter='todo';App.rerender()" },
-        { l: 'Faites', on: this.filter === 'done', js: "Etiq.filter='done';App.rerender()" },
+        { l: 'Historique', on: this.filter === 'done', js: "Etiq.filter='done';App.rerender()" },
         { l: 'Toutes', on: this.filter === 'all', js: "Etiq.filter='all';App.rerender()" }], { label: 'Filtrer les demandes', scroll: true })}
       <button class="btn-cta" onclick="Etiq.open()">${U.icon('tag')} Demander des étiquettes</button></div>
       ${perm ? `<div class="card etq-perm">${U.icon('bell')}<span>Être prévenu sur ce téléphone ou cet ordinateur quand une demande arrive, même appli fermée.</span><button class="btn-ghost btn-sm" onclick="Push.form()">Activer</button></div>` : ''}
-      <section class="card">${rows.length ? U.fold('etqList', rows.length, rows.map(card).join(''), { limit: 12, unit: 'demandes', h: 720 }) : `<div class="empty">${U.icon('tag', { size: 1.6 })}<p>${this.filter === 'done' ? 'Aucune demande faite pour l’instant.' : 'Aucune étiquette à faire.'}</p></div>`}</section>`;
+      <section class="card">${rows.length ? U.fold('etqList', rows.length, rows.map(card).join(''), { limit: 12, unit: 'demandes', h: 720 }) : `<div class="empty">${U.icon('tag', { size: 1.6 })}<p>${this.filter === 'done' ? 'Historique vide : les demandes marquées « faites » s’affichent ici.' : 'Aucune étiquette à faire.'}</p></div>`}</section>`;
   }
 };
 
