@@ -302,6 +302,7 @@ const Achats = {
         </div>
         <div class="frow mt" style="align-items:center;gap:10px;">
           <button class="btn-cta" style="flex:0 0 auto;" onclick="Achats.create()">＋ Nouvelle facture</button>
+          <button class="btn-ghost" style="flex:0 0 auto;" onclick="Urssaf.open()" title="Ton chiffre d'affaires du mois (site + ventes directes), à cocher et à exporter en image">${U.icon('landmark')} Compte rendu URSSAF</button>
           <button class="btn-ghost btn-sm" style="flex:0 0 auto;" onclick="Achats.openHist()" title="Rentrer une vieille facture juste pour les statistiques (compta, frais de livraison moyens) : rien n'est ajouté au stock ni aux prix">📚 Ancienne facture (statistiques)</button>
           <button class="btn-ghost btn-sm" style="flex:0 0 auto;" onclick="Achats.exportCsv()" title="Un fichier avec les factures affichées (une ligne par article) : registre des achats">⬇ Exporter (CSV)</button>
           ${f.refund ? `<button class="btn-ghost btn-sm" style="flex:0 0 auto;" onclick="Achats.setF('refund',false)">✕ Afficher aussi les remboursées</button>` : ''}
