@@ -8,6 +8,9 @@
    · Jamais deux fois la même vente : une vente « en ligne » de l'appli est déjà comptée par sa commande. Si aucune commande ne lui correspond, elle est
      montrée « à vérifier », non cochée (cochée si le site n'a pas pu être lu : c'est alors la seule trace).
    · Annulée, remboursée, échouée, jamais payée : pas dans la liste (le nombre est affiché).
+   · Remboursement (Antho 2027-01-01 : « si c'est un remboursement, je ne l'ai pas encaissé ») : toujours déduit de SA commande, au mois de la commande,
+     quelle que soit sa date. Fait un mois suivant : rappelé ce mois-là (d.back), car une période déjà déclarée se corrige par une déclaration rectificative.
+     L'article remboursé donne la nature du montant retiré ; sans article, au prorata de la commande.
    · Nature (Antho 2027-01-01) : achat-revente (mastication) ou artisanat (accessoires), d'après les articles de la vente reliée, sinon ceux de la commande
      (SKU, association mémorisée). Le port suit les articles au prorata. Un article inconnu est classé d'après son nom et reste modifiable (meta.urssafNat).
    · Report : une ligne décochée est proposée, non cochée, dans les périodes suivantes (12 mois) ; cochée là, elle n'est comptée que là.
@@ -16,7 +19,7 @@
 const Urssaf = {
   KO: ['cancelled', 'refunded', 'failed', 'trash', 'pending', 'checkout-draft', 'auto-draft', 'draft', 'envoi-direct'],
   NOTE: 'L\'URSSAF attend le montant facturé au client, pas le net reçu après les frais Stripe.',
-  month: '', orders: [], live: false, busy: false, err: '', _seq: 0,
+  month: '', orders: [], live: false, refunds: false, busy: false, err: '', _seq: 0,
 
   /* ---------- Calcul ---------- */
   _r(v) { return Math.round(U.num(v) * 100) / 100; },
@@ -53,21 +56,31 @@ const Urssaf = {
     const g = fix || (ua && um ? '' : ua ? 'a' : 'm'), art = a + (fix ? (fix === 'a' ? um + ua : 0) : ua);
     return { a: this._r(amount * art / t), u: this._r(amount * (um + ua) / t), g };
   },
-  /* Période (ou { from, to }), commandes du site, ventes de l'appli → { site: [ligne], direct: [ligne], skipped }.
+  _refs(o) { return (o.refunds || []).map(r => ({ id: r.id, ts: Date.parse(r.date || ''), total: this._r(Math.abs(U.num(r.total))), items: r.items || [] })).filter(r => r.total > 0); },
+  /* Nature du reste d'une commande en partie remboursée. L'appli peut avoir la vente d'origine ou la vente déjà corrigée : elle ne sert que si son montant
+     est celui facturé au départ (ou si la commande n'a pas de détail). */
+  _natNet(gross, net, s, o, by, fix) {
+    const ok = s && Math.abs(U.num(s.total) + U.num(s.shippingFeeCollected) - gross) <= 0.05, G = this.nature(gross, ok || !(o.items || []).length ? s : null, o, by, fix);
+    const R = this._refs(o).map(r => r.items.length ? this.nature(r.total, null, r, by, fix) : { a: G.a * r.total / gross, u: G.u * r.total / gross });
+    const left = k => this._r(Math.min(net, Math.max(0, R.reduce((x, v) => x - v[k], G[k]))));
+    return { a: left('a'), u: left('u'), g: G.g };
+  },
+  /* Période (ou { from, to }), commandes du site, ventes de l'appli → { site: [ligne], direct: [ligne], skipped, back: remboursements faits dans la période sur une commande d'un mois précédent }.
      ligne = { key, ts, who, info, amount, a (part artisanat), u (part de nature devinée), g, on (choix par défaut), flag: '' | 'wait' | 'check' | 'dup' | 'avoir' | 'late' | 'moved', flagTxt } */
   build(per, orders, sales, live) {
     const R = typeof per === 'string' ? this.range(per) : per, inR = ts => ts >= R.from && ts < R.to, by = WooCmd._unitsBy(), nat = (Store.state.meta || {}).urssafNat || {};
     const cls = (l, s, o) => Object.assign(l, this.nature(l.amount, s, o, by, nat[l.key]));
-    const site = [], direct = [], ok = [], known = new Set(); let skipped = 0;
+    const site = [], direct = [], ok = [], known = new Set(), back = []; let skipped = 0;
     (orders || []).forEach(o => {
       const num = String(o.number || o.id), ts = Date.parse(o.date || '');
       known.add('i' + o.id); known.add('n' + num);
-      const mine = Number.isFinite(ts) && inR(ts);
-      if (this.KO.includes(o.status)) { if (mine) skipped++; return; }
+      const mine = Number.isFinite(ts) && inR(ts), refs = this._refs(o), gross = this._r(o.total), gone = this._r(refs.reduce((x, r) => x + r.total, 0)), net = this._r(gross - gone);
+      refs.filter(r => inR(r.ts) && r.ts > ts && U.monthKey(r.ts) !== U.monthKey(ts)).forEach(r => back.push({ num, ts: r.ts, amount: r.total, month: U.monthKey(ts) }));
+      if (this.KO.includes(o.status) || (gone && net <= 0)) { if (mine) skipped++; return; }
       ok.push(o);
       if (!mine) return;
       const wait = o.status === 'on-hold';
-      site.push({ key: 'w' + o.id, ts, num, who: WooCmd._orderName(o)[0] || '', info: 'Commande n° ' + num + (o.payment ? ' · ' + o.payment : ''), amount: this._r(o.total), on: true, o,
+      site.push({ key: 'w' + o.id, ts, num, who: WooCmd._orderName(o)[0] || '', info: 'Commande n° ' + num + (o.payment ? ' · ' + o.payment : '') + (gone ? ' · ' + U.eur(gone) + ' remboursés sur ' + U.eur(gross) : ''), amount: net, on: true, o,
         flag: wait ? 'wait' : '', flagTxt: wait ? 'Paiement pas encore reçu' : '' });
     });
     const act = (sales || []).filter(s => !s.cancelled), linked = new Map();
@@ -78,7 +91,7 @@ const Urssaf = {
     list.forEach(({ s, kind }) => {
       const isLinked = !!(s.wooId || s.wooOrder);
       if (isLinked && ((s.wooId && known.has('i' + s.wooId)) || (s.wooOrder && known.has('n' + s.wooOrder)))) return;   // déjà comptée par sa commande
-      const same = !isLinked && kind !== 'event' ? free.find(o => !used.has(o) && WooCmd.sameAmount(s, o) && WooCmd.sameDate(s, o)) : null;
+      const same = !isLinked && kind !== 'event' ? free.find(o => !used.has(o) && (WooCmd.sameAmount(s, o) || ((o.refunds || []).length && WooCmd.sameAmount(s, { ...o, total: this._refs(o).reduce((x, r) => x - r.total, U.num(o.total)) }))) && WooCmd.sameDate(s, o)) : null;   // vente saisie avant ou après le remboursement
       if (same && kind === 'online') { used.add(same); linked.set('i' + same.id, s); return; }
       if (!inR(s.ts)) return;
       const amount = this._r(U.num(s.total) + U.num(s.shippingFeeCollected)); if (!amount) return;
@@ -97,9 +110,9 @@ const Urssaf = {
       const o = l.o; if (!o) return; delete l.o;
       const s = linked.get('i' + o.id) || linked.get('n' + String(o.number || o.id));
       if (!l.who && s) l.who = String(s.customerName || '').trim();
-      cls(l, s, o);
+      if ((o.refunds || []).length) Object.assign(l, this._natNet(this._r(o.total), l.amount, s, o, by, nat[l.key])); else cls(l, s, o);
     });
-    return { site: site.sort(this._by), direct: direct.sort(this._by), skipped };
+    return { site: site.sort(this._by), direct: direct.sort(this._by), skipped, back };
   },
   _by: (a, b) => a.ts - b.ts || (a.key < b.key ? -1 : 1),
   _pick(key) { const v = ((Store.state.meta || {}).urssafPick || {})[key]; return v === 0 || typeof v === 'string' ? v : undefined; },
@@ -170,26 +183,27 @@ const Urssaf = {
 
   /* ---------- Lecture du site ---------- */
   async load() {
-    const seq = ++this._seq, R = this.range(this.month), P = (Store.state.meta || {}).urssafPick || {}, back = Object.keys(P).some(k => k[0] === 'w' && this._pick(k) !== undefined);
-    this.busy = true; this.err = ''; this.orders = []; this.live = false; this.paint();
-    const by = new Map(); let live = false, err = '', table = false;
+    const seq = ++this._seq, R = this.range(this.month);
+    this.busy = true; this.err = ''; this.orders = []; this.live = this.refunds = false; this.paint();
+    const by = new Map(); let live = false, err = '', table = false, refunds = false;
     if (!WooCmd._can()) err = 'Commandes du site indisponibles sur cet appareil (mode local).';
     else {
-      const d0 = new Date(R.from), from = new Date(d0.getFullYear(), d0.getMonth() - (back ? 12 : 0), 1 - 35), p = n => String(n).padStart(2, '0');   // 35 jours avant : commandes du mois d'avant validées en vente ce mois-ci ; un an si des commandes ont été décochées
+      const d0 = new Date(R.from), from = new Date(d0.getFullYear(), d0.getMonth() - 12, 1 - 35), p = n => String(n).padStart(2, '0');   // un an (et 35 jours) avant : commandes décochées, remboursements d'anciennes commandes, ventes validées après coup
       const [r, t] = await Promise.all([
-        WooCmd._invoke({ action: 'origines', depuis: `${from.getFullYear()}-${p(from.getMonth() + 1)}-${p(from.getDate())}T00:00:00` }).catch(e => ({ ok: false, error: String(e && e.message || e) })),
+        WooCmd._invoke({ action: 'origines', remboursements: true, depuis: `${from.getFullYear()}-${p(from.getMonth() + 1)}-${p(from.getDate())}T00:00:00` }).catch(e => ({ ok: false, error: String(e && e.message || e) })),
         Promise.resolve(Store.sb.from('woo_commandes').select('id,status,data').order('id', { ascending: false }).limit(1000)).catch(e => ({ error: e }))
       ]);
       if (t && t.data) { table = true; t.data.forEach(x => by.set(String(x.id), Object.assign({}, x.data || {}, { id: x.id, status: x.status || (x.data || {}).status }))); }
       if (r && r.ok && Array.isArray(r.orders)) {
-        live = true;
+        live = true; refunds = r.remboursements === true;
+        if (r.complet === false) err = 'Le site a trop de commandes pour une seule lecture : la liste peut être incomplète.';
         const seen = new Set();
-        r.orders.forEach(o => { const k = String(o.id); seen.add(k); by.set(k, Object.assign({}, by.get(k) || {}, { id: o.id, number: o.number, status: o.status, total: o.total, date: o.date })); });   // le site fait foi
+        r.orders.forEach(o => { const k = String(o.id); seen.add(k); by.set(k, Object.assign({}, by.get(k) || {}, { id: o.id, number: o.number, status: o.status, total: o.total, date: o.date, refunds: o.refunds || [] })); });   // le site fait foi
         if (r.complet !== false) by.forEach((o, k) => { if (!seen.has(k) && Date.parse(o.date || '') >= from.getTime() + 86400000) o.status = 'trash'; });   // plus sur le site : mise à la corbeille
-      } else err = 'Le site n\'a pas répondu' + (r && r.error ? ' (' + r.error + ')' : '') + '. ' + (table ? 'Seules les commandes déjà reçues par l\'appli sont affichées : la liste peut être incomplète.' : 'Les commandes du site ne sont pas affichées.');
+      } else err = 'Le site n\'a pas répondu' + (r && r.error ? ' (' + r.error + ')' : '') + '. ' + (table ? 'Seules les commandes déjà reçues par l\'appli sont affichées : la liste peut être incomplète et les remboursements ne sont pas déduits.' : 'Les commandes du site ne sont pas affichées.');
     }
     if (seq !== this._seq) return;   // un autre mois a été choisi entre-temps
-    this.orders = [...by.values()]; this.live = live; this.err = err; this.busy = false; this.paint();
+    this.orders = [...by.values()]; this.live = live; this.refunds = refunds; this.err = err; this.busy = false; this.paint();
   },
 
   /* ---------- Fenêtre ---------- */
@@ -260,12 +274,14 @@ const Urssaf = {
     if (this.busy) { box.innerHTML = '<p class="muted ur-load">Lecture des commandes du site…</p>'; return; }
     const d = this._data(), T = this.totals(d, this.month), wait = d.site.filter(l => l.flag === 'wait').length, n = d.skipped;
     box.innerHTML = `${this.err ? `<div class="ur-note warn" role="alert">${U.icon('triangle-alert')}<span>${U.esc(this.err)}</span><button type="button" class="btn-ghost btn-sm" onclick="Urssaf.load()">Réessayer</button></div>` : ''}
+      ${this.live && !this.refunds ? `<div class="ur-note warn" role="alert">${U.icon('triangle-alert')}<span>Les remboursements n'ont pas tous pu être lus sur le site. Vérifie-les dans WooCommerce avant de déclarer.</span></div>` : ''}
+      ${d.back.length ? `<div class="ur-note warn">${U.icon('triangle-alert')}<span>${d.back.map(b => `Commande n° ${U.esc(b.num)} : <b class="num sensitive">${U.eur(b.amount)}</b> remboursés le ${this._day(b.ts)}, retirés de ${this._monthName(b.month).toLowerCase()}.`).join('<br>')}<br>Si ce mois était déjà déclaré, demande à l'URSSAF de corriger cette déclaration.</span></div>` : ''}
       ${T.unsure ? `<div class="ur-note warn">${U.icon('triangle-alert')}<span>${T.unsure > 1 ? T.unsure + ' lignes contiennent' : 'Une ligne contient'} un article que l'appli ne reconnaît pas : je l'ai classé d'après son nom. Vérifie « Achat-revente » ou « Artisanat ».</span></div>` : ''}
       ${wait ? `<div class="ur-note warn">${U.icon('triangle-alert')}<span>${wait > 1 ? `${wait} commandes attendent encore leur paiement (chèque ou virement). Décoche celles que tu n'as pas reçues : elles te seront reproposées` : 'Une commande attend encore son paiement (chèque ou virement). Décoche-la si tu n\'as rien reçu : elle te sera reproposée'} le mois suivant.</span></div>` : ''}
       ${this._section('Site internet', 'globe', d.site, 'urSite', T.site.t, 'Aucune commande du site sur cette période.')}
       ${this._section('En direct', 'store', d.direct, 'urDirect', T.direct.t, 'Aucune vente directe sur cette période.')}
       <div class="ur-total" id="urTot">${this._totHtml(T)}</div>
-      <p class="muted ur-foot">${n ? `${n} commande${n > 1 ? 's' : ''} du site annulée${n > 1 ? 's' : ''}, remboursée${n > 1 ? 's' : ''} ou jamais payée${n > 1 ? 's' : ''} : pas dans la liste. ` : ''}Frais de port facturés compris, répartis comme les articles. Une commande du site compte à sa date de commande. Un remboursement partiel n'est pas déduit. Une ligne décochée est reproposée pendant un an.${Store.state.settings.vatActive ? ' <b>Tu es assujetti à la TVA : ces montants sont TTC, l\'URSSAF attend le HT.</b>' : ''}</p>`;
+      <p class="muted ur-foot">${n ? `${n} commande${n > 1 ? 's' : ''} du site annulée${n > 1 ? 's' : ''}, remboursée${n > 1 ? 's' : ''} ou jamais payée${n > 1 ? 's' : ''} : pas dans la liste. ` : ''}Frais de port facturés compris, répartis comme les articles. Une commande du site compte à sa date de commande. Un remboursement fait sur le site est retiré de sa commande. Une ligne décochée est reproposée pendant un an.${Store.state.settings.vatActive ? ' <b>Tu es assujetti à la TVA : ces montants sont TTC, l\'URSSAF attend le HT.</b>' : ''}</p>`;
   },
 
   /* ---------- Image (dessinée par l'appli, comme les devis : rien à charger depuis Internet) ---------- */
@@ -275,7 +291,7 @@ const Urssaf = {
     const font = (w, px) => `${w} ${px}px Quicksand, "Segoe UI", sans-serif`, W = 820, pad = 36, k = 2, secs = [['Site internet', d.site, T.site.t], ['En direct', d.direct, T.direct.t]].map(s => [s[0], s[1].filter(l => this.isOn(l, this.month)), s[2]]);
     const tmp = document.createElement('canvas').getContext('2d');
     const wrap = (t, f) => { tmp.font = f; const out = []; let c = ''; t.split(' ').forEach(w => { const x = c ? c + ' ' + w : w; if (c && tmp.measureText(x).width > W - 2 * pad) { out.push(c); c = w; } else c = x; }); return out.concat(c); };
-    const notes = [this.NOTE].concat(this.err ? ['Attention : ' + this.err] : [], T.off ? [this._offTxt(T) + '.'] : []).flatMap(t => wrap(t, font(500, 15)));
+    const notes = [this.NOTE].concat(this.err ? ['Attention : ' + this.err] : [], this.live && !this.refunds ? ['Attention : les remboursements du site n\'ont pas tous pu être lus.'] : [], T.off ? [this._offTxt(T) + '.'] : []).flatMap(t => wrap(t, font(500, 15)));
     const H = pad + 76 + secs.reduce((a, s) => a + 52 + Math.max(1, s[1].length) * 46 + 22, 0) + 200 + notes.length * 22 + pad;
     const cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k;
     const g = cv.getContext('2d'); g.scale(k, k); g.textBaseline = 'middle';

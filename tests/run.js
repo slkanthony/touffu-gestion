@@ -2549,12 +2549,28 @@ async function t91() {
   eq('91r chaque trimestre', run(`[__due('2027-01-02T08:00', 'quarter'), __due('2027-03-31T08:00', 'quarter'), __due('2027-04-01T08:00', 'quarter')]`), [['2026-T4', 'q2026-10', 'now'], ['2026-T4', 'q2026-10', 'late'], ['2027-T1', 'q2027-01', 'now']]);
   eq('91s jour choisi, mois court, déjà déclarée, coupée', run(`(Store.state.settings.urssafAlert = { on: true, from: 31, to: 31 }, [__due('2027-02-27T08:00', 'month')[2], __due('2027-02-28T08:00', 'month')[2], (Store.state.meta.urssafDone = { 'm2027-01': '2027-02-28' }, __due('2027-02-28T08:00', 'month')[2]), (Store.state.settings.urssafAlert.on = false, Urssaf._active())])`), ['soon', 'now', 'done', null]);
   run(`Store.state.meta.urssafPick = {}; Store.state.meta.urssafDone = {};`);
+  /* Remboursements (Antho 2027-01-01), toujours retirés de leur commande. 30 : 50 = 20 mastication + 30 longe, longe remboursée → 20, sans artisanat.
+     31 : 60 (40 % / 60 %), 10 remboursés sans article → 50 dont 30 d'artisanat. 32 : 40, 15 de mastication remboursés en janvier → 25 en décembre, rappel en
+     janvier. 33 : remboursée en entier en janvier → absente, rappel en janvier. 34 : remboursée en entier le même mois → absente. */
+  run(`__rf = (id, date, total, items = []) => ({ id, date, total, items }); __mix = (a, b) => [__l('Moules', 'MOULES', a), __l('Longe', 'LONGE-X', b)];
+    __R = [__o(30, 'completed', '2026-12-02T10:00:00Z', 50, { items: __mix(20, 30), refunds: [__rf(1, '2026-12-03T10:00:00Z', 30, [__l('Longe', 'LONGE-X', 30)])] }),
+      __o(31, 'completed', '2026-12-03T10:00:00Z', 60, { items: __mix(24, 36), refunds: [__rf(2, '2026-12-31T22:30:00Z', 10)] }),
+      __o(32, 'completed', '2026-12-04T10:00:00Z', 40, { items: __mix(20, 20), refunds: [__rf(3, '2026-12-31T23:30:00Z', 15, [__l('Moules', 'MOULES', 15)])] }),
+      __o(33, 'refunded', '2026-12-05T10:00:00Z', 25, { items: [__l('Longe', 'LONGE-X', 25)], refunds: [__rf(4, '2027-01-08T10:00:00Z', 25)] }),
+      __o(34, 'refunded', '2026-12-06T10:00:00Z', 99, { refunds: [__rf(5, '2026-12-07T10:00:00Z', 99)] })];
+    __rl = p => Urssaf.full(p, __R, [], true).site.map(l => [l.key, l.amount, l.a, Urssaf.isOn(l, p)]); __rt = p => Urssaf.totals(Urssaf.full(p, __R, [], true), p).all;`);
+  eq('91t remboursements retirés de la commande, nature de l’article remboursé', run(`[__rl('2026-12'), __rt('2026-12'), Urssaf.build('2026-12', __R, [], true).skipped]`), [[['w30', 20, 0, true], ['w31', 50, 30, true], ['w32', 25, 20, true]], { m: 45, a: 50, t: 95 }, 2]);
+  eq('91u remboursement fait le mois suivant : rappelé ce mois-là, rien de compté', run(`[__rl('2027-01'), Urssaf.build('2027-01', __R, [], true).back.map(b => [b.num, b.amount, b.month]), Urssaf.build('2026-12', __R, [], true).back.length]`), [[], [['32', 15, '2026-12'], ['33', 25, '2026-12']], 0]);
+  eq('91v décochée puis reproposée : montant après remboursement', run(`(Store.state.meta.urssafPick = { w32: 0 }, (x => (Store.state.meta.urssafPick = {}, x))(__rl('2027-01')))`), [['w32', 25, 20, false]]);
+  eq('91w commande partiellement remboursée, vente directe inchangée', run(`(d => [d.site[0].info.includes('remboursés sur'), d.direct[0].amount])(Urssaf.build('2026-12', [__R[0]], [__S2[3]], true))`), [true, 70.3]);
+  eq('91x vente de l’appli déjà corrigée du remboursement : pas comptée deux fois, nature juste', run(`(d => [d.site.map(l => [l.key, l.amount, l.a]), d.direct.length])(Urssaf.build('2026-12', [__R[0]], [__v('z', '2026-12-04T10:00:00Z', 20, { ...__on, items: [{ kind: 'M', pId: 'pm', price: 20, qty: 1 }] })], true))`), [[['w30', 20, 0]], 0]);
+  eq('91y remboursement sans date : déduit de sa commande', run(`Urssaf.build('2026-12', [{ ...__R[1], refunds: [__rf(9, '', 10)] }], [], true).site[0].amount`), 50);
   const inv = [];
   sandbox.__inv = inv;
   run(`App.isViewer = false; WooCmd.__can = WooCmd._can; WooCmd._can = () => true; WooCmd.__i = WooCmd._invoke; WooCmd._invoke = async b => { __inv.push(b); return { ok: true, complet: true, orders: [{ id: 2, number: '2', status: 'completed', total: 44.61, date: '2026-12-05T10:00:00Z' }] }; };
     Store.sb = { from: () => ({ select: () => ({ order: () => ({ limit: async () => ({ data: [{ id: 2, status: 'on-hold', data: { ...__O[1], total: 1 } }, { id: 3, status: 'on-hold', data: __O[2] }] }) }) }) }) }; Urssaf.month = '2026-12';`);
   await run(`Urssaf.load()`);
-  eq('91i lecture : depuis 35 jours avant, le site fait foi, nom gardé, commande supprimée du site retirée', run(`[__inv[0].depuis, Urssaf.live, Urssaf.build('2026-12', Urssaf.orders, [], true).site.map(l => [l.key, l.who, l.amount, l.flag])]`), ['2026-10-27T00:00:00', true, [['w2', 'Client N2', 44.61, '']]]);
+  eq('91i lecture : depuis 35 jours avant, le site fait foi, nom gardé, commande supprimée du site retirée', run(`[__inv[0].depuis, Urssaf.live, Urssaf.build('2026-12', Urssaf.orders, [], true).site.map(l => [l.key, l.who, l.amount, l.flag])]`), ['2025-10-27T00:00:00', true, [['w2', 'Client N2', 44.61, '']]]);
   run(`WooCmd._invoke = async () => ({ ok: false, error: 'x' })`); await run(`Urssaf.load()`);
   eq('91j site en panne : commandes déjà reçues + avertissement', run(`[Urssaf.live, Urssaf.orders.length, /incomplète/.test(Urssaf.err)]`), [false, 2, true]);
   run(`WooCmd._can = WooCmd.__can; WooCmd._invoke = WooCmd.__i; Store.sb = null;`);
