@@ -71,6 +71,10 @@ run(`Store.state.stockM = [{ id: 'sp', name: 'Spratt', variants: [
   __r = { id: 'r1', productId: 'sp', productName: 'Spratt', lot: '338126', dluo: '2027-05-12', lines: [{ vId: 'v100', label: '100G', qty: 24 }, { vId: 'v250', label: '250G', qty: 12 }], status: 'todo' };
   Store.state.labels = [__r];`);
 eq('0a plan : +24 sur le lot existant, +12 sur un lot à créer', run(`Etiq.stockPlan(__r, __r.lines).map(x => [x.vId, x.delta, x.newLot])`), [['v100', 24, false], ['v250', 12, true]]);
+eq('0a case « Entrer en stock » : cochée si une taille du lot est nouvelle', run(`Etiq.stockDefault(__r)`), true);
+eq('0a ré-étiquetage d’un lot déjà en stock : décochée', run(`Etiq.stockDefault(Object.assign({}, __r, { lines: [{ vId: 'v100', qty: 24 }] }))`), false);
+eq('0a n° de lot inconnu : cochée', run(`Etiq.stockDefault(Object.assign({}, __r, { lot: 'NOUVEAU', lines: [{ vId: 'v100', qty: 24 }] }))`), true);
+eq('0a demande déjà entrée en stock : décochée', run(`Etiq.stockDefault(Object.assign({}, __r, { applied: { v100: { lotId: 'L1', qty: 24 } } }))`), false);
 eq('0a deux lignes appliquées', run(`Etiq.applyStock(__r, __r.lines)`), 2);
 eq('0a 100G : 5 + 24 = 29 sur le lot 338126 (stock événement intact)', run(`(() => { const l = Store.state.stockM[0].variants[0].lots[0]; return [l.qtyGeneral, l.qtyEvent]; })()`), [29, 2]);
 eq('0a 250G : lot 338126 créé avec 12, DLUO et coût de la variante', run(`(() => { const l = Store.state.stockM[0].variants[1].lots[0]; return [l.lotNumber, l.qtyGeneral, l.dluo, l.costUnit]; })()`), ['338126', 12, '2027-05-12', 1.9]);

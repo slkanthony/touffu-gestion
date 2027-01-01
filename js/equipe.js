@@ -483,6 +483,8 @@ const Etiq = {
       return { vId, label: Pricing.labelVariant(v), lotId: lot ? lot.id : '', newLot: !lot, delta, qty: want[vId] || 0 };
     }).filter(x => x && x.delta !== 0);
   },
+  /* Case « Entrer en stock » cochée d'avance ? Oui si au moins une taille du lot est nouvelle ; non pour un ré-étiquetage (lot déjà en stock) ou une demande déjà entrée. */
+  stockDefault(r) { return !r.applied && this.stockPlan(r, r.lines).some(x => x.newLot); },
   /* Applique le plan : ajoute (ou retire, jamais sous 0) la différence au stock général du lot ; crée le lot s'il n'existe pas encore dans cette taille.
      Lot venu d'un achat pas encore rangé : le lot créé est inscrit dans le tri de cet achat (comme « ＋ Ajouter un lot » du Stock). Renvoie le nombre de lignes touchées. */
   applyStock(r, lines, dluo) {
@@ -529,13 +531,16 @@ const Etiq = {
     const r = this.get(id); if (!r) return;
     const admin = this.isAdmin(), p = this.product(r.productId);
     const canStock = admin && !!p && (r.lines || []).some(l => l.vId);
+    const stockOn = canStock && this.stockDefault(r);
+    const known = canStock && !r.applied ? this.stockPlan(r, r.lines).filter(x => !x.newLot).map(x => x.label) : [];
     U.modal({
       title: `${U.icon('circle-check')} Étiquettes faites`, okLabel: 'Valider',
       body: `<p><b>${U.esc(p ? p.name : r.productName)}</b>${r.lot ? ' · lot ' + U.esc(r.lot) : ''}</p>
         <p class="muted help">Nombre d’étiquettes réellement imprimées (modifiable).</p>
         <div class="etq-qtys">${(r.lines || []).map((l, i) => `<div class="etq-qty"><span class="etq-v">${U.esc(l.label)}</span><input id="edN_${i}" type="number" inputmode="numeric" min="0" value="${U.num(l.qty)}"></div>`).join('')}</div>
-        ${canStock ? `<label class="ach-chk mt"><input type="checkbox" id="edStock" ${r.applied ? '' : 'checked'} onchange="document.getElementById('edDl').style.display=this.checked?'':'none'"> ${U.icon('arrow-down-to-line')} Entrer ces quantités en stock${r.lot ? ' (lot ' + U.esc(r.lot) + ')' : ''}${r.applied ? ' <span class="muted">— déjà fait : seule la différence est appliquée</span>' : ''}</label>
-          <div id="edDl" class="fg" ${r.applied ? 'style="display:none"' : ''}><label>DLUO du lot</label><input id="edDluo" type="date" value="${U.esc(r.dluo || '')}"></div>
+        ${canStock ? `<label class="ach-chk mt"><input type="checkbox" id="edStock" ${stockOn ? 'checked' : ''} onchange="document.getElementById('edDl').style.display=this.checked?'':'none'"> ${U.icon('arrow-down-to-line')} Entrer ces quantités en stock${r.lot ? ' (lot ' + U.esc(r.lot) + ')' : ''}${r.applied ? ' <span class="muted">— déjà fait : seule la différence est appliquée</span>' : ''}</label>
+          ${known.length ? `<p class="muted help">Lot déjà en stock en ${U.esc(known.join(', '))} : ne coche que si ce sont de nouveaux produits, pas pour un simple ré-étiquetage.</p>` : ''}
+          <div id="edDl" class="fg" ${stockOn ? '' : 'style="display:none"'}><label>DLUO du lot</label><input id="edDluo" type="date" value="${U.esc(r.dluo || '')}"></div>
           <p class="muted help">${r.src && this._recvOpen(r.src) ? 'Lot venu d’un achat pas encore rangé : il est inscrit dans le tri de cet achat (Achats).' : 'Les quantités s’ajoutent au stock général du lot ; le lot est créé dans la taille s’il n’existe pas.'}</p>` : ''}`,
       onOk: () => {
         const snaps = this._snaps(r);
