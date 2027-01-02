@@ -2565,6 +2565,13 @@ async function t91() {
   eq('91w commande partiellement remboursée, vente directe inchangée', run(`(d => [d.site[0].info.includes('remboursés sur'), d.direct[0].amount])(Urssaf.build('2026-12', [__R[0]], [__S2[3]], true))`), [true, 70.3]);
   eq('91x vente de l’appli déjà corrigée du remboursement : pas comptée deux fois, nature juste', run(`(d => [d.site.map(l => [l.key, l.amount, l.a]), d.direct.length])(Urssaf.build('2026-12', [__R[0]], [__v('z', '2026-12-04T10:00:00Z', 20, { ...__on, items: [{ kind: 'M', pId: 'pm', price: 20, qty: 1 }] })], true))`), [[['w30', 20, 0]], 0]);
   eq('91y remboursement sans date : déduit de sa commande', run(`Urssaf.build('2026-12', [{ ...__R[1], refunds: [__rf(9, '', 10)] }], [], true).site[0].amount`), 50);
+  /* Liquide (Antho 2027-01-02) : marché 149,58 dont 24,58 d'artisanat et 60 en espèces, 642,80 SumUp ; site 30 par carte et 10 « Espèces ». Décochée : pas comptée. */
+  run(`__cq = Urssaf.build('2026-12', [__o(40, 'completed', '2026-12-02T10:00:00Z', 30, { payment: 'Carte de crédit/débit' }), __o(41, 'completed', '2026-12-02T10:00:00Z', 10, { payment: 'Espèces au retrait' })], [
+      __v('q1', '2026-12-05T10:00:00Z', 149.58, { payment: 'cash', source: 'event', items: [{ kind: 'M', pId: 'pm', price: 125, qty: 1 }, { kind: 'A', pId: 'pa', price: 24.58, qty: 1 }] }), __v('q2', '2026-12-06T10:00:00Z', 60, { payment: 'cash' }),
+      __v('q3', '2026-12-07T10:00:00Z', 642.8, { payment: 'sumup', source: 'event' }), __v('q4', '2026-12-08T10:00:00Z', 5, { payment: 'cash' })], true); Store.state.meta.urssafPick = { sq4: 0 };`);
+  eq('91z liquide à part, hors liquide = ce qui arrive sur le compte', run(`(T => [T.cash, T.bank, T.direct.t, T.all.t])(Urssaf.totals(__cq, '2026-12'))`), [{ m: 195, a: 24.58, t: 219.58 }, { all: 672.8, site: 30, direct: 642.8 }, 852.38, 892.38]);
+  eq('91za nom d’une vente rapprochée seulement au montant : pas affirmé', run(`Urssaf.build('2026-12', [{ id: 50, number: '50', status: 'completed', total: 47.5, date: '2026-12-08T10:00:00Z' }], [__v('w', '2026-12-10T10:00:00Z', 47.5, { ...__on, customerName: 'Autre' })], true).site.map(l => [l.key, l.who])`), [['w50', '']]);
+  run(`Store.state.meta.urssafPick = {};`);
   const inv = [];
   sandbox.__inv = inv;
   run(`App.isViewer = false; WooCmd.__can = WooCmd._can; WooCmd._can = () => true; WooCmd.__i = WooCmd._invoke; WooCmd._invoke = async b => { __inv.push(b); return { ok: true, complet: true, orders: [{ id: 2, number: '2', status: 'completed', total: 44.61, date: '2026-12-05T10:00:00Z' }] }; };
