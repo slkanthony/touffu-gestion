@@ -29,7 +29,9 @@
 .ur-foot { margin: 10px 0 0; font-size: .82rem; }
 .ur-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(4, minmax(0, 1fr)); align-items: baseline; gap: 8px 10px; }
 .ur-grid > small, .ur-grid > b { text-align: right; white-space: nowrap; }
-.ur-grid > .sum { padding-top: 6px; border-top: 1px solid var(--line); font-weight: 700; }
+.ur-grid > h4 { grid-column: 1 / -1; margin: 4px 0 0; padding-top: 8px; border-top: 1px solid var(--line); color: var(--caramel-2); font-size: 1rem; }
+.ur-grid > b { font-weight: 500; }
+.ur-grid > .sum { font-weight: 700; }
 .ur-grid > .cash { color: var(--caramel-2); }
 .ur-what .ur-nat { color: var(--caramel-2); font-weight: 600; }
 .ur-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px 0; }
