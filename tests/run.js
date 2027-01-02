@@ -2584,7 +2584,12 @@ async function t91() {
   run(`App.isViewer = false; WooCmd.__can = WooCmd._can; WooCmd._can = () => true; WooCmd.__i = WooCmd._invoke; WooCmd._invoke = async b => { __inv.push(b); return { ok: true, complet: true, orders: [{ id: 2, number: '2', status: 'completed', total: 44.61, date: '2026-12-05T10:00:00Z' }] }; };
     Store.sb = { from: () => ({ select: () => ({ order: () => ({ limit: async () => ({ data: [{ id: 2, status: 'on-hold', data: { ...__O[1], total: 1 } }, { id: 3, status: 'on-hold', data: __O[2] }] }) }) }) }) }; Urssaf.month = '2026-12';`);
   await run(`Urssaf.load()`);
-  eq('91i lecture : depuis 35 jours avant, le site fait foi, nom gardé, commande supprimée du site retirée', run(`[__inv[0].depuis, Urssaf.live, Urssaf.build('2026-12', Urssaf.orders, [], true).site.map(l => [l.key, l.who, l.amount, l.flag])]`), ['2025-10-27T00:00:00', true, [['w2', 'Client N2', 44.61, '']]]);
+  eq('91i lecture : depuis 35 jours avant, le site fait foi, nom gardé, commande supprimée du site retirée', run(`[__inv[0].depuis === Urssaf._since('2026-12').toLocaleDateString('sv') + 'T00:00:00', Urssaf.live, Urssaf.build('2026-12', Urssaf.orders, [], true).site.map(l => [l.key, l.who, l.amount, l.flag])]`), [true, true, [['w2', 'Client N2', 44.61, '']]]);
+  eq('91ze lecture : un an et 35 jours avant la période, 3 derniers mois toujours couverts', run(`[['2026-12', '2027-01-02T12:00'], ['2026-11', '2027-01-02T12:00'], ['2026-03', '2027-01-02T12:00']].map(([p, n]) => Urssaf._since(p, Date.parse(n)).toLocaleDateString('sv'))`), ['2025-08-27', '2025-08-27', '2025-01-25']);
+  run(`WooCmd._invoke = async b => { __inv.push(b); return { ok: true, complet: true, remboursements: true, orders: [] }; }`); await run(`Urssaf.load()`);
+  const nb = inv.length; run(`Urssaf.setMonth(U.monthKey(Date.now())); Urssaf.setMonth(Urssaf._lastMonth(U.monthKey(Date.now())))`);
+  eq('91zf changer de mois ne relit pas le site ; un mois plus ancien, si', [inv.length - nb, run(`Urssaf.busy`), run(`(() => { Urssaf.setMonth('2020-01'); return [Urssaf.busy, __inv.length]; })()`)], [0, false, [true, nb + 1]]);
+  await new Promise(r => setTimeout(r, 0)); run(`Urssaf.month = '2026-12'`);
   run(`WooCmd._invoke = async () => ({ ok: false, error: 'x' })`); await run(`Urssaf.load()`);
   eq('91j site en panne : commandes déjà reçues + avertissement', run(`[Urssaf.live, Urssaf.orders.length, /incomplète/.test(Urssaf.err)]`), [false, 2, true]);
   run(`WooCmd._can = WooCmd.__can; WooCmd._invoke = WooCmd.__i; Store.sb = null;`);

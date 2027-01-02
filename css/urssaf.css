@@ -39,3 +39,4 @@
 .ur-close { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .ur-gone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--gris); }
 .ur-row:not(.off) .ur-close { display: none; }   /* seulement sur une ligne décochée */
+.ur-fresh { margin: 0 0 8px; font-size: .85rem; }

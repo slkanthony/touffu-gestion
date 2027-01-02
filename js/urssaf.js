@@ -201,13 +201,23 @@ const Urssaf = {
   },
 
   /* ---------- Lecture du site ---------- */
+  /* Début de la lecture : un an (et 35 jours) avant la période (commandes décochées, remboursements d'anciennes commandes, ventes validées après coup).
+     Les 3 derniers mois sont toujours couverts, pour passer de l'un à l'autre sans relire le site (3 à 5 s par lecture, Antho 2027-01-02). */
+  _since(per, now = Date.now()) {
+    const n = new Date(now), d = new Date(Math.min(this.range(per).from, new Date(n.getFullYear(), n.getMonth() - 3, 1).getTime()));
+    return new Date(d.getFullYear(), d.getMonth() - 12, 1 - 35);
+  },
+  /* La lecture en cours ou déjà faite (moins de 10 min) suffit-elle pour cette période ? */
+  _covers(per) { return this._from <= this._since(per).getTime() && (this.busy || this.fresh || (this.live && !this.err && this.refunds && Date.now() - this._at < 600000)); },
   async load() {
-    const seq = ++this._seq, R = this.range(this.month);
-    this.busy = true; this.err = ''; this.orders = []; this.live = this.refunds = false; this.paint();
+    const seq = ++this._seq, from = this._since(this.month), keep = this.live && !this.err && this._from <= from.getTime();   // déjà lu : affiché tout de suite, vérifié derrière
+    this._from = from.getTime(); this.busy = !keep; this.fresh = keep;
+    if (!keep) { this.err = ''; this.orders = []; this.live = this.refunds = false; }
+    this.paint();
     const by = new Map(); let live = false, err = '', table = false, refunds = false;
     if (!WooCmd._can()) err = 'Commandes du site indisponibles sur cet appareil (mode local).';
     else {
-      const d0 = new Date(R.from), from = new Date(d0.getFullYear(), d0.getMonth() - 12, 1 - 35), p = n => String(n).padStart(2, '0');   // un an (et 35 jours) avant : commandes décochées, remboursements d'anciennes commandes, ventes validées après coup
+      const p = n => String(n).padStart(2, '0');
       const [r, t] = await Promise.all([
         WooCmd._invoke({ action: 'origines', remboursements: true, depuis: `${from.getFullYear()}-${p(from.getMonth() + 1)}-${p(from.getDate())}T00:00:00` }).catch(e => ({ ok: false, error: String(e && e.message || e) })),
         Promise.resolve(Store.sb.from('woo_commandes').select('id,status,data').order('id', { ascending: false }).limit(1000)).catch(e => ({ error: e }))
@@ -221,8 +231,8 @@ const Urssaf = {
         if (r.complet !== false) by.forEach((o, k) => { if (!seen.has(k) && Date.parse(o.date || '') >= from.getTime() + 86400000) o.status = 'trash'; });   // plus sur le site : mise à la corbeille
       } else err = 'Le site n\'a pas répondu' + (r && r.error ? ' (' + r.error + ')' : '') + '. ' + (table ? 'Seules les commandes déjà reçues par l\'appli sont affichées : la liste peut être incomplète et les remboursements ne sont pas déduits.' : 'Les commandes du site ne sont pas affichées.');
     }
-    if (seq !== this._seq) return;   // un autre mois a été choisi entre-temps
-    this.orders = [...by.values()]; this.live = live; this.refunds = refunds; this.err = err; this.busy = false; this.paint();
+    if (seq !== this._seq) return;   // une autre lecture a été lancée entre-temps
+    this.orders = [...by.values()]; this.live = live; this.refunds = refunds; this.err = err; this.busy = this.fresh = false; this._at = Date.now(); this.paint();
   },
 
   /* ---------- Fenêtre ---------- */
@@ -247,7 +257,7 @@ const Urssaf = {
     document.getElementById('modalOk').insertAdjacentHTML('beforebegin', `<button type="button" class="btn-ghost" id="urSave" onclick="Urssaf.exportImg()">${U.icon('download')} Enregistrer</button>`);
     this.load();
   },
-  setMonth(k) { this.month = k; this.load(); },
+  setMonth(k) { this.month = k; if (this._covers(k)) this.paint(); else this.load(); },
   _data() { return this.full(this.month, this.orders, Store.state.sales || [], this.live); },
   toggle(key, on) {
     const d = this._data(), l = d.site.concat(d.direct).find(x => x.key === key); if (!l) return;
@@ -304,10 +314,10 @@ const Urssaf = {
   _day(ts) { const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); },
   paint() {
     const box = document.getElementById('urBox'), ok = document.getElementById('modalOk'); if (!box) return;
-    [ok, document.getElementById('urSave')].forEach(b => { if (b) b.disabled = this.busy; });
+    [ok, document.getElementById('urSave')].forEach(b => { if (b) b.disabled = this.busy || this.fresh; });
     if (this.busy) { box.innerHTML = '<p class="muted ur-load">Lecture des commandes du site…</p>'; return; }
     const d = this._data(), T = this.totals(d, this.month), wait = d.site.filter(l => l.flag === 'wait').length, n = d.skipped;
-    box.innerHTML = `${this.err ? `<div class="ur-note warn" role="alert">${U.icon('triangle-alert')}<span>${U.esc(this.err)}</span><button type="button" class="btn-ghost btn-sm" onclick="Urssaf.load()">Réessayer</button></div>` : ''}
+    box.innerHTML = `${this.fresh ? '<p class="muted ur-fresh">Vérification des commandes du site…</p>' : ''}${this.err ? `<div class="ur-note warn" role="alert">${U.icon('triangle-alert')}<span>${U.esc(this.err)}</span><button type="button" class="btn-ghost btn-sm" onclick="Urssaf.load()">Réessayer</button></div>` : ''}
       ${this.live && !this.refunds ? `<div class="ur-note warn" role="alert">${U.icon('triangle-alert')}<span>Les remboursements n'ont pas tous pu être lus sur le site. Vérifie-les dans WooCommerce avant de déclarer.</span></div>` : ''}
       ${d.back.length ? `<div class="ur-note warn">${U.icon('triangle-alert')}<span>${d.back.map(b => `Commande n° ${U.esc(b.num)} : <b class="num sensitive">${U.eur(b.amount)}</b> remboursés le ${this._day(b.ts)}, retirés de ${this._monthName(b.month).toLowerCase()}.`).join('<br>')}<br>Si ce mois était déjà déclaré, demande à l'URSSAF de corriger cette déclaration.</span></div>` : ''}
       ${T.unsure ? `<div class="ur-note warn">${U.icon('triangle-alert')}<span>${T.unsure > 1 ? T.unsure + ' lignes contiennent' : 'Une ligne contient'} un article que l'appli ne reconnaît pas : je l'ai classé d'après son nom. Vérifie « Achat-revente » ou « Artisanat ».</span></div>` : ''}
@@ -356,7 +366,7 @@ const Urssaf = {
   async _png() { const cv = await this.canvas(), blob = await new Promise(r => cv.toBlob(r, 'image/png')); if (!blob) throw new Error('image'); return { blob, url: cv.toDataURL('image/png') }; },
   /* Antho 2027-01-01 : coller l'image directement dans une conversation ; si le navigateur refuse la copie (http://), elle est enregistrée */
   async copyImg() {
-    if (this.busy) return;
+    if (this.busy || this.fresh) return;
     try {
       const im = await this._png();
       if (await U.copyImage(im.blob, im.url)) { U.toast('Image copiée : colle-la dans ta conversation.'); return; }
@@ -369,7 +379,7 @@ const Urssaf = {
     return name;
   },
   async exportImg() {
-    if (this.busy) return;
+    if (this.busy || this.fresh) return;
     try { U.toast('Image enregistrée : ' + this._save((await this._png()).blob)); } catch (e) { U.toast('Impossible de créer l\'image.', true); }
   }
 };
