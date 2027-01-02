@@ -36,3 +36,5 @@
 .ur-alert { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 8px; cursor: pointer; }
 @media (max-width: 560px) { .ur-grid { grid-template-columns: minmax(0, 1fr) repeat(4, auto); gap: 8px; font-size: .76rem; } .ur-total { padding: 12px; } }
 @media (max-width: 560px) { .ur-row > .ur-amt { align-self: start; } }   /* le montant ne touche pas le choix achat-revente / artisanat */
+.ur-close { margin-top: 4px; }
+.ur-row:not(.off) .ur-close { display: none; }   /* seulement sur une ligne décochée */
