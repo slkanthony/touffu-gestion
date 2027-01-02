@@ -233,7 +233,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Répertoire → Partenaires & avoirs : second `.seg` en trois parties sous la barre d'onglets.
 
 ### Compte rendu URSSAF (`js/urssaf.js`, `css/urssaf.css`, 2027-01-01)
-- Achats → bouton en verre « Compte rendu URSSAF » à côté de « Nouvelle facture » : fenêtre large, mois en haut, **note rouge** `.ur-note` (montant facturé, pas le net Stripe ; `.warn` ambre pour un avertissement), deux sections `.ur-sec`, totaux `.ur-total`.
+- Compta → bouton principal « Compte rendu URSSAF », à côté de la période (demandé par Antho dans Compta, pas dans Achats) : fenêtre large, mois en haut, **note rouge** `.ur-note` (montant facturé, pas le net Stripe ; `.warn` ambre pour un avertissement), deux sections `.ur-sec`, totaux `.ur-total`.
 - Une ligne `.ur-row` = une case à cocher sur toute la ligne (≥ 48 px) ; décochée : estompée **et** montant barré. Une ligne douteuse porte un badge écrit, jamais la couleur seule.
 - **Nature** sous chaque ligne (`.ur-nat`, caramel) : achat-revente / artisanat ; article non reconnu = petit `.seg` pour trancher. Totaux en grille `.ur-grid` (natures en lignes, Site / En direct / Total en colonnes), jamais un `<table>` (il serait empilé sur téléphone).
 - **Liquide** : colonne caramel « Dont liquide » dans le tableau des totaux, et ligne « Hors liquide » (à comparer avec le compte en banque), à l'écran et sur l'image.

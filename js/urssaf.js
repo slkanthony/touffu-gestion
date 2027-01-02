@@ -1,4 +1,4 @@
-/* ═══════════ Compte rendu URSSAF (2027-01-01, Antho) — Achats → bouton « Compte rendu URSSAF » ═══════════
+/* ═══════════ Compte rendu URSSAF (2027-01-01, Antho) — Compta → bouton « Compte rendu URSSAF » ═══════════
    Le chiffre d'affaires d'un mois, ligne par ligne, avec cases à cocher et image à envoyer.
    RÈGLES (à ne pas changer sans adapter le test 91) :
    · Site internet : chaque commande compte pour son TOTAL FACTURÉ AU CLIENT (`total` WooCommerce : articles + port − codes promo), jamais le net
@@ -252,7 +252,7 @@ const Urssaf = {
   setDone() {
     const k = this._doneKey(), m = Store.state.meta; if (!k) return;
     m.urssafDone = m.urssafDone || {}; const on = !m.urssafDone[k]; if (on) m.urssafDone[k] = U.today(); else delete m.urssafDone[k];
-    Store.save('meta'); this._refresh(); this.paint(); U.toast(on ? 'Déclaration marquée comme faite : plus d\'alerte pour cette période.' : 'Déclaration remise « à faire ».');
+    Store.save('meta'); this._refresh(); this.paint(); App.rerender(); U.toast(on ? 'Déclaration marquée comme faite : plus d\'alerte pour cette période.' : 'Déclaration remise « à faire ».');
   },
   _offTxt(T) { return T.off ? `${T.off} ligne${T.off > 1 ? 's' : ''} non comptée${T.off > 1 ? 's' : ''} (${U.eur(T.offAmount)})` : 'Toutes les lignes de la période sont comptées'; },
   _natTxt(l) { return l.a <= 0 ? 'Achat-revente' : l.a >= l.amount ? 'Artisanat' : `Achat-revente ${U.eur(this._r(l.amount - l.a))} · Artisanat ${U.eur(l.a)}`; },
