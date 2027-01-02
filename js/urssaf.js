@@ -14,8 +14,9 @@
    · Liquide (Antho 2027-01-02) : part payée en espèces, à part, car elle n'arrive pas sur le compte ; le reste se compare aux virements (avant frais Stripe / SumUp).
    · Nature (Antho 2027-01-01) : achat-revente (mastication) ou artisanat (accessoires), d'après les articles de la vente reliée, sinon ceux de la commande
      (SKU, association mémorisée). Le port suit les articles au prorata. Un article inconnu est classé d'après son nom et reste modifiable (meta.urssafNat).
+   · Clôturer sans facturer (Antho 2027-01-02) : client qui ne paiera pas ; plus jamais comptée ni reproposée, à rouvrir depuis son mois d'origine.
    · Report : une ligne décochée est proposée, non cochée, dans les périodes suivantes (12 mois) ; cochée là, elle n'est comptée que là.
-   Période : 'AAAA-MM' ou 'AAAA-Tn' (déclaration au trimestre). meta.urssafPick { clé de ligne: 0 (pas comptée) | 'AAAA-MM' (comptée ce mois-là) },
+   Période : 'AAAA-MM' ou 'AAAA-Tn' (déclaration au trimestre). meta.urssafPick { clé de ligne: 0 (pas comptée) | 'AAAA-MM' (comptée ce mois-là) | 'clos' (sans suite) },
    seulement ce qui diffère du choix par défaut. Alerte : settings.urssafAlert { on, from, to } + meta.urssafDone (partagé avec la Compta). Réservé à l'admin. */
 const Urssaf = {
   KO: ['cancelled', 'refunded', 'failed', 'trash', 'pending', 'checkout-draft', 'auto-draft', 'draft', 'envoi-direct'],
@@ -90,18 +91,30 @@ const Urssaf = {
     const free = ok.filter(o => !linked.has('i' + o.id) && !linked.has('n' + String(o.number || o.id))), used = new Set();
     // ventes en ligne d'abord : elles « prennent » leur commande avant qu'une vente directe du même montant soit signalée comme doublon
     const list = act.map(s => ({ s, kind: Ventes._saleKind(s) })).sort((a, b) => (b.kind === 'online') - (a.kind === 'online') || a.s.ts - b.s.ts);
+    /* Vente en ligne sans n° de commande → sa commande : 1) même montant (avant ou après remboursement) ; 2) montant avant le code promo (Antho 2027-01-02 :
+       commande 115315, 75 € saisis, 71,25 € facturés) ; 3) même client et montant proche (faute de saisie). Chaque règle passe sur toutes les ventes. */
+    const exact = (s, o) => WooCmd.sameAmount(s, o) || ((o.refunds || []).length > 0 && WooCmd.sameAmount(s, { ...o, total: this._refs(o).reduce((x, r) => x - r.total, U.num(o.total)) }));
+    const promo = (s, o) => U.num(o.discount_total) > 0 && WooCmd.sameAmount(s, { ...o, total: U.num(o.total) + U.num(o.discount_total) });
+    const paid = s => U.num(s.total) + U.num(s.shippingFeeCollected), close = (s, o) => WooCmd._orderName(o).some(n => WooCmd.sameName(s.customerName, n)) && Math.abs(paid(s) - U.num(o.total)) <= Math.max(2, U.num(o.total) * 0.1);
+    const pair = new Map(), why = new Map();
+    [exact, promo, close].forEach((rule, i) => list.forEach(({ s, kind }) => {
+      if (kind !== 'online' || s.wooId || s.wooOrder || pair.has(s)) return;
+      const o = free.find(x => !used.has(x) && rule(s, x) && WooCmd.sameDate(s, x)); if (!o) return;
+      used.add(o); pair.set(s, o); linked.set('i' + o.id, s);
+      if (i) why.set(o.id, U.eur(paid(s)) + (i === 1 ? ' saisis dans l\'appli, moins ' + U.eur(o.discount_total) + ' de code promo' : ' saisis dans l\'appli : c\'est le montant du site qui compte'));
+    }));
     list.forEach(({ s, kind }) => {
       const isLinked = !!(s.wooId || s.wooOrder);
       if (isLinked && ((s.wooId && known.has('i' + s.wooId)) || (s.wooOrder && known.has('n' + s.wooOrder)))) return;   // déjà comptée par sa commande
-      const same = !isLinked && kind !== 'event' ? free.find(o => !used.has(o) && (WooCmd.sameAmount(s, o) || ((o.refunds || []).length && WooCmd.sameAmount(s, { ...o, total: this._refs(o).reduce((x, r) => x - r.total, U.num(o.total)) }))) && WooCmd.sameDate(s, o)) : null;   // vente saisie avant ou après le remboursement
-      if (same && kind === 'online') { used.add(same); linked.set('i' + same.id, s); return; }
+      if (pair.has(s)) return;
+      const same = !isLinked && kind !== 'event' ? free.find(o => !used.has(o) && exact(s, o) && WooCmd.sameDate(s, o)) : null;
       if (!inR(s.ts)) return;
       const amount = this._r(U.num(s.total) + U.num(s.shippingFeeCollected)); if (!amount) return;
       const pay = Ventes.paymentLabel(s).replace(/^[^\p{L}—]+/u, ''), name = String(s.customerName || '').trim();
       const l = cls({ key: 's' + s.id, ts: s.ts, amount, cash: s.payment === 'cash', on: true, flag: '', flagTxt: '' }, s, null);
       if (isLinked || kind === 'online') {
         site.push(Object.assign(l, { who: name || 'Vente en ligne', info: (s.wooOrder ? 'Commande n° ' + s.wooOrder : 'Vente en ligne saisie dans l\'appli') + ' · ' + pay, on: !live, flag: 'check',
-          flagTxt: live ? 'À vérifier : aucune commande du site à ce montant' : 'Lue dans l\'appli' }));
+          flagTxt: live ? 'À vérifier : aucune commande du site ne correspond' : 'Lue dans l\'appli' }));
         return;
       }
       if (same) { used.add(same); l.flag = 'dup'; l.flagTxt = 'Doublon possible avec la commande n° ' + (same.number || same.id); }
@@ -111,6 +124,7 @@ const Urssaf = {
     site.forEach(l => {   // la vente reliée donne la nature exacte des articles (panier composé, article sans SKU) et le nom des commandes anciennes
       const o = l.o; if (!o) return; delete l.o;
       const s = linked.get('i' + o.id) || linked.get('n' + String(o.number || o.id));
+      if (!l.flag && why.has(o.id)) { l.flag = 'note'; l.flagTxt = why.get(o.id); }
       l.cash = s ? s.payment === 'cash' : this.CASH.test(o.payment || '');
       if (!l.who && s && (s.wooId || s.wooOrder)) l.who = String(s.customerName || '').trim();
       if ((o.refunds || []).length) Object.assign(l, this._natNet(this._r(o.total), l.amount, s, o, by, nat[l.key])); else cls(l, s, o);
@@ -119,15 +133,15 @@ const Urssaf = {
   },
   _by: (a, b) => a.ts - b.ts || (a.key < b.key ? -1 : 1),
   _pick(key) { const v = ((Store.state.meta || {}).urssafPick || {})[key]; return v === 0 || typeof v === 'string' ? v : undefined; },
-  isOn(l, per) { const p = this._pick(l.key); return p === undefined ? l.on : p !== 0 && this._has(per, p); },
+  isOn(l, per) { const p = this._pick(l.key); return p === undefined ? l.on : p !== 0 && p !== 'clos' && this._has(per, p); },
   /* Lignes de la période + lignes décochées dans les 12 mois d'avant (flag 'late') */
   full(per, orders, sales, live) {
     const d = this.build(per, orders, sales, live), R = this.range(per), f = new Date(R.from), P = (Store.state.meta || {}).urssafPick || {};
-    d.site.concat(d.direct).forEach(l => { const p = this._pick(l.key); if (p && !this._has(per, p)) { l.flag = 'moved'; l.flagTxt = 'Comptée en ' + this._monthName(p).toLowerCase(); } });
+    d.site.concat(d.direct).forEach(l => { const p = this._pick(l.key); if (p === 'clos') { l.flag = 'closed'; l.flagTxt = 'Clôturée sans être facturée'; } else if (p && !this._has(per, p)) { l.flag = 'moved'; l.flagTxt = 'Comptée en ' + this._monthName(p).toLowerCase(); } });
     if (!Object.keys(P).some(k => this._pick(k) !== undefined)) return d;
     const old = this.build({ from: new Date(f.getFullYear() - 1, f.getMonth(), 1).getTime(), to: R.from }, orders, sales, live);
     ['site', 'direct'].forEach(k => {
-      const late = old[k].filter(l => { const p = this._pick(l.key); return l.on && (p === 0 || (p && this._has(per, p))); });
+      const late = old[k].filter(l => { const p = this._pick(l.key); return l.on && (p === 0 || (p && p !== 'clos' && this._has(per, p))); });
       late.forEach(l => { l.on = false; l.late = true; l.flag = 'late'; l.flagTxt = 'Pas comptée en ' + this._monthName(U.monthKey(l.ts)).toLowerCase() + ' : coche-la si tu as été payé'; });
       d[k] = late.concat(d[k]);
     });
@@ -239,9 +253,19 @@ const Urssaf = {
     const P = Store.state.meta.urssafPick = Store.state.meta.urssafPick || {};
     if (!l.late && on === l.on) delete P[key]; else P[key] = !on ? 0 : l.late ? this._lastMonth(this.month) : U.monthKey(l.ts);
     Store.save('meta');
+    if (l.flag === 'closed') { this.paint(); return; }   // recochée : plus « clôturée »
     const row = document.querySelector(`#urBox [data-k="${CSS.escape(key)}"]`); if (row) row.classList.toggle('off', !on);
     const T = this.totals(d, this.month), set = (id, h) => { const e = document.getElementById(id); if (e) e.innerHTML = h; };
     set('urSite', U.eur(T.site.t)); set('urDirect', U.eur(T.direct.t)); set('urTot', this._totHtml(T));
+  },
+  /* Sans suite : ne sera plus proposée (ou rouverte). La vente elle-même reste dans Ventes. */
+  close(key, on) {
+    const m = Store.state.meta; m.urssafPick = m.urssafPick || {}; m.urssafPick[key] = on ? 'clos' : 0; Store.save('meta'); this.paint();
+    U.toast(on ? 'Clôturée : elle ne sera plus proposée. Pour la rouvrir, affiche son mois d\'origine.' : 'Rouverte : elle sera de nouveau proposée.');
+  },
+  _closeHtml(l) {
+    const shut = this._pick(l.key) === 'clos'; if (!shut && !l.late && !l.on) return '';   // « à vérifier » : jamais reproposée, rien à clôturer
+    return `<button type="button" class="btn-ghost btn-sm ur-close" onclick="event.preventDefault();Urssaf.close(this.closest('[data-k]').dataset.k,${!shut})" title="${shut ? 'La proposer de nouveau' : 'Le client ne paiera pas : elle ne sera plus proposée les mois suivants'}">${shut ? 'Rouvrir' : 'Clôturer sans facturer'}</button>`;
   },
   setNat(key, v) { const m = Store.state.meta; m.urssafNat = m.urssafNat || {}; m.urssafNat[key] = v; Store.save('meta'); this.paint(); },
   /* Clé de la déclaration (Compta) qui contient la période affichée, '' si elle n'est pas terminée ou pas de la bonne durée */
@@ -269,7 +293,7 @@ const Urssaf = {
   _section(title, ico, list, id, tot, empty) {
     return `<section class="ur-sec"><div class="ur-head"><span class="ur-ico">${U.icon(ico)}</span><h3>${title}</h3><b class="num sensitive" id="${id}">${U.eur(tot)}</b></div>
       ${list.length ? list.map(l => { const on = this.isOn(l, this.month); return `<label class="ur-row${on ? '' : ' off'}" data-k="${U.esc(l.key)}"><input type="checkbox" ${on ? 'checked' : ''} onchange="Urssaf.toggle(this.closest('[data-k]').dataset.k,this.checked)">
-        <span class="ur-day num">${U.esc(this._day(l.ts))}</span><span class="ur-what"><b>${U.esc(l.who || 'Client du site')}</b><small>${U.esc(l.info)}</small>${this._natHtml(l)}${l.flag ? `<span class="badge ${['avoir', 'moved'].includes(l.flag) ? 'info' : 'warn'}">${U.esc(l.flagTxt)}</span>` : ''}</span>
+        <span class="ur-day num">${U.esc(this._day(l.ts))}</span><span class="ur-what"><b>${U.esc(l.who || 'Client du site')}</b><small>${U.esc(l.info)}</small>${this._natHtml(l)}${l.flag ? `<span class="badge ${['avoir', 'moved', 'note'].includes(l.flag) ? 'info' : 'warn'}">${U.esc(l.flagTxt)}</span>` : ''}${this._closeHtml(l)}</span>
         <b class="ur-amt num sensitive">${U.eur(l.amount)}</b></label>`; }).join('') : `<p class="muted">${empty}</p>`}</section>`;
   },
   _day(ts) { const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); },
@@ -286,7 +310,7 @@ const Urssaf = {
       ${this._section('Site internet', 'globe', d.site, 'urSite', T.site.t, 'Aucune commande du site sur cette période.')}
       ${this._section('En direct', 'store', d.direct, 'urDirect', T.direct.t, 'Aucune vente directe sur cette période.')}
       <div class="ur-total" id="urTot">${this._totHtml(T)}</div>
-      <p class="muted ur-foot">${n ? `${n} commande${n > 1 ? 's' : ''} du site annulée${n > 1 ? 's' : ''}, remboursée${n > 1 ? 's' : ''} ou jamais payée${n > 1 ? 's' : ''} : pas dans la liste. ` : ''}Frais de port facturés compris, répartis comme les articles. Une commande du site compte à sa date de commande. Un remboursement fait sur le site est retiré de sa commande. Une ligne décochée est reproposée pendant un an.${Store.state.settings.vatActive ? ' <b>Tu es assujetti à la TVA : ces montants sont TTC, l\'URSSAF attend le HT.</b>' : ''}</p>`;
+      <p class="muted ur-foot">${n ? `${n} commande${n > 1 ? 's' : ''} du site annulée${n > 1 ? 's' : ''}, remboursée${n > 1 ? 's' : ''} ou jamais payée${n > 1 ? 's' : ''} : pas dans la liste. ` : ''}Frais de port facturés compris, répartis comme les articles. Une commande du site compte à sa date de commande. Un remboursement fait sur le site est retiré de sa commande. Une ligne décochée est reproposée pendant un an, sauf si tu la clôtures.${Store.state.settings.vatActive ? ' <b>Tu es assujetti à la TVA : ces montants sont TTC, l\'URSSAF attend le HT.</b>' : ''}</p>`;
   },
 
   /* ---------- Image (dessinée par l'appli, comme les devis : rien à charger depuis Internet) ---------- */
