@@ -11,6 +11,7 @@
    · Remboursement (Antho 2027-01-01 : « si c'est un remboursement, je ne l'ai pas encaissé ») : toujours déduit de SA commande, au mois de la commande,
      quelle que soit sa date. Fait un mois suivant : rappelé ce mois-là (d.back), car une période déjà déclarée se corrige par une déclaration rectificative.
      L'article remboursé donne la nature du montant retiré ; sans article, au prorata de la commande.
+   · Liquide (Antho 2027-01-02) : part payée en espèces, à part, car elle n'arrive pas sur le compte ; le reste se compare aux virements (avant frais Stripe / SumUp).
    · Nature (Antho 2027-01-01) : achat-revente (mastication) ou artisanat (accessoires), d'après les articles de la vente reliée, sinon ceux de la commande
      (SKU, association mémorisée). Le port suit les articles au prorata. Un article inconnu est classé d'après son nom et reste modifiable (meta.urssafNat).
    · Report : une ligne décochée est proposée, non cochée, dans les périodes suivantes (12 mois) ; cochée là, elle n'est comptée que là.
@@ -65,6 +66,7 @@ const Urssaf = {
     const left = k => this._r(Math.min(net, Math.max(0, R.reduce((x, v) => x - v[k], G[k]))));
     return { a: left('a'), u: left('u'), g: G.g };
   },
+  CASH: /esp[eè]ces|liquide|\bcash\b|\bcod\b/i,   // libellé de paiement d'une commande du site
   /* Période (ou { from, to }), commandes du site, ventes de l'appli → { site: [ligne], direct: [ligne], skipped, back: remboursements faits dans la période sur une commande d'un mois précédent }.
      ligne = { key, ts, who, info, amount, a (part artisanat), u (part de nature devinée), g, on (choix par défaut), flag: '' | 'wait' | 'check' | 'dup' | 'avoir' | 'late' | 'moved', flagTxt } */
   build(per, orders, sales, live) {
@@ -96,7 +98,7 @@ const Urssaf = {
       if (!inR(s.ts)) return;
       const amount = this._r(U.num(s.total) + U.num(s.shippingFeeCollected)); if (!amount) return;
       const pay = Ventes.paymentLabel(s).replace(/^[^\p{L}—]+/u, ''), name = String(s.customerName || '').trim();
-      const l = cls({ key: 's' + s.id, ts: s.ts, amount, on: true, flag: '', flagTxt: '' }, s, null);
+      const l = cls({ key: 's' + s.id, ts: s.ts, amount, cash: s.payment === 'cash', on: true, flag: '', flagTxt: '' }, s, null);
       if (isLinked || kind === 'online') {
         site.push(Object.assign(l, { who: name || 'Vente en ligne', info: (s.wooOrder ? 'Commande n° ' + s.wooOrder : 'Vente en ligne saisie dans l\'appli') + ' · ' + pay, on: !live, flag: 'check',
           flagTxt: live ? 'À vérifier : aucune commande du site à ce montant' : 'Lue dans l\'appli' }));
@@ -109,7 +111,8 @@ const Urssaf = {
     site.forEach(l => {   // la vente reliée donne la nature exacte des articles (panier composé, article sans SKU) et le nom des commandes anciennes
       const o = l.o; if (!o) return; delete l.o;
       const s = linked.get('i' + o.id) || linked.get('n' + String(o.number || o.id));
-      if (!l.who && s) l.who = String(s.customerName || '').trim();
+      l.cash = s ? s.payment === 'cash' : this.CASH.test(o.payment || '');
+      if (!l.who && s && (s.wooId || s.wooOrder)) l.who = String(s.customerName || '').trim();
       if ((o.refunds || []).length) Object.assign(l, this._natNet(this._r(o.total), l.amount, s, o, by, nat[l.key])); else cls(l, s, o);
     });
     return { site: site.sort(this._by), direct: direct.sort(this._by), skipped, back };
@@ -130,10 +133,11 @@ const Urssaf = {
     });
     return d;
   },
-  /* → { site, direct, all : { m: achat-revente, a: artisanat, t: total }, off, offAmount, unsure } */
+  /* → { site, direct, all : { m: achat-revente, a: artisanat, t: total }, cash: la part en liquide (m, a, t), bank: total hors liquide (site, direct, all), off, offAmount, unsure } */
   totals(d, per) {
-    const c = v => Math.round(v * 100), e = v => Math.round(v) / 100, out = {};
-    ['site', 'direct'].forEach(k => { let a = 0, t = 0; d[k].forEach(l => { if (this.isOn(l, per)) { a += c(l.a); t += c(l.amount); } }); out[k] = { m: e(t - a), a: e(a), t: e(t) }; });
+    const c = v => Math.round(v * 100), e = v => Math.round(v) / 100, out = {}, cash = { m: 0, a: 0, t: 0 }, bank = { all: 0 };
+    ['site', 'direct'].forEach(k => { let a = 0, t = 0, q = 0; d[k].forEach(l => { if (!this.isOn(l, per)) return; const A = c(l.a), T = c(l.amount); a += A; t += T; if (l.cash) { q += T; cash.a += A; cash.m += T - A; cash.t += T; } }); bank[k] = e(t - q); bank.all += t - q; out[k] = { m: e(t - a), a: e(a), t: e(t) }; });
+    bank.all = e(bank.all); out.cash = { m: e(cash.m), a: e(cash.a), t: e(cash.t) }; out.bank = bank;
     out.all = {}; ['m', 'a', 't'].forEach(k => { out.all[k] = e(c(out.site[k]) + c(out.direct[k])); });
     const L = d.site.concat(d.direct), off = L.filter(l => !l.late && !this.isOn(l, per)), nat = (Store.state.meta || {}).urssafNat || {};
     return Object.assign(out, { off: off.length, offAmount: e(off.reduce((x, l) => x + c(l.amount), 0)), unsure: L.filter(l => l.u && !nat[l.key] && this.isOn(l, per)).length });
@@ -257,8 +261,8 @@ const Urssaf = {
     return `<small class="ur-nat sensitive">${this._natTxt(l)}</small>${l.u ? `<span class="ur-pick"><small>Article non reconnu (${U.eur(l.u)}) :</small><span class="seg sm">${b('m', 'Achat-revente')}${b('a', 'Artisanat')}</span></span>` : ''}`;
   },
   _totHtml(T) {
-    const row = (t, k, c = '') => `<span class="${c}">${t}</span>${['site', 'direct', 'all'].map(x => `<b class="num sensitive ${c}">${U.eur(T[x][k])}</b>`).join('')}`, k = this._doneKey(), done = k && (Store.state.meta.urssafDone || {})[k];
-    return `<div class="ur-grid"><i></i><small>Site</small><small>En direct</small><small>Total</small>${row('Achat-revente', 'm')}${row('Artisanat', 'a')}${row('Total', 't', 'sum')}</div>
+    const row = (t, k, c = '') => `<span class="${c}">${t}</span>${['site', 'direct', 'cash', 'all'].map(x => `<b class="num sensitive ${c}${x === 'cash' ? ' cash' : ''}">${U.eur(T[x][k])}</b>`).join('')}`, k = this._doneKey(), done = k && (Store.state.meta.urssafDone || {})[k];
+    return `<div class="ur-grid"><i></i><small>Site</small><small>En direct</small><small class="cash">Dont liquide</small><small>Total</small>${row('Achat-revente', 'm')}${row('Artisanat', 'a')}${row('Total', 't', 'sum')}<span class="bank">Hors liquide</span>${['site', 'direct', '', 'all'].map(x => x ? `<b class="num sensitive bank">${U.eur(T.bank[x])}</b>` : '<i></i>').join('')}</div><small>« Hors liquide » est à comparer avec les virements reçus sur ton compte, avant les frais Stripe et SumUp.</small>
       <div class="all"><span>Total à déclarer</span><b class="num sensitive" id="urAll">${U.eur(T.all.t)}</b></div><small id="urOff">${this._offTxt(T)}</small>
       ${k ? `<button type="button" class="btn-ghost" onclick="Urssaf.setDone()">${U.icon(done ? 'circle-check' : 'landmark')} ${done ? 'Déclarée le ' + U.frDate(done) + ' · annuler' : 'J\'ai fait cette déclaration'}</button>` : ''}`;
   },
@@ -292,8 +296,8 @@ const Urssaf = {
     const font = (w, px) => `${w} ${px}px Quicksand, "Segoe UI", sans-serif`, W = 820, pad = 36, k = 2, secs = [['Site internet', d.site, T.site.t], ['En direct', d.direct, T.direct.t]].map(s => [s[0], s[1].filter(l => this.isOn(l, this.month)), s[2]]);
     const tmp = document.createElement('canvas').getContext('2d');
     const wrap = (t, f) => { tmp.font = f; const out = []; let c = ''; t.split(' ').forEach(w => { const x = c ? c + ' ' + w : w; if (c && tmp.measureText(x).width > W - 2 * pad) { out.push(c); c = w; } else c = x; }); return out.concat(c); };
-    const notes = [this.NOTE].concat(this.err ? ['Attention : ' + this.err] : [], this.live && !this.refunds ? ['Attention : les remboursements du site n\'ont pas tous pu être lus.'] : [], T.off ? [this._offTxt(T) + '.'] : []).flatMap(t => wrap(t, font(500, 15)));
-    const H = pad + 76 + secs.reduce((a, s) => a + 52 + Math.max(1, s[1].length) * 46 + 22, 0) + 200 + notes.length * 22 + pad;
+    const notes = [this.NOTE, 'Hors liquide : à comparer avec les virements reçus sur le compte, avant les frais Stripe et SumUp.'].concat(this.err ? ['Attention : ' + this.err] : [], this.live && !this.refunds ? ['Attention : les remboursements du site n\'ont pas tous pu être lus.'] : [], T.off ? [this._offTxt(T) + '.'] : []).flatMap(t => wrap(t, font(500, 15)));
+    const H = pad + 76 + secs.reduce((a, s) => a + 52 + Math.max(1, s[1].length) * 46 + 22, 0) + 228 + notes.length * 22 + pad;
     const cv = document.createElement('canvas'); cv.width = W * k; cv.height = H * k;
     const g = cv.getContext('2d'); g.scale(k, k); g.textBaseline = 'middle';
     const txt = (t, x, y, f, col, al = 'left', max = 0) => { g.font = f; g.fillStyle = col; g.textAlign = al; let s = String(t); while (max && s.length > 2 && g.measureText(s).width > max) s = s.replace(/…$/, '').slice(0, -1) + '…'; g.fillText(s, x, y); };
@@ -306,16 +310,17 @@ const Urssaf = {
       if (!list.length) { txt('Aucune ligne', pad + 16, y + 20, font(500, 15), P.fg); y += 46; }
       list.forEach((l, i) => {
         if (i) { g.fillStyle = P.th; g.fillRect(pad + 16, y - 1, W - 2 * pad - 32, 1); }
-        txt(this._day(l.ts), pad + 16, y + 22, font(700, 15), P.headFg); txt(l.who || 'Client du site', pad + 76, y + 14, font(700, 16), P.fg, 'left', 500); txt(this._natTxt(l) + ' · ' + l.info, pad + 76, y + 33, font(500, 13), P.fg, 'left', 500);
+        txt(this._day(l.ts), pad + 16, y + 22, font(700, 15), P.headFg); txt(l.who || 'Client du site', pad + 76, y + 14, font(700, 16), P.fg, 'left', 500); txt(this._natTxt(l) + ' · ' + l.info, pad + 76, y + 33, font(500, 13), P.fg, 'left', 560);
         txt(U.eur(l.amount), W - pad - 16, y + 22, font(700, 17), P.fg, 'right'); y += 46;
       });
       y += 22;
     });
-    block(pad, y, W - 2 * pad, 176, 20, P.th);
-    const cx = [W - pad - 320, W - pad - 170, W - pad - 20];
-    ['Site internet', 'En direct', 'Total'].forEach((t, i) => txt(t, cx[i], y + 22, font(700, 14), P.headFg, 'right'));
-    [['Achat-revente', 'm'], ['Artisanat', 'a'], ['Total', 't']].forEach(([t, k2], i) => { const yy = y + 50 + i * 28, f = font(i === 2 ? 700 : 500, 16); txt(t, pad + 20, yy, f, P.fg); ['site', 'direct', 'all'].forEach((x, j) => txt(U.eur(T[x][k2]), cx[j], yy, font(700, 16), P.fg, 'right')); });
-    txt('Total à déclarer', pad + 20, y + 148, font(700, 22), P.headFg); txt(U.eur(T.all.t), W - pad - 20, y + 148, font(700, 28), P.headFg, 'right'); y += 200;
+    block(pad, y, W - 2 * pad, 204, 20, P.th);
+    const cx = [440, 300, 160, 20].map(x => W - pad - x);
+    ['Site internet', 'En direct', 'Dont liquide', 'Total'].forEach((t, i) => txt(t, cx[i], y + 22, font(700, 14), P.headFg, 'right'));
+    [['Achat-revente', 'm'], ['Artisanat', 'a'], ['Total', 't']].forEach(([t, k2], i) => { const yy = y + 50 + i * 28, f = font(i === 2 ? 700 : 500, 16); txt(t, pad + 20, yy, f, P.fg); ['site', 'direct', 'cash', 'all'].forEach((x, j) => txt(U.eur(T[x][k2]), cx[j], yy, font(700, 16), x === 'cash' ? P.headFg : P.fg, 'right')); });
+    txt('Hors liquide', pad + 20, y + 134, font(500, 16), P.fg); ['site', 'direct', '', 'all'].forEach((x, j) => { if (x) txt(U.eur(T.bank[x]), cx[j], y + 134, font(700, 16), P.fg, 'right'); });
+    txt('Total à déclarer', pad + 20, y + 176, font(700, 22), P.headFg); txt(U.eur(T.all.t), W - pad - 20, y + 176, font(700, 28), P.headFg, 'right'); y += 228;
     notes.forEach(t => { txt(t, pad, y + 4, font(500, 15), P.fg); y += 22; });
     return cv;
   },

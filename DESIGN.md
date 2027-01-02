@@ -236,6 +236,7 @@ Avant de créer un composant, **chercher s'il existe déjà** dans `css/style.cs
 - Achats → bouton en verre « Compte rendu URSSAF » à côté de « Nouvelle facture » : fenêtre large, mois en haut, **note rouge** `.ur-note` (montant facturé, pas le net Stripe ; `.warn` ambre pour un avertissement), deux sections `.ur-sec`, totaux `.ur-total`.
 - Une ligne `.ur-row` = une case à cocher sur toute la ligne (≥ 48 px) ; décochée : estompée **et** montant barré. Une ligne douteuse porte un badge écrit, jamais la couleur seule.
 - **Nature** sous chaque ligne (`.ur-nat`, caramel) : achat-revente / artisanat ; article non reconnu = petit `.seg` pour trancher. Totaux en grille `.ur-grid` (natures en lignes, Site / En direct / Total en colonnes), jamais un `<table>` (il serait empilé sur téléphone).
+- **Liquide** : colonne caramel « Dont liquide » dans le tableau des totaux, et ligne « Hors liquide » (à comparer avec le compte en banque), à l'écran et sur l'image.
 - **Remboursement du site** : la commande affiche son reste (« 15 € remboursés sur 40 € ») ; fait un mois suivant, il est rappelé ce mois-là dans une note ambre.
 - **Alerte** : Paramètres → Réglages financiers → Déclaration URSSAF (`Urssaf.settingsHtml()`), ligne « À faire » dans la cloche et question à l'ouverture, une fois par jour, jusqu'à « J'ai fait cette déclaration ».
 - Bouton principal « Copier l'image » (`U.copyImage`, à coller dans une conversation), « Enregistrer » en verre à côté ; copie refusée : l'image est enregistrée.
