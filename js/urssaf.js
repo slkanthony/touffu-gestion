@@ -16,7 +16,7 @@
      (SKU, association mémorisée). Le port suit les articles au prorata. Un article inconnu est classé d'après son nom et reste modifiable (meta.urssafNat).
    · Clôturer sans facturer (Antho 2027-01-02) : client qui ne paiera pas ; plus jamais comptée ni reproposée, à rouvrir depuis son mois d'origine.
    · Report : une ligne décochée est proposée, non cochée, dans les périodes suivantes (12 mois) ; cochée là, elle n'est comptée que là.
-   Période : 'AAAA-MM' ou 'AAAA-Tn' (déclaration au trimestre). meta.urssafPick { clé de ligne: 0 (pas comptée) | 'AAAA-MM' (comptée ce mois-là) | 'clos' (sans suite) },
+   Période : 'AAAA-MM' ou 'AAAA-Tn' (déclaration au trimestre). meta.urssafPick { clé de ligne: 0 (pas comptée) | 'AAAA-MM' (comptée ce mois-là) | 'clos' (sans suite) | 'retire' (sans suite et hors de la liste) },
    seulement ce qui diffère du choix par défaut. Alerte : settings.urssafAlert { on, from, to } + meta.urssafDone (partagé avec la Compta). Réservé à l'admin. */
 const Urssaf = {
   KO: ['cancelled', 'refunded', 'failed', 'trash', 'pending', 'checkout-draft', 'auto-draft', 'draft', 'envoi-direct'],
@@ -133,15 +133,16 @@ const Urssaf = {
   },
   _by: (a, b) => a.ts - b.ts || (a.key < b.key ? -1 : 1),
   _pick(key) { const v = ((Store.state.meta || {}).urssafPick || {})[key]; return v === 0 || typeof v === 'string' ? v : undefined; },
-  isOn(l, per) { const p = this._pick(l.key); return p === undefined ? l.on : p !== 0 && p !== 'clos' && this._has(per, p); },
+  _shut(p) { return p === 'clos' || p === 'retire'; },
+  isOn(l, per) { const p = this._pick(l.key); return p === undefined ? l.on : p !== 0 && !this._shut(p) && this._has(per, p); },
   /* Lignes de la période + lignes décochées dans les 12 mois d'avant (flag 'late') */
   full(per, orders, sales, live) {
     const d = this.build(per, orders, sales, live), R = this.range(per), f = new Date(R.from), P = (Store.state.meta || {}).urssafPick || {};
-    d.site.concat(d.direct).forEach(l => { const p = this._pick(l.key); if (p === 'clos') { l.flag = 'closed'; l.flagTxt = 'Clôturée sans être facturée'; } else if (p && !this._has(per, p)) { l.flag = 'moved'; l.flagTxt = 'Comptée en ' + this._monthName(p).toLowerCase(); } });
+    d.site.concat(d.direct).forEach(l => { const p = this._pick(l.key); if (this._shut(p)) { l.flag = 'closed'; l.flagTxt = 'Clôturée sans être facturée'; l.gone = p === 'retire'; } else if (p && !this._has(per, p)) { l.flag = 'moved'; l.flagTxt = 'Comptée en ' + this._monthName(p).toLowerCase(); } });
     if (!Object.keys(P).some(k => this._pick(k) !== undefined)) return d;
     const old = this.build({ from: new Date(f.getFullYear() - 1, f.getMonth(), 1).getTime(), to: R.from }, orders, sales, live);
     ['site', 'direct'].forEach(k => {
-      const late = old[k].filter(l => { const p = this._pick(l.key); return l.on && (p === 0 || (p && p !== 'clos' && this._has(per, p))); });
+      const late = old[k].filter(l => { const p = this._pick(l.key); return l.on && (p === 0 || (p && !this._shut(p) && this._has(per, p))); });
       late.forEach(l => { l.on = false; l.late = true; l.flag = 'late'; l.flagTxt = 'Pas comptée en ' + this._monthName(U.monthKey(l.ts)).toLowerCase() + ' : coche-la si tu as été payé'; });
       d[k] = late.concat(d[k]);
     });
@@ -153,7 +154,7 @@ const Urssaf = {
     ['site', 'direct'].forEach(k => { let a = 0, t = 0, q = 0; d[k].forEach(l => { if (!this.isOn(l, per)) return; const A = c(l.a), T = c(l.amount); a += A; t += T; if (l.cash) { q += T; cash.a += A; cash.m += T - A; cash.t += T; } }); bank[k] = e(t - q); bank.all += t - q; out[k] = { m: e(t - a), a: e(a), t: e(t) }; });
     bank.all = e(bank.all); out.cash = { m: e(cash.m), a: e(cash.a), t: e(cash.t) }; out.bank = bank;
     out.all = {}; ['m', 'a', 't'].forEach(k => { out.all[k] = e(c(out.site[k]) + c(out.direct[k])); });
-    const L = d.site.concat(d.direct), off = L.filter(l => !l.late && !this.isOn(l, per)), nat = (Store.state.meta || {}).urssafNat || {};
+    const L = d.site.concat(d.direct), off = L.filter(l => !l.late && !l.gone && !this.isOn(l, per)), nat = (Store.state.meta || {}).urssafNat || {};
     return Object.assign(out, { off: off.length, offAmount: e(off.reduce((x, l) => x + c(l.amount), 0)), unsure: L.filter(l => l.u && !nat[l.key] && this.isOn(l, per)).length });
   },
 
@@ -239,7 +240,7 @@ const Urssaf = {
   /* S'ouvre sur la période à déclarer tant qu'elle ne l'est pas, sinon sur le mois en cours */
   open() {
     if (App.isViewer || App.isTeam) return;
-    const D = this.due(); this.month = D.state === 'now' || D.state === 'late' ? D.per : U.monthKey(Date.now());
+    const D = this.due(); this.showGone = false; this.month = D.state === 'now' || D.state === 'late' ? D.per : U.monthKey(Date.now());
     U.modal({ title: `${U.icon('landmark')} Compte rendu URSSAF`, wide: true, okLabel: `${U.icon('image')} Copier l'image`, onOk: () => { this.copyImg(); return false; },
       body: `<div class="fg ur-month"><label>Période à déclarer</label><select id="urMonth" onchange="Urssaf.setMonth(this.value)">${this._options()}</select></div>
         <div class="ur-note" role="note">${U.icon('info')}<span><b>${this.NOTE}</b></span></div><div id="urBox" aria-live="polite"></div>` });
@@ -259,14 +260,17 @@ const Urssaf = {
     set('urSite', U.eur(T.site.t)); set('urDirect', U.eur(T.direct.t)); set('urTot', this._totHtml(T));
   },
   /* Sans suite : ne sera plus proposée (ou rouverte). La vente elle-même reste dans Ventes. */
-  close(key, on) {
-    const m = Store.state.meta; m.urssafPick = m.urssafPick || {}; m.urssafPick[key] = on ? 'clos' : 0; Store.save('meta'); this.paint();
-    U.toast(on ? 'Clôturée : elle ne sera plus proposée. Pour la rouvrir, affiche son mois d\'origine.' : 'Rouverte : elle sera de nouveau proposée.');
+  close(key, v) {
+    const m = Store.state.meta; m.urssafPick = m.urssafPick || {}; m.urssafPick[key] = v; Store.save('meta'); this.paint();
+    U.toast(v === 'retire' ? 'Retirée de la liste. Le bouton « Afficher », sous la liste, permet de la retrouver.' : v ? 'Clôturée : elle ne sera plus proposée. Tu peux aussi la retirer de la liste de son mois d\'origine.' : 'Rouverte : elle sera de nouveau proposée.');
   },
   _closeHtml(l) {
-    const shut = this._pick(l.key) === 'clos'; if (!shut && !l.late && !l.on) return '';   // « à vérifier » : jamais reproposée, rien à clôturer
-    return `<button type="button" class="btn-ghost btn-sm ur-close" onclick="event.preventDefault();Urssaf.close(this.closest('[data-k]').dataset.k,${!shut})" title="${shut ? 'La proposer de nouveau' : 'Le client ne paiera pas : elle ne sera plus proposée les mois suivants'}">${shut ? 'Rouvrir' : 'Clôturer sans facturer'}</button>`;
+    const p = this._pick(l.key), shut = this._shut(p); if (!shut && !l.late && !l.on) return '';   // « à vérifier » : jamais reproposée, rien à clôturer
+    const b = (v, t, tip) => `<button type="button" class="btn-ghost btn-sm" onclick="event.preventDefault();Urssaf.close(this.closest('[data-k]').dataset.k,${v ? `'${v}'` : 0})" title="${tip}">${t}</button>`;
+    return `<span class="ur-close">${shut ? b(0, 'Rouvrir', 'La proposer de nouveau') + (p === 'clos' ? b('retire', 'Retirer de la liste', 'Ne plus l\'afficher dans ce compte rendu') : '') : b('clos', 'Clôturer sans facturer', 'Le client ne paiera pas : elle ne sera plus proposée les mois suivants')}</span>`;
   },
+  toggleGone() { this.showGone = !this.showGone; this.paint(); },
+  _goneHtml(n) { const s = n > 1 ? 's' : ''; return n ? `<p class="ur-gone"><small>${n} ligne${s} clôturée${s} et retirée${s} de la liste</small><button type="button" class="btn-ghost btn-sm" aria-expanded="${!!this.showGone}" onclick="Urssaf.toggleGone()">${this.showGone ? 'Masquer' : 'Afficher'}</button></p>` : ''; },
   setNat(key, v) { const m = Store.state.meta; m.urssafNat = m.urssafNat || {}; m.urssafNat[key] = v; Store.save('meta'); this.paint(); },
   /* Clé de la déclaration (Compta) qui contient la période affichée, '' si elle n'est pas terminée ou pas de la bonne durée */
   _doneKey() {
@@ -278,7 +282,7 @@ const Urssaf = {
     m.urssafDone = m.urssafDone || {}; const on = !m.urssafDone[k]; if (on) m.urssafDone[k] = U.today(); else delete m.urssafDone[k];
     Store.save('meta'); this._refresh(); this.paint(); App.rerender(); U.toast(on ? 'Déclaration marquée comme faite : plus d\'alerte pour cette période.' : 'Déclaration remise « à faire ».');
   },
-  _offTxt(T) { return T.off ? `${T.off} ligne${T.off > 1 ? 's' : ''} non comptée${T.off > 1 ? 's' : ''} (${U.eur(T.offAmount)})` : 'Toutes les lignes de la période sont comptées'; },
+  _offTxt(T) { return T.off ? `${T.off} ligne${T.off > 1 ? 's' : ''} non comptée${T.off > 1 ? 's' : ''} (${U.eur(T.offAmount)})` : 'Toutes les lignes de la liste sont comptées'; },
   _natTxt(l) { return l.a <= 0 ? 'Achat-revente' : l.a >= l.amount ? 'Artisanat' : `Achat-revente ${U.eur(this._r(l.amount - l.a))} · Artisanat ${U.eur(l.a)}`; },
   _natHtml(l) {
     const b = (v, t) => `<button type="button" class="${l.g === v ? 'on' : ''}" aria-pressed="${l.g === v}" onclick="event.preventDefault();Urssaf.setNat(this.closest('[data-k]').dataset.k,'${v}')">${t}</button>`;
@@ -290,11 +294,12 @@ const Urssaf = {
       <div class="all"><span>Total à déclarer</span><b class="num sensitive" id="urAll">${U.eur(T.all.t)}</b></div><small id="urOff">${this._offTxt(T)}</small>
       ${k ? `<button type="button" class="btn-ghost" onclick="Urssaf.setDone()">${U.icon(done ? 'circle-check' : 'landmark')} ${done ? 'Déclarée le ' + U.frDate(done) + ' · annuler' : 'J\'ai fait cette déclaration'}</button>` : ''}`;
   },
-  _section(title, ico, list, id, tot, empty) {
+  _section(title, ico, all, id, tot, empty) {
+    const list = all.filter(l => !l.gone || this.showGone);
     return `<section class="ur-sec"><div class="ur-head"><span class="ur-ico">${U.icon(ico)}</span><h3>${title}</h3><b class="num sensitive" id="${id}">${U.eur(tot)}</b></div>
       ${list.length ? list.map(l => { const on = this.isOn(l, this.month); return `<label class="ur-row${on ? '' : ' off'}" data-k="${U.esc(l.key)}"><input type="checkbox" ${on ? 'checked' : ''} onchange="Urssaf.toggle(this.closest('[data-k]').dataset.k,this.checked)">
         <span class="ur-day num">${U.esc(this._day(l.ts))}</span><span class="ur-what"><b>${U.esc(l.who || 'Client du site')}</b><small>${U.esc(l.info)}</small>${this._natHtml(l)}${l.flag ? `<span class="badge ${['avoir', 'moved', 'note'].includes(l.flag) ? 'info' : 'warn'}">${U.esc(l.flagTxt)}</span>` : ''}${this._closeHtml(l)}</span>
-        <b class="ur-amt num sensitive">${U.eur(l.amount)}</b></label>`; }).join('') : `<p class="muted">${empty}</p>`}</section>`;
+        <b class="ur-amt num sensitive">${U.eur(l.amount)}</b></label>`; }).join('') : `<p class="muted">${empty}</p>`}${this._goneHtml(all.filter(l => l.gone).length)}</section>`;
   },
   _day(ts) { const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); },
   paint() {
